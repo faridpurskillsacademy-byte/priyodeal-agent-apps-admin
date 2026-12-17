@@ -1,4 +1,7 @@
 <?php
+// Fresh install: runs schema.sql (all tables incl. parties/accounts/returns/
+// invoice settings). Existing live DBs do NOT need this file re-run —
+// api/index.php ensure_migrations() adds new tables/columns idempotently.
 require_once __DIR__.'/includes/auth.php';
 $lock=__DIR__.'/install.lock'; $msg=''; $err='';
 try {

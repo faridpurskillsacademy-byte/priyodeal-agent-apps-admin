@@ -130,14 +130,18 @@ class _AddTransferScreenState extends State<AddTransferScreen> {
       return;
     }
 
-    await PartnerFinanceService.transferFunds(
+    final ok = await PartnerFinanceService.transferFunds(
       fromAccId: fromAcc.id,
       toAccId: toAcc.id,
       amount: amt,
       note: _noteCtrl.text.trim(),
       timestamp: _selectedDate,
     );
-    // transferFunds shows API-pending notice; nothing was saved.
+    if (!mounted || !ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('ট্রান্সফার সম্পন্ন হয়েছে!')),
+    );
+    Navigator.pop(context, true);
   }
 
   @override

@@ -30,6 +30,10 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
   String _accType = 'cash'; // cash, mfs, bank
   PaymentAccount? _selectedAccount;
   bool _sendSms = false;
+  bool _submitting = false;
+  // One key per checkout: double-tap/retry cannot duplicate the sale.
+  final String _idempotencyKey =
+      'pos-${DateTime.now().microsecondsSinceEpoch}';
 
   final TextEditingController _discountCtrl = TextEditingController(text: '0');
   final TextEditingController _deliveryChargeCtrl = TextEditingController(text: '60');
@@ -216,7 +220,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
               await PartnerFinanceService.addParty(
                 type: 'customer',
                 name: cname,
-                phone: phoneCtrl.text.trim().isEmpty ? '017XXXXXXXX' : phoneCtrl.text.trim(),
+                phone: phoneCtrl.text.trim(),
               );
               if (ctx.mounted) Navigator.pop(ctx);
             },
@@ -799,7 +803,10 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                   )
                 else
                   ElevatedButton(
-                    onPressed: () async {
+                    onPressed: _submitting
+                        ? null
+                        : () async {
+                      if (_submitting) return;
                       final reviewLines = entries.map((e) {
                         final prod = PartnerFinanceService.products.firstWhere((x) => x.id == e.key);
                         final unitP = _unitPrice(prod);
@@ -904,10 +911,11 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                           ],
                         ),
                       );
-                      if (confirmed != true) return;
+                      if (confirmed != true || _submitting) return;
+                      setState(() => _submitting = true);
 
                       String cname = 'সাধারণ ক্রেতা';
-                      String cphone = '017XXXXXXXX';
+                      String cphone = ''; // walk-in: no placeholder phone
                       if (_selectedCustomerId != 'walking') {
                         final p = customers.firstWhere((c) => c.id == _selectedCustomerId);
                         cname = p.name;
@@ -942,8 +950,10 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                             : (_accType == 'cash' ? 'ক্যাশ' : (_accType == 'mfs' ? 'মোবাইল ব্যাংকিং' : 'ব্যাংক')),
                           accountType: _accType,
                           accountId: _selectedAccount?.id,
+                          idempotencyKey: _idempotencyKey,
                         );
                       } on ApiException catch (e) {
+                        if (mounted) setState(() => _submitting = false);
                         ApiService.showNotice(e.message);
                         return;
                       }

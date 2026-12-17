@@ -51,6 +51,23 @@ class PartnerFinanceService {
   static Map<String, dynamic> dashboard = {};
   static final Map<String, String> _categoryIds = {};
 
+  /// Raw category records from API (id/name/type/is_active). Product
+  /// categories are in [categories]; income/expense ones are exposed
+  /// via [incomeCategories]/[expenseCategories].
+  static List<Map<String, dynamic>> categoryRecords = [];
+
+  /// GET settings (support whatsapp/email, store url, ...).
+  static Map<String, dynamic> settings = {};
+
+  /// GET invoice-settings raw map (InvoiceSettings screen applies it).
+  static Map<String, dynamic> invoiceSettingsData = {};
+
+  /// GET returns records.
+  static List<Map<String, dynamic>> returns = [];
+
+  static bool _partiesFromApi = false;
+  static bool _accountsFromApi = false;
+
   static bool loading = false;
   static String? lastError;
   static bool loadedOnce = false;
@@ -75,6 +92,12 @@ class PartnerFinanceService {
     staffMembers = [];
     purchases = [];
     dashboard = {};
+    categoryRecords = [];
+    settings = {};
+    invoiceSettingsData = {};
+    returns = [];
+    _partiesFromApi = false;
+    _accountsFromApi = false;
     loadedOnce = false;
     lastError = null;
     _bump();
@@ -82,45 +105,80 @@ class PartnerFinanceService {
 
   /// Load all API modules. Partial failures keep other modules and set
   /// [lastError] (shown by home screen); never falls back to fake data.
+  /// Optional newer modules (parties/accounts/settings/...) fail
+  /// silently so an older backend does not spam errors.
   static Future<void> refresh() async {
     if (loading) return;
     loading = true;
     _bump();
     final errors = <String>[];
-    Future<dynamic> safe(String route) async {
+    Future<dynamic> safe(String route, {bool core = true}) async {
       try {
         return await ApiService.get(route);
       } on ApiException catch (e) {
-        errors.add(e.message);
+        if (core) errors.add(e.message);
+        return null;
+      }
+    }
+
+    /// Paginated list fetch: limit/offset until total reached (max 10
+    /// pages of 500). Falls back to a plain GET shape transparently.
+    Future<List<Map<String, dynamic>>?> safeList(
+      String route,
+      List<String> keys, {
+      bool core = true,
+    }) async {
+      try {
+        final all = <Map<String, dynamic>>[];
+        var offset = 0;
+        for (var page = 0; page < 10; page++) {
+          final res = await ApiService.get(
+            route,
+            query: {'limit': '500', 'offset': '$offset'},
+          );
+          final batch = ApiService.listOf(res, keys);
+          all.addAll(batch);
+          final total = ApiService.totalOf(res);
+          offset += batch.length;
+          if (batch.isEmpty || total == null || offset >= total) break;
+        }
+        return all;
+      } on ApiException catch (e) {
+        if (core) errors.add(e.message);
         return null;
       }
     }
 
     final results = await Future.wait([
       safe('dashboard'),
-      safe('products'),
-      safe('categories'),
-      safe('orders'),
-      safe('cashbook'),
-      safe('purchases'),
-      safe('staff'),
+      safeList('products', ['products']),
+      safeList('categories', ['categories']),
+      safeList('orders', ['orders']),
+      safeList('cashbook', ['cashbook', 'entries', 'transactions']),
+      safeList('purchases', ['purchases']),
+      safeList('staff', ['staff', 'staffs']),
+      safeList('parties', ['parties'], core: false),
+      safeList('accounts', ['accounts'], core: false),
+      safe('settings', core: false),
+      safe('invoice-settings', core: false),
+      safeList('returns', ['returns'], core: false),
     ]);
     if (results[0] != null) {
       dashboard = ApiService.mapOf(results[0], ['dashboard', 'summary']);
     }
     if (results[2] != null) _parseCategories(results[2]);
     if (results[1] != null) {
-      products = ApiService.listOf(results[1], [
-        'products',
-      ]).map(_productFromApi).toList();
+      products = (results[1] as List<Map<String, dynamic>>)
+          .map(_productFromApi)
+          .toList();
     }
     if (results[3] != null) _parseOrders(results[3]);
     if (results[4] != null) _parseCashbook(results[4]);
     if (results[5] != null) {
-      purchases = ApiService.listOf(results[5], ['purchases']);
+      purchases = results[5] as List<Map<String, dynamic>>;
     }
     if (results[6] != null) {
-      staffMembers = ApiService.listOf(results[6], ['staff', 'staffs'])
+      staffMembers = (results[6] as List<Map<String, dynamic>>)
           .map(
             (m) => StaffMember(
               id: apiStr(m, ['id']),
@@ -128,15 +186,40 @@ class PartnerFinanceService {
               role: apiStr(m, ['role'], 'Salesman'),
               permissionsSummary: apiStr(m, [
                 'permissions',
+                'permission',
                 'permissions_summary',
                 'note',
               ]),
+              phone: apiStr(m, ['phone', 'mobile']),
+              salary: apiNum(m, ['salary', 'monthly_salary']),
             ),
           )
           .toList();
     }
-    _deriveParties();
-    _deriveAccounts();
+    if (results[9] != null) {
+      settings = ApiService.mapOf(results[9], ['settings']);
+    }
+    if (results[10] != null) {
+      invoiceSettingsData = ApiService.mapOf(results[10], [
+        'invoice_settings',
+        'settings',
+      ]);
+    }
+    if (results[11] != null) {
+      returns = results[11] as List<Map<String, dynamic>>;
+    }
+    _partiesFromApi = results[7] != null;
+    if (_partiesFromApi) {
+      _parseParties(results[7] as List<Map<String, dynamic>>);
+    } else {
+      _deriveParties();
+    }
+    _accountsFromApi = results[8] != null;
+    if (_accountsFromApi) {
+      _parseAccounts(results[8] as List<Map<String, dynamic>>);
+    } else {
+      _deriveAccounts();
+    }
     outlets = [
       ShopOutlet(
         id: 'main',
@@ -154,23 +237,77 @@ class PartnerFinanceService {
     _bump();
   }
 
+  // ---- settings getters (real API values only, '' when absent) ----
+  static String get supportWhatsapp => apiStr(settings, [
+    'support_whatsapp',
+    'whatsapp',
+    'support_phone',
+    'whatsapp_number',
+  ]);
+  static String get supportEmail =>
+      apiStr(settings, ['support_email', 'email', 'contact_email']);
+  static String get storeUrl => apiStr(settings, [
+    'store_url',
+    'shop_url',
+    'online_store_url',
+    'store_link',
+  ]);
+  static bool? get storeOnline {
+    final v =
+        settings['store_online'] ?? settings['is_online'] ?? settings['online'];
+    if (v == null) return null;
+    return v == true || v == 1 || v == '1' || v == 'true';
+  }
+
   static void _parseCategories(dynamic res) {
+    final raw = res is List<Map<String, dynamic>>
+        ? res
+        : ApiService.listOf(res, ['categories']);
+    categoryRecords = raw;
     categories = [];
     _categoryIds.clear();
-    for (final m in ApiService.listOf(res, ['categories'])) {
+    for (final m in raw) {
       final name = apiStr(m, ['name', 'title']);
       if (name.isEmpty) continue;
-      categories.add(name);
+      final type = apiStr(m, ['type', 'category_type']).toLowerCase();
+      // Income/expense categories are not product categories.
+      if (type == 'income' || type == 'expense') continue;
+      if (!categories.contains(name)) categories.add(name);
       final id = apiStr(m, ['id']);
       if (id.isNotEmpty) _categoryIds[name] = id;
     }
-    // Plain string list shape: ["cat", ...]
-    if (categories.isEmpty && res is Map && res['data'] is List) {
-      for (final e in res['data'] as List) {
-        if (e is String && e.isNotEmpty) categories.add(e);
-      }
-    }
   }
+
+  static String categoryIdFor(String name) => _categoryIds[name] ?? '';
+
+  /// API income/expense category records (type-tagged).
+  static List<Map<String, dynamic>> categoriesOfType(String type) =>
+      categoryRecords
+          .where(
+            (m) =>
+                (apiStr(m, ['type', 'category_type']).toLowerCase() == type ||
+                    apiStr(m, ['name_bn']).toLowerCase() == type) &&
+                apiStr(m, ['name', 'title']).isNotEmpty,
+          )
+          .toList();
+
+  static bool categoryIsActive(Map<String, dynamic> m) {
+    final status = apiStr(m, ['status']).toLowerCase();
+    if (status.isNotEmpty) return status == 'active';
+    final v = m['is_active'] ?? m['active'] ?? m['enabled'];
+    return v != 0 && v != false && v != '0';
+  }
+
+  static List<String> get expenseCategoryNames =>
+      categoriesOfType('expense')
+          .where(categoryIsActive)
+          .map((m) => apiStr(m, ['name', 'title']))
+          .toList();
+  static List<String> get incomeCategoryNames =>
+      categoriesOfType('income')
+          .where(categoryIsActive)
+          .map((m) => apiStr(m, ['name', 'title']))
+          .toList();
 
   static BusinessProduct _productFromApi(Map<String, dynamic> m) {
     var category = apiStr(m, ['category_name', 'category']);
@@ -184,6 +321,7 @@ class PartnerFinanceService {
           .key;
     }
     final name = apiStr(m, ['name', 'title']);
+    final imageUrl = apiStr(m, ['image_url', 'image', 'photo_url']);
     return BusinessProduct(
       id: apiStr(m, ['id', 'product_id']),
       name: name,
@@ -192,22 +330,59 @@ class PartnerFinanceService {
       unit: apiStr(m, ['unit'], 'পিস'),
       stock: apiNum(m, ['stock', 'qty', 'quantity', 'stock_qty']),
       branch2Stock: 0,
+      // API canonical: cost_price / price; aliases buy_price/sell_price.
       buyPrice: apiNum(m, [
+        'cost_price',
         'buy_price',
         'purchase_price',
-        'cost_price',
         'buyPrice',
       ]),
-      sellPrice: apiNum(m, ['sell_price', 'price', 'sale_price', 'sellPrice']),
+      sellPrice: apiNum(m, ['price', 'sell_price', 'sale_price', 'sellPrice']),
       warranty: apiStr(m, ['warranty'], 'প্রযোজ্য নয়'),
       isActive: m['is_active'] != 0 && m['is_active'] != false,
       minAlertStock: apiNum(m, ['min_stock', 'alert_stock'], 5).round(),
-      imageAsset: defaultImageForProduct(name, category),
+      imageAsset: imageUrl.startsWith('http')
+          ? imageUrl
+          : defaultImageForProduct(name, category),
+      expiryDate: apiStr(m, ['expiry_date', 'expiry']),
+      batchNo: apiStr(m, ['batch_no', 'batch']),
+      size: apiStr(m, ['size']),
+      color: apiStr(m, ['color']),
+      brand: apiStr(m, ['brand']),
+      shade: apiStr(m, ['shade']),
+      weight: apiStr(m, ['weight']),
+      barcode: apiStr(m, ['barcode', 'sku']),
+      imageUrl: imageUrl,
+      categoryId: apiStr(m, ['category_id']),
     );
   }
 
+  static String _orderSource(Map<String, dynamic> m) {
+    final raw = apiStr(m, [
+      'source',
+      'channel',
+      'order_type',
+      'type',
+      'platform',
+    ]).toLowerCase();
+    if (raw.contains('online') ||
+        raw.contains('marketplace') ||
+        raw.contains('ecommerce') ||
+        raw.contains('e-commerce')) {
+      return 'online';
+    }
+    if (raw.contains('pos') ||
+        raw.contains('offline') ||
+        raw.contains('shop')) {
+      return 'pos';
+    }
+    return '';
+  }
+
   static void _parseOrders(dynamic res) {
-    final raw = ApiService.listOf(res, ['orders']);
+    final raw = res is List<Map<String, dynamic>>
+        ? res
+        : ApiService.listOf(res, ['orders']);
     invoices = [];
     orders = [];
     for (final m in raw) {
@@ -216,35 +391,44 @@ class PartnerFinanceService {
         final im = e.map((k, v) => MapEntry(k.toString(), v));
         return <String, dynamic>{
           'id': apiStr(im, ['product_id', 'id']),
-          'name': apiStr(im, ['name', 'product_name']),
+          'name': apiStr(im, ['name', 'product_name', 'title']),
           'price': apiNum(im, ['price', 'sell_price', 'unit_price']),
+          'cost': apiNum(im, ['cost', 'cost_price', 'buy_price']),
           'qty': apiNum(im, ['qty', 'quantity'], 1),
           'unit': apiStr(im, ['unit'], 'পিস'),
         };
       }).toList();
+      final itemsSubtotal = items.fold(
+        0.0,
+        (sum, i) => sum + (i['price'] as double) * (i['qty'] as double),
+      );
       final total = apiNum(m, ['total', 'total_amount', 'grand_total']);
       final paid = apiNum(m, ['paid', 'paid_amount']);
       final due = m.containsKey('due') || m.containsKey('due_amount')
           ? apiNum(m, ['due', 'due_amount'])
           : Calc.due(total: total, paid: paid);
+      final statusRaw = apiStr(m, ['status']);
+      final source = _orderSource(m);
       final inv = BusinessSaleInvoice(
         invoiceNo: apiStr(m, ['invoice_no', 'order_no', 'id']),
         customerName: apiStr(m, ['customer_name', 'customer'], 'সাধারণ ক্রেতা'),
-        customerPhone: apiStr(m, [
-          'customer_mobile',
-          'customer_phone',
-          'mobile',
-        ]),
+        customerPhone: _cleanPhone(
+          apiStr(m, ['customer_mobile', 'customer_phone', 'mobile', 'phone']),
+        ),
         items: items,
-        subtotal: apiNum(m, ['subtotal'], total),
+        subtotal: apiNum(m, [
+          'subtotal',
+        ], itemsSubtotal > 0 ? itemsSubtotal : total),
         discount: apiNum(m, ['discount']),
         deliveryCharge: apiNum(m, ['delivery_charge', 'delivery']),
-        vatAmount: apiNum(m, ['vat', 'vat_amount']),
+        vatAmount: apiNum(m, ['vat_amount', 'vat']),
         total: total,
         paidAmount: Calc.keptPaid(total: total, paid: paid),
         dueAmount: due,
         paymentMethod: apiStr(m, ['payment_method', 'method'], 'ক্যাশ'),
         date: apiDate(m, ['created_at', 'date', 'order_date']),
+        status: statusRaw,
+        source: source,
       );
       invoices.add(inv);
       orders.add(
@@ -259,14 +443,30 @@ class PartnerFinanceService {
           totalAmount: total,
           commissionRate: 0,
           isPrepaid: due <= 0,
-          status: _orderStatus(apiStr(m, ['status'])),
+          status: _orderStatus(statusRaw),
+          source: source,
+          rawStatus: statusRaw,
+          date: inv.date,
+          customerPhone: inv.customerPhone,
         ),
       );
     }
   }
 
+  /// Placeholder numbers are never treated as a real phone.
+  static String _cleanPhone(String phone) {
+    final p = phone.trim();
+    if (p.isEmpty || p.contains('X') || p.contains('x')) return '';
+    if (p == '01700000000' || p == '00000000000') return '';
+    return p;
+  }
+
   static OrderStatus _orderStatus(String s) {
-    switch (s.toLowerCase()) {
+    final v = s.toLowerCase();
+    if (v.contains('cancel') || v.contains('বাতিল')) {
+      return OrderStatus.cancelled;
+    }
+    switch (v) {
       case 'packing':
       case 'processing':
         return OrderStatus.packing;
@@ -298,51 +498,153 @@ class PartnerFinanceService {
   }
 
   static void _parseCashbook(dynamic res) {
-    transactions =
-        ApiService.listOf(res, ['cashbook', 'entries', 'transactions']).map((
-          m,
-        ) {
-          final typeRaw = apiStr(m, [
+    final raw = res is List<Map<String, dynamic>>
+        ? res
+        : ApiService.listOf(res, ['cashbook', 'entries', 'transactions']);
+    transactions = raw.map((m) {
+      final typeRaw = apiStr(m, [
+        'type',
+        'entry_type',
+        'direction',
+      ]).toLowerCase().trim();
+      // Canonical API: income/expense; legacy alias: in/out.
+      final isIn =
+          typeRaw == 'in' ||
+          typeRaw == 'income' ||
+          typeRaw == 'credit' ||
+          typeRaw.contains('আয়') ||
+          typeRaw.contains('জমা');
+      final cat = apiStr(m, ['category']);
+      final title = apiStr(m, [
+        'title',
+        'name',
+        'customer_name',
+        'category',
+      ], isIn ? 'আয়' : 'খরচ');
+      final note = apiStr(m, ['note', 'description', 'details']);
+      return LedgerTransaction(
+        id: apiStr(m, [
+          'id',
+        ], 'CB-${apiDate(m, ['created_at', 'date']).millisecondsSinceEpoch}'),
+        customerName: title,
+        amount: apiNum(m, ['amount']).abs(),
+        type: cat.contains('উত্তোলন') || typeRaw.contains('drawing')
+            ? TransactionType.drawings
+            : (isIn ? TransactionType.cashIn : TransactionType.dueOut),
+        note: note.isNotEmpty ? note : cat,
+        accountType: _accountTypeOf(
+          apiStr(m, ['account_type', 'payment_method', 'method', 'account']),
+        ),
+        branchName: activeOutletName,
+        timestamp: apiDate(m, ['date', 'created_at', 'entry_date']),
+        category: cat,
+        accountId: apiStr(m, ['account_id']).isEmpty
+            ? null
+            : apiStr(m, ['account_id']),
+        partyId: apiStr(m, ['party_id']).isEmpty
+            ? null
+            : apiStr(m, ['party_id']),
+      );
+    }).toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+
+  /// Parties from GET parties. due_balance: customer positive (owes
+  /// shop), supplier stored negative internally (shop owes supplier).
+  static void _parseParties(List<Map<String, dynamic>> raw) {
+    parties = raw
+        .map((m) {
+          final type = apiStr(m, [
             'type',
-            'entry_type',
-            'direction',
-          ]).toLowerCase();
-          final isIn =
-              typeRaw.contains('in') ||
-              typeRaw.contains('income') ||
-              typeRaw.contains('credit') ||
-              typeRaw.contains('আয়') ||
-              typeRaw.contains('জমা');
-          final title = apiStr(m, [
-            'title',
-            'name',
-            'customer_name',
-            'category',
-          ], isIn ? 'আয়' : 'খরচ');
-          final note = apiStr(m, ['note', 'description', 'details']);
-          final cat = apiStr(m, ['category']);
-          return LedgerTransaction(
-            id: apiStr(m, [
-              'id',
-            ], 'CB-${apiDate(m, ['created_at']).millisecondsSinceEpoch}'),
-            customerName: title,
-            amount: apiNum(m, ['amount']).abs(),
-            type: cat.contains('উত্তোলন') || typeRaw.contains('drawing')
-                ? TransactionType.drawings
-                : (isIn ? TransactionType.cashIn : TransactionType.dueOut),
-            note: note.isNotEmpty ? note : cat,
-            accountType: _accountTypeOf(
-              apiStr(m, [
-                'account_type',
-                'payment_method',
-                'method',
-                'account',
-              ]),
-            ),
-            branchName: activeOutletName,
-            timestamp: apiDate(m, ['created_at', 'date', 'entry_date']),
+            'party_type',
+          ], 'customer').toLowerCase();
+          final isSupplier = type.contains('supplier');
+          var due = apiNum(m, [
+            'due_balance',
+            'due',
+            'balance',
+            'opening_due',
+            'payable',
+            'receivable',
+          ]);
+          if (isSupplier && due > 0) due = -due;
+          if (!isSupplier && due < 0) due = due.abs();
+          return BusinessParty(
+            id: apiStr(m, ['id', 'party_id']),
+            type: isSupplier ? 'supplier' : 'customer',
+            name: apiStr(m, ['name', 'title']),
+            phone: _cleanPhone(apiStr(m, ['phone', 'mobile'])),
+            address: apiStr(m, ['address']).isEmpty
+                ? null
+                : apiStr(m, ['address']),
+            dueBalance: due,
           );
-        }).toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        })
+        .where((p) => p.name.isNotEmpty)
+        .toList();
+  }
+
+  /// Accounts from GET accounts. Balance: API value when the key is
+  /// present; otherwise derived from cashbook (by account_id, else by
+  /// type when it is the only account of that type) so bank/MFS do
+  /// not sit at a fake 0.
+  static void _parseAccounts(List<Map<String, dynamic>> raw) {
+    if (raw.isEmpty) {
+      _deriveAccounts();
+      return;
+    }
+    double cashbookSum(bool Function(LedgerTransaction) test) =>
+        Calc.cashBalance(
+          ins: transactions
+              .where((t) => test(t) && t.type == TransactionType.cashIn)
+              .map((t) => t.amount),
+          outs: transactions
+              .where((t) => test(t) && t.type != TransactionType.cashIn)
+              .map((t) => t.amount),
+        );
+    final typeCounts = <String, int>{};
+    for (final m in raw) {
+      final t = _accountTypeOf(apiStr(m, ['type', 'account_type']));
+      typeCounts[t] = (typeCounts[t] ?? 0) + 1;
+    }
+    accounts = raw.map((m) {
+      final id = apiStr(m, ['id', 'account_id']);
+      final type = _accountTypeOf(apiStr(m, ['type', 'account_type']));
+      final hasBalance =
+          m.containsKey('balance') || m.containsKey('current_balance');
+      var balance = apiNum(m, ['balance', 'current_balance']);
+      if (!hasBalance) {
+        balance = cashbookSum(
+          (t) =>
+              t.accountId == id ||
+              (t.accountId == null &&
+                  t.accountType == type &&
+                  (typeCounts[type] ?? 0) == 1),
+        );
+        // Dashboard per-type balance wins for a single account of type.
+        if ((typeCounts[type] ?? 0) == 1 && dashboard.isNotEmpty) {
+          final keys = type == 'bank'
+              ? ['bank_balance']
+              : type == 'mfs'
+              ? ['mfs_balance', 'mobile_banking']
+              : ['cash_balance'];
+          if (keys.any(dashboard.containsKey)) {
+            balance = apiNum(dashboard, keys, balance);
+          }
+        }
+      }
+      return PaymentAccount(
+        id: id,
+        name: apiStr(m, ['name', 'title'], accountTypeLabel(type)),
+        type: type,
+        provider: apiStr(m, ['provider', 'bank_name', 'operator']).isEmpty
+            ? null
+            : apiStr(m, ['provider', 'bank_name', 'operator']),
+        accountNumber: apiStr(m, ['account_number', 'number', 'mobile']).isEmpty
+            ? null
+            : apiStr(m, ['account_number', 'number', 'mobile']),
+        balance: balance,
+      );
+    }).toList();
   }
 
   /// Dena-pawna parties derived from real order/purchase dues
@@ -350,7 +652,7 @@ class PartnerFinanceService {
   static void _deriveParties() {
     final byKey = <String, BusinessParty>{};
     for (final inv in invoices) {
-      if (inv.dueAmount <= 0) continue;
+      if (inv.isCancelled || inv.dueAmount <= 0) continue;
       final key = 'c:${inv.customerPhone}|${inv.customerName}';
       final existing = byKey[key];
       if (existing != null) {
@@ -444,10 +746,27 @@ class PartnerFinanceService {
     return d.year == now.year && d.month == now.month;
   }
 
+  /// Non-cancelled invoices — the only ones that count as sales.
+  static List<BusinessSaleInvoice> get activeInvoices =>
+      invoices.where((i) => !i.isCancelled).toList();
+
+  /// Orders the API actually marked online. POS orders are NOT online.
+  static List<OnlineOrder> get onlineOrders =>
+      orders.where((o) => o.isOnline && !o.isCancelled).toList();
+
+  static bool _isTransfer(LedgerTransaction t) =>
+      t.category.contains('ট্রান্সফার') ||
+      t.category.toLowerCase().contains('transfer');
+
+  /// Cashbook rows that count as income/expense (transfers between own
+  /// accounts are neither).
+  static bool countsAsFlow(LedgerTransaction t) => !_isTransfer(t);
+
   static double get cashInToday => transactions
       .where(
         (t) =>
             t.type == TransactionType.cashIn &&
+            countsAsFlow(t) &&
             _isSameDay(t.timestamp, DateTime.now()),
       )
       .fold(0.0, (s, t) => s + t.amount);
@@ -456,72 +775,133 @@ class PartnerFinanceService {
       .where(
         (t) =>
             t.type != TransactionType.cashIn &&
+            countsAsFlow(t) &&
             _isSameDay(t.timestamp, DateTime.now()),
       )
       .fold(0.0, (s, t) => s + t.amount);
 
-  /// Today's billed sales (order totals), not cash collected.
-  static double get salesToday => invoices
+  /// Today's billed sales (order totals, cancelled excluded).
+  static double get salesToday => activeInvoices
       .where((i) => _isSameDay(i.date, DateTime.now()))
       .fold(0.0, (s, i) => s + i.total);
+
+  /// Dashboard value only when a *monthly* key is actually present —
+  /// all-time keys (sales/total_sales/income) must not pose as monthly.
+  static double _dashMonthly(List<String> keys, double computed) {
+    if (dashboard.isEmpty) return computed;
+    if (!keys.any(dashboard.containsKey)) return computed;
+    return apiNum(dashboard, keys, computed);
+  }
 
   static double _dashOr(List<String> keys, double computed) =>
       dashboard.isEmpty ? computed : apiNum(dashboard, keys, computed);
 
-  /// This month's cash receipts (cashbook in). Dashboard wins if given.
-  static double get monthlyIncome => _dashOr(
-    ['monthly_income', 'month_income', 'income'],
+  /// This month's cash receipts (cashbook in, transfers excluded).
+  static double get monthlyIncome => _dashMonthly(
+    ['monthly_income', 'month_income'],
     transactions
         .where(
-          (t) => t.type == TransactionType.cashIn && _isThisMonth(t.timestamp),
+          (t) =>
+              t.type == TransactionType.cashIn &&
+              countsAsFlow(t) &&
+              _isThisMonth(t.timestamp),
         )
         .fold(0.0, (s, t) => s + t.amount),
   );
 
-  /// This month's billed sales (order totals).
-  static double get monthlySales => _dashOr(
-    ['monthly_sales', 'month_sales', 'sales', 'total_sales'],
-    invoices
+  /// This month's billed sales (non-cancelled order totals).
+  static double get monthlySales => _dashMonthly(
+    ['monthly_sales', 'month_sales'],
+    activeInvoices
         .where((i) => _isThisMonth(i.date))
         .fold(0.0, (s, i) => s + i.total),
   );
 
-  /// This month's cash out (expenses + purchase payments in cashbook).
-  static double get monthlyExpenses => _dashOr(
-    ['monthly_expenses', 'month_expenses', 'expenses', 'total_expenses'],
+  /// This month's cash out (expenses + purchase payments, transfers
+  /// and owner drawings excluded).
+  static double get monthlyExpenses => _dashMonthly(
+    ['monthly_expenses', 'month_expenses'],
     transactions
         .where(
-          (t) => t.type != TransactionType.cashIn && _isThisMonth(t.timestamp),
+          (t) =>
+              t.type == TransactionType.dueOut &&
+              countsAsFlow(t) &&
+              _isThisMonth(t.timestamp),
         )
         .fold(0.0, (s, t) => s + t.amount),
   );
 
-  /// Net profit = sales revenue - COGS - expenses (dashboard wins).
-  /// COGS from order items matched to product buy prices; unmatched
-  /// items contribute 0 cost (labelled partial in audit report).
-  static double get netProfit {
-    if (dashboard.isNotEmpty &&
-        (dashboard.containsKey('net_profit') ||
-            dashboard.containsKey('profit'))) {
-      return apiNum(dashboard, ['net_profit', 'profit']);
-    }
+  /// COGS for invoices: item cost from API when present, else matched
+  /// product buy price (by id, then name). Unmatched items cost 0.
+  static double cogsFor(Iterable<BusinessSaleInvoice> invs) {
     var cogs = 0.0;
-    for (final inv in invoices.where((i) => _isThisMonth(i.date))) {
+    for (final inv in invs) {
+      if (inv.isCancelled) continue;
       for (final item in inv.items) {
-        final idx = products.indexWhere((p) => p.id == item['id']?.toString());
-        if (idx != -1) {
-          cogs +=
-              products[idx].buyPrice * ((item['qty'] as num?)?.toDouble() ?? 0);
+        final qty = (item['qty'] as num?)?.toDouble() ?? 0;
+        var cost = (item['cost'] as num?)?.toDouble() ?? 0;
+        if (cost <= 0) {
+          final idx = products.indexWhere(
+            (p) =>
+                p.id == item['id']?.toString() ||
+                (item['name'] != null && p.name == item['name']),
+          );
+          if (idx != -1) cost = products[idx].buyPrice;
         }
+        cogs += cost * qty;
       }
     }
-    final revenue = invoices
-        .where((i) => _isThisMonth(i.date))
-        .fold(0.0, (s, i) => s + (i.subtotal - i.discount));
+    return cogs;
+  }
+
+  /// Revenue (subtotal - discount) for non-cancelled invoices.
+  static double revenueFor(Iterable<BusinessSaleInvoice> invs) => invs
+      .where((i) => !i.isCancelled)
+      .fold(0.0, (s, i) => s + (i.subtotal - i.discount));
+
+  /// Operating expenses from cashbook rows: excludes transfers,
+  /// drawings, purchase/supplier payments and cash-closing
+  /// adjustments (those are not P&L operating expense; COGS covers
+  /// goods cost separately).
+  static bool isOperatingExpense(LedgerTransaction t) {
+    if (t.type != TransactionType.dueOut || _isTransfer(t)) return false;
+    final c = '${t.category} ${t.customerName}';
+    if (c.contains('ক্রয়') ||
+        c.contains('সাপ্লায়ার') ||
+        c.contains('ক্যাশ ক্লোজিং') ||
+        c.contains('ঘাটতি') ||
+        c.toLowerCase().contains('purchase') ||
+        c.toLowerCase().contains('supplier')) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Real category breakdown (no percentage splits).
+  static Map<String, double> categoryTotals(Iterable<LedgerTransaction> txs) {
+    final out = <String, double>{};
+    for (final t in txs) {
+      final key = t.category.isNotEmpty ? t.category : t.customerName;
+      out[key] = (out[key] ?? 0) + t.amount;
+    }
+    return out;
+  }
+
+  /// Net profit = revenue - COGS - operating expenses (this month).
+  static double get netProfit {
+    if (dashboard.isNotEmpty &&
+        (dashboard.containsKey('monthly_net_profit') ||
+            dashboard.containsKey('month_profit'))) {
+      return apiNum(dashboard, ['monthly_net_profit', 'month_profit']);
+    }
+    final monthInvs = activeInvoices.where((i) => _isThisMonth(i.date));
+    final opex = transactions
+        .where((t) => isOperatingExpense(t) && _isThisMonth(t.timestamp))
+        .fold(0.0, (s, t) => s + t.amount);
     return Calc.netProfit(
-      revenue: revenue,
-      costOfGoods: cogs,
-      expenses: monthlyExpenses,
+      revenue: revenueFor(monthInvs),
+      costOfGoods: cogsFor(monthInvs),
+      expenses: opex,
     );
   }
 
@@ -550,12 +930,17 @@ class PartnerFinanceService {
   static int get pendingOrderCount =>
       orders.where((o) => o.status == OrderStatus.pending).length;
 
-  // Settlement: no fake gross/commission. Real completed-order total only.
-  static double get priyodealSettlementGross => orders
+  // Online settlement: ONLY orders the API marked online, and only a
+  // commission figure the API actually returned. No fake splits.
+  static bool get hasOnlineData => onlineOrders.isNotEmpty;
+  static double get priyodealSettlementGross => onlineOrders
       .where((o) => o.status == OrderStatus.completed)
       .fold(0.0, (s, o) => s + o.totalAmount);
   static double get priyodealSettlementCommission =>
-      apiNum(dashboard, ['settlement_commission', 'commission']);
+      dashboard.containsKey('settlement_commission') ||
+          dashboard.containsKey('commission')
+      ? apiNum(dashboard, ['settlement_commission', 'commission'])
+      : 0;
   static double get priyodealSettlementNet =>
       priyodealSettlementGross - priyodealSettlementCommission;
 
@@ -646,6 +1031,40 @@ class PartnerFinanceService {
 
   // ================= ACTIONS (API) =================
 
+  static String _dateStr(DateTime? d) {
+    final v = d ?? DateTime.now();
+    return '${v.year.toString().padLeft(4, '0')}-'
+        '${v.month.toString().padLeft(2, '0')}-'
+        '${v.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Canonical cashbook body: income/expense + all alias fields the
+  /// API accepts (account_type/payment_method, date, title/category).
+  static Map<String, dynamic> _cashbookBody({
+    required bool isIncome,
+    required String title,
+    required String category,
+    required double amount,
+    required String accountType,
+    String? accountId,
+    String note = '',
+    DateTime? date,
+    String? partyId,
+  }) => {
+    'type': isIncome ? 'income' : 'expense',
+    'title': title,
+    'category': category,
+    'amount': amount,
+    'account_type': accountType,
+    'payment_method': accountType,
+    if (accountId != null && accountId.isNotEmpty)
+      'account_id': int.tryParse(accountId) ?? accountId,
+    'note': note,
+    'date': _dateStr(date),
+    if (partyId != null && partyId.isNotEmpty)
+      'party_id': int.tryParse(partyId) ?? partyId,
+  };
+
   /// POS sale -> POST orders. Server computes total/due/change;
   /// local Calc mirrors it for the receipt. Throws on API failure so
   /// the checkout screen can show the error (no fake invoice).
@@ -663,26 +1082,68 @@ class PartnerFinanceService {
     required String paymentMethod,
     String accountType = 'cash',
     String? accountId,
+    String? idempotencyKey,
   }) async {
-    final apiItems = items
+    final phone = _cleanPhone(customerPhone);
+    // Direct-amount sale (no cart items): orders require a real
+    // product_id server-side, so record it as a real cashbook income
+    // (+ party credit for any due) instead of failing / faking an order.
+    if (items.isEmpty && subtotal > 0) {
+      return _directAmountSale(
+        customerName: customerName,
+        phone: phone,
+        subtotal: subtotal,
+        discount: discount,
+        deliveryCharge: deliveryCharge,
+        vatAmount: vatAmount,
+        total: total,
+        paidAmount: paidAmount,
+        dueAmount: dueAmount,
+        paymentMethod: paymentMethod,
+        accountType: accountType,
+        accountId: accountId,
+      );
+    }
+    final effectiveItems = items;
+    final apiItems = effectiveItems
         .map(
           (i) => {
             'product_id':
-                int.tryParse(i['id']?.toString() ?? '') ?? i['id']?.toString(),
+                int.tryParse(i['id']?.toString() ?? '') ??
+                (i['id']?.toString().isNotEmpty == true
+                    ? i['id']?.toString()
+                    : null),
+            'name': (i['name'] ?? '').toString(),
             'qty': (i['qty'] as num?)?.toDouble() ?? 1,
+            // Custom POS price must reach the server (both aliases).
             'price': (i['price'] as num?)?.toDouble(),
+            'sell_price': (i['price'] as num?)?.toDouble(),
+            'unit': (i['unit'] ?? 'পিস').toString(),
           },
         )
         .toList();
     final res = await ApiService.post('orders', {
       'items': apiItems,
+      'subtotal': subtotal,
+      'total': total,
       'paid': paidAmount,
+      'due': dueAmount,
       'discount': discount,
       'delivery_charge': deliveryCharge,
       'vat': vatAmount,
+      'vat_amount': vatAmount,
       'customer_name': customerName,
-      'customer_mobile': customerPhone,
+      'customer_mobile': phone,
+      'customer_phone': phone,
+      // mfs/bank/cash — backend accepts mfs now; label kept separately.
       'payment_method': accountType,
+      'account_type': accountType,
+      'payment_label': paymentMethod,
+      if (accountId != null && accountId.isNotEmpty)
+        'account_id': int.tryParse(accountId) ?? accountId,
+      'source': 'pos',
+      'idempotency_key':
+          idempotencyKey ?? 'pos-${DateTime.now().microsecondsSinceEpoch}',
     });
     final order = ApiService.mapOf(res, ['order']);
     final serverTotal = apiNum(order, ['total', 'total_amount'], total);
@@ -690,6 +1151,19 @@ class PartnerFinanceService {
         order.containsKey('due') || order.containsKey('due_amount')
         ? apiNum(order, ['due', 'due_amount'])
         : Calc.due(total: serverTotal, paid: paidAmount);
+    final serverItems = order['items'] is List
+        ? (order['items'] as List).whereType<Map>().map((e) {
+            final im = e.map((k, v) => MapEntry(k.toString(), v));
+            return <String, dynamic>{
+              'id': apiStr(im, ['product_id', 'id']),
+              'name': apiStr(im, ['name', 'product_name']),
+              'price': apiNum(im, ['price', 'sell_price', 'unit_price']),
+              'cost': apiNum(im, ['cost', 'cost_price', 'buy_price']),
+              'qty': apiNum(im, ['qty', 'quantity'], 1),
+              'unit': apiStr(im, ['unit'], 'পিস'),
+            };
+          }).toList()
+        : effectiveItems;
     final invoice = BusinessSaleInvoice(
       invoiceNo: apiStr(order, [
         'invoice_no',
@@ -697,8 +1171,8 @@ class PartnerFinanceService {
         'id',
       ], 'INV-${DateTime.now().millisecondsSinceEpoch}'),
       customerName: customerName,
-      customerPhone: customerPhone,
-      items: items,
+      customerPhone: phone,
+      items: serverItems.isNotEmpty ? serverItems : effectiveItems,
       subtotal: subtotal,
       discount: discount,
       deliveryCharge: deliveryCharge,
@@ -708,6 +1182,88 @@ class PartnerFinanceService {
       dueAmount: serverDue,
       paymentMethod: paymentMethod,
       date: DateTime.now(),
+      status: apiStr(order, ['status']),
+      source: 'pos',
+    );
+    await refresh();
+    return invoice;
+  }
+
+  static Future<BusinessSaleInvoice> _directAmountSale({
+    required String customerName,
+    required String phone,
+    required double subtotal,
+    required double discount,
+    required double deliveryCharge,
+    required double vatAmount,
+    required double total,
+    required double paidAmount,
+    required double dueAmount,
+    required String paymentMethod,
+    required String accountType,
+    String? accountId,
+  }) async {
+    BusinessParty? party;
+    if (dueAmount > 0) {
+      for (final p in parties) {
+        if (p.type == 'customer' &&
+            ((phone.isNotEmpty && p.phone == phone) ||
+                p.name == customerName)) {
+          party = p;
+          break;
+        }
+      }
+      if (party == null || !_isServerPartyId(party.id)) {
+        throw ApiException(
+          'বাকি সরাসরি বিক্রির জন্য আগে কাস্টমার যোগ করুন (সদস্য লিস্ট)',
+        );
+      }
+    }
+    if (paidAmount > 0) {
+      await ApiService.post(
+        'cashbook',
+        _cashbookBody(
+          isIncome: true,
+          title: customerName.isNotEmpty ? customerName : 'সরাসরি বিক্রি',
+          category: 'পণ্য বিক্রয় (নগদ)',
+          amount: paidAmount,
+          accountType: accountType,
+          accountId: accountId,
+          note: 'সরাসরি বিক্রি',
+        ),
+      );
+    }
+    if (dueAmount > 0 && party != null) {
+      await ApiService.post('parties/credit', {
+        'party_id': int.tryParse(party.id) ?? party.id,
+        'id': int.tryParse(party.id) ?? party.id,
+        'amount': dueAmount,
+        'note': 'সরাসরি বিক্রি (বাকি)',
+      });
+    }
+    final invoice = BusinessSaleInvoice(
+      invoiceNo: 'CB-${DateTime.now().millisecondsSinceEpoch}',
+      customerName: customerName,
+      customerPhone: phone,
+      items: [
+        {
+          'id': '',
+          'name': 'সরাসরি বিক্রি',
+          'price': subtotal,
+          'qty': 1.0,
+          'unit': 'পিস',
+        },
+      ],
+      subtotal: subtotal,
+      discount: discount,
+      deliveryCharge: deliveryCharge,
+      vatAmount: vatAmount,
+      total: total,
+      paidAmount: Calc.keptPaid(total: total, paid: paidAmount),
+      dueAmount: dueAmount,
+      paymentMethod: paymentMethod,
+      date: DateTime.now(),
+      source: 'pos',
     );
     await refresh();
     return invoice;
@@ -737,7 +1293,11 @@ class PartnerFinanceService {
                   i['id']?.toString(),
               'name': (i['name'] ?? '').toString(),
               'qty': (i['qty'] as num?)?.toDouble() ?? 0,
+              // Canonical cost/price + buy_price/sell_price aliases.
+              'cost': (i['buyPrice'] as num?)?.toDouble() ?? 0,
+              'cost_price': (i['buyPrice'] as num?)?.toDouble() ?? 0,
               'buy_price': (i['buyPrice'] as num?)?.toDouble() ?? 0,
+              'price': (i['sellPrice'] as num?)?.toDouble() ?? 0,
               'sell_price': (i['sellPrice'] as num?)?.toDouble() ?? 0,
               'unit': (i['unit'] ?? 'পিস').toString(),
               'category': (i['category'] ?? '').toString(),
@@ -750,18 +1310,23 @@ class PartnerFinanceService {
       await ApiService.post('purchases', {
         'supplier_id': int.tryParse(supplierId) ?? supplierId,
         'supplier_name': supplierName,
-        'supplier_mobile': supplierMobile,
+        'supplier_mobile': _cleanPhone(supplierMobile),
         'items': items,
         'total': totalAmount,
         'paid': paidAmount,
+        'due': Calc.purchaseDue(total: totalAmount, paid: paidAmount),
         'payment_method': accountType,
+        'account_type': accountType,
+        if (accountId != null && accountId.isNotEmpty)
+          'account_id': int.tryParse(accountId) ?? accountId,
+        'date': _dateStr(null),
         'note': note,
       });
       await refresh();
     });
   }
 
-  /// Expense / income entry -> POST cashbook.
+  /// Expense entry -> POST cashbook (type expense, date+account sent).
   static Future<bool> addExpense({
     required String title,
     required double amount,
@@ -769,16 +1334,23 @@ class PartnerFinanceService {
     String? accountId,
     required String note,
     bool isOwnerDrawing = false,
+    DateTime? date,
+    String? category,
   }) async {
     return _run(() async {
-      await ApiService.post('cashbook', {
-        'type': 'out',
-        'title': title,
-        'category': isOwnerDrawing ? 'মালিকের উত্তোলন' : title,
-        'amount': amount,
-        'payment_method': accountType,
-        'note': note,
-      });
+      await ApiService.post(
+        'cashbook',
+        _cashbookBody(
+          isIncome: false,
+          title: title,
+          category: isOwnerDrawing ? 'মালিকের উত্তোলন' : (category ?? title),
+          amount: amount,
+          accountType: accountType,
+          accountId: accountId,
+          note: note,
+          date: date,
+        ),
+      );
       await refresh();
     });
   }
@@ -789,30 +1361,64 @@ class PartnerFinanceService {
     required double amount,
     required bool isDeposit,
     String note = '',
+    String? accountId,
+    DateTime? date,
+    String? category,
   }) async {
     return _run(() async {
-      await ApiService.post('cashbook', {
-        'type': isDeposit ? 'in' : 'out',
-        'title': title,
-        'category': title,
-        'amount': amount,
-        'payment_method': accountType,
-        'note': note,
-      });
+      await ApiService.post(
+        'cashbook',
+        _cashbookBody(
+          isIncome: isDeposit,
+          title: title,
+          category: category ?? title,
+          amount: amount,
+          accountType: accountType,
+          accountId: accountId,
+          note: note,
+          date: date,
+        ),
+      );
       await refresh();
     });
   }
 
-  // Cashbook edit/delete: no endpoint in contract.
+  /// Cashbook edit -> POST cashbook/update.
   static Future<bool> updateExpenseTransaction({
     required String txId,
     required String title,
     required double newAmount,
     required String newAccountType,
     required String note,
-  }) async => _pending();
+    String? category,
+    DateTime? date,
+  }) async {
+    return _run(() async {
+      await ApiService.post('cashbook/update', {
+        'id': int.tryParse(txId) ?? txId,
+        ..._cashbookBody(
+          isIncome: false,
+          title: title,
+          category: category ?? title,
+          amount: newAmount,
+          accountType: newAccountType,
+          note: note,
+          date: date,
+        ),
+      });
+      await refresh();
+    });
+  }
 
-  static Future<bool> deleteExpenseTransaction(String txId) async => _pending();
+  /// Cashbook delete -> POST cashbook/delete.
+  static Future<bool> deleteExpenseTransaction(String txId) async {
+    return _run(() async {
+      await ApiService.post('cashbook/delete', {
+        'id': int.tryParse(txId) ?? txId,
+      });
+      await refresh();
+    });
+  }
 
   /// Cash closing adjustment -> cashbook entry for the difference.
   /// Drawings recorded as out entry. Returns diff (surplus+/shortage-).
@@ -829,26 +1435,32 @@ class PartnerFinanceService {
         drawings: ownerDrawings,
       );
       if (ownerDrawings > 0) {
-        await ApiService.post('cashbook', {
-          'type': 'out',
-          'title': 'মালিক নিল (ক্যাশ ক্লোজিং)',
-          'category': 'মালিকের উত্তোলন',
-          'amount': ownerDrawings,
-          'payment_method': 'cash',
-          'note': note,
-        });
+        await ApiService.post(
+          'cashbook',
+          _cashbookBody(
+            isIncome: false,
+            title: 'মালিক নিল (ক্যাশ ক্লোজিং)',
+            category: 'মালিকের উত্তোলন',
+            amount: ownerDrawings,
+            accountType: 'cash',
+            note: note,
+          ),
+        );
       }
       if (diff != 0) {
-        await ApiService.post('cashbook', {
-          'type': diff > 0 ? 'in' : 'out',
-          'title': diff > 0 ? 'ক্যাশ বেচা (সমন্বিত)' : 'ক্যাশবক্স ঘাটতি সমন্বয়',
-          'category': 'ক্যাশ ক্লোজিং',
-          'amount': diff.abs(),
-          'payment_method': 'cash',
-          'note': note.isEmpty
-              ? 'দৈনিক ক্যাশ মিলাই'
-              : 'দৈনিক ক্যাশ মিলাই • $note',
-        });
+        await ApiService.post(
+          'cashbook',
+          _cashbookBody(
+            isIncome: diff > 0,
+            title: diff > 0 ? 'ক্যাশ বেচা (সমন্বিত)' : 'ক্যাশবক্স ঘাটতি সমন্বয়',
+            category: 'ক্যাশ ক্লোজিং',
+            amount: diff.abs(),
+            accountType: 'cash',
+            note: note.isEmpty
+                ? 'দৈনিক ক্যাশ মিলাই'
+                : 'দৈনিক ক্যাশ মিলাই • $note',
+          ),
+        );
       }
       await refresh();
       return diff;
@@ -1115,17 +1727,76 @@ class PartnerFinanceService {
     return results.take(6).toList();
   }
 
-  /// Product category -> POST categories.
-  static Future<bool> addCategory(String cat) async {
+  /// Category create -> POST categories. [type]: '' (product) |
+  /// 'income' | 'expense'.
+  static Future<bool> addCategory(String cat, {String type = ''}) async {
     final trimmed = cat.trim();
-    if (trimmed.isEmpty || categories.contains(trimmed)) return true;
+    if (trimmed.isEmpty) return true;
+    if (type.isEmpty && categories.contains(trimmed)) return true;
     return _run(() async {
-      await ApiService.post('categories', {'name': trimmed});
+      await ApiService.post('categories', {
+        'name': trimmed,
+        if (type.isNotEmpty) 'type': type,
+        // Backend categories have no type column; name_bn carries the
+        // income/expense marker so it survives a refresh.
+        if (type == 'income' || type == 'expense') 'name_bn': type,
+      });
       await refresh();
     });
   }
 
-  /// New product -> POST products.
+  /// Category rename / enable-disable -> POST categories/update.
+  static Future<bool> updateCategory(
+    String id, {
+    String? name,
+    bool? isActive,
+    String? type,
+  }) async {
+    return _run(() async {
+      await ApiService.post('categories/update', {
+        'id': int.tryParse(id) ?? id,
+        if (name != null) 'name': name.trim(),
+        if (isActive != null) 'is_active': isActive ? 1 : 0,
+        if (isActive != null) 'status': isActive ? 'active' : 'inactive',
+        if (type != null && type.isNotEmpty) 'type': type,
+        if (type == 'income' || type == 'expense') 'name_bn': type,
+      });
+      await refresh();
+    });
+  }
+
+  /// Category delete -> POST categories/delete.
+  static Future<bool> deleteCategory(String id) async {
+    return _run(() async {
+      await ApiService.post('categories/delete', {
+        'id': int.tryParse(id) ?? id,
+      });
+      await refresh();
+    });
+  }
+
+  /// Extra per-business product fields, only non-empty values sent.
+  static Map<String, dynamic> _productExtra(Map<String, dynamic>? extra) {
+    if (extra == null) return {};
+    final out = <String, dynamic>{};
+    for (final k in const [
+      'expiry_date',
+      'batch_no',
+      'size',
+      'color',
+      'brand',
+      'shade',
+      'weight',
+      'barcode',
+      'image_url',
+    ]) {
+      final v = extra[k]?.toString().trim() ?? '';
+      if (v.isNotEmpty) out[k] = v;
+    }
+    return out;
+  }
+
+  /// New product -> POST products (price/cost_price + aliases).
   static Future<bool> addQuickProduct({
     required String name,
     required String unit,
@@ -1136,20 +1807,30 @@ class PartnerFinanceService {
     String warranty = 'প্রযোজ্য নয়',
     String? sku,
     String? imageAsset,
+    Map<String, dynamic>? extra,
+    int? minAlertStock,
   }) async {
     return _run(() async {
+      final ex = _productExtra(extra);
       await ApiService.post('products', {
         'name': name.trim(),
         'sku': sku?.trim() ?? '',
+        'barcode': ex['barcode'] ?? sku?.trim() ?? '',
         'category': category,
         if (_categoryIds[category] != null)
           'category_id':
               int.tryParse(_categoryIds[category]!) ?? _categoryIds[category],
         'unit': unit,
         'stock': stock,
-        'buy_price': buyPrice,
+        'price': sellPrice,
         'sell_price': sellPrice,
+        'cost_price': buyPrice,
+        'buy_price': buyPrice,
         'warranty': warranty,
+        if (minAlertStock != null) 'min_stock': minAlertStock,
+        if (imageAsset != null && imageAsset.startsWith('http'))
+          'image_url': imageAsset,
+        ...ex,
       });
       await refresh();
     });
@@ -1164,6 +1845,7 @@ class PartnerFinanceService {
     required double buyPrice,
     required double sellPrice,
     double? stock,
+    Map<String, dynamic>? extra,
   }) async {
     return _run(() async {
       await ApiService.post('products/update', {
@@ -1175,9 +1857,12 @@ class PartnerFinanceService {
               int.tryParse(_categoryIds[category ?? p.category]!) ??
               _categoryIds[category ?? p.category],
         'unit': unit ?? p.unit,
-        'buy_price': buyPrice < 0 ? 0 : buyPrice,
+        'price': sellPrice < 0 ? 0 : sellPrice,
         'sell_price': sellPrice < 0 ? 0 : sellPrice,
+        'cost_price': buyPrice < 0 ? 0 : buyPrice,
+        'buy_price': buyPrice < 0 ? 0 : buyPrice,
         if (stock != null) 'stock': stock < 0 ? 0 : stock,
+        ..._productExtra(extra),
       });
       await refresh();
     });
@@ -1189,6 +1874,61 @@ class PartnerFinanceService {
     });
     await refresh();
   });
+
+  // ---- Accounts CRUD ----
+  static Future<bool> addAccount({
+    required String name,
+    required String type,
+    String? provider,
+    String? accountNumber,
+    double openingBalance = 0,
+    DateTime? openingDate,
+    bool hasCardOrMerchant = false,
+  }) async {
+    return _run(() async {
+      await ApiService.post('accounts', {
+        'name': name.trim(),
+        'type': type,
+        'account_type': type,
+        if (provider != null && provider.isNotEmpty) 'provider': provider,
+        if (accountNumber != null && accountNumber.isNotEmpty) ...{
+          'account_number': accountNumber,
+          'number': accountNumber,
+        },
+        'opening_balance': openingBalance,
+        'balance': openingBalance,
+        'opening_date': _dateStr(openingDate),
+        'has_card_or_merchant': hasCardOrMerchant ? 1 : 0,
+      });
+      await refresh();
+    });
+  }
+
+  static Future<bool> updateAccount(
+    String id, {
+    String? name,
+    String? provider,
+    String? accountNumber,
+    double? balance,
+  }) async {
+    return _run(() async {
+      await ApiService.post('accounts/update', {
+        'id': int.tryParse(id) ?? id,
+        if (name != null) 'name': name.trim(),
+        if (provider != null) 'provider': provider,
+        if (accountNumber != null) 'account_number': accountNumber,
+        if (balance != null) 'balance': balance,
+      });
+      await refresh();
+    });
+  }
+
+  static Future<bool> deleteAccount(String id) async {
+    return _run(() async {
+      await ApiService.post('accounts/delete', {'id': int.tryParse(id) ?? id});
+      await refresh();
+    });
+  }
 
   static List<LedgerTransaction> transactionsForParty(BusinessParty party) {
     final list = transactions
@@ -1202,8 +1942,11 @@ class PartnerFinanceService {
     return list;
   }
 
-  // Parties (customer/supplier ledger): no endpoint in contract.
-  // List is derived read-only from order/purchase dues (see _deriveParties).
+  // ---- Parties CRUD + due payment (parties / parties/update /
+  // parties/payment). Derived fallback parties have non-numeric ids;
+  // those cannot be edited server-side and fail honestly. ----
+  static bool _isServerPartyId(String id) => int.tryParse(id) != null;
+
   static Future<bool> addParty({
     required String type,
     required String name,
@@ -1211,7 +1954,22 @@ class PartnerFinanceService {
     String? address,
     String? avatarPath,
     double openingDue = 0,
-  }) async => _pending();
+  }) async {
+    return _run(() async {
+      await ApiService.post('parties', {
+        'type': type,
+        'name': name.trim(),
+        'phone': _cleanPhone(phone),
+        'mobile': _cleanPhone(phone),
+        if (address != null && address.isNotEmpty) 'address': address,
+        'opening_due': openingDue.abs(),
+        'due_balance': type == 'supplier'
+            ? -openingDue.abs()
+            : openingDue.abs(),
+      });
+      await refresh();
+    });
+  }
 
   static Future<bool> updateParty({
     required String partyId,
@@ -1220,98 +1978,265 @@ class PartnerFinanceService {
     String? address,
     String? avatarPath,
     double? dueBalance,
-  }) async => _pending();
+  }) async {
+    if (!_isServerPartyId(partyId)) {
+      ApiService.showNotice(
+        'এই পার্টি সার্ভারে নেই — আগে সদস্য লিস্ট থেকে যোগ করুন',
+      );
+      return false;
+    }
+    return _run(() async {
+      await ApiService.post('parties/update', {
+        'id': int.tryParse(partyId) ?? partyId,
+        'name': name.trim(),
+        'phone': _cleanPhone(phone),
+        'mobile': _cleanPhone(phone),
+        if (address != null) 'address': address,
+        if (dueBalance != null) 'due_balance': dueBalance,
+      });
+      await refresh();
+    });
+  }
 
+  /// New credit (due increase, no cash moves): parties/update with the
+  /// new due_balance. Fails honestly for non-server parties.
   static Future<bool> recordPartyNewCredit({
     required String partyId,
     required double amount,
     required bool isSupplierCredit,
     String note = '',
     DateTime? timestamp,
-  }) async => _pending();
-
-  /// Due collection/payment recorded in cashbook (real money movement).
-  /// NOTE: server-side due reduction needs a parties endpoint — the
-  /// derived due list will not drop until that endpoint exists.
-  static Future<bool> recordDuePayment({
-    required String partyId,
-    required double amount,
-    bool isSupplierPayment = false,
-    String accountType = 'cash',
-    String note = '',
-    DateTime? timestamp,
   }) async {
-    return _run(() async {
-      if (amount <= 0) return;
-      final idx = parties.indexWhere((p) => p.id == partyId);
-      final name = idx != -1 ? parties[idx].name : 'পার্টি';
-      // Cap at outstanding due so overpayment cannot flip the balance.
-      final outstanding = idx != -1 ? parties[idx].dueBalance.abs() : amount;
-      final applied = Calc.applyDuePayment(
-        dueAmount: outstanding,
-        paid: amount,
+    if (amount <= 0) return false;
+    final idx = parties.indexWhere((p) => p.id == partyId);
+    if (idx == -1 || !_isServerPartyId(partyId)) {
+      ApiService.showNotice(
+        'এই পার্টি সার্ভারে নেই — আগে সদস্য লিস্ট থেকে যোগ করুন',
       );
-      await ApiService.post('cashbook', {
-        'type': isSupplierPayment ? 'out' : 'in',
-        'title': isSupplierPayment ? '$name (দিলাম/পরিশোধ)' : '$name (পেলাম)',
-        'category': isSupplierPayment ? 'সাপ্লায়ার পরিশোধ' : 'বাকি আদায়',
-        'amount': applied.newDue == 0 && outstanding > 0
-            ? outstanding
-            : amount - applied.excess,
-        'payment_method': accountType,
+      return false;
+    }
+    return _run(() async {
+      await ApiService.post('parties/credit', {
+        'party_id': int.tryParse(partyId) ?? partyId,
+        'id': int.tryParse(partyId) ?? partyId,
+        'amount': amount,
         'note': note,
+        'date': _dateStr(timestamp),
       });
       await refresh();
     });
   }
 
-  /// Staff create/edit -> POST staff (update sends id when present).
+  /// Due collection/payment -> POST parties/payment (server reduces
+  /// the due), then refresh so the list shows the reduced balance.
+  /// Amount capped at outstanding due.
+  static Future<bool> recordDuePayment({
+    required String partyId,
+    required double amount,
+    bool isSupplierPayment = false,
+    String accountType = 'cash',
+    String? accountId,
+    String note = '',
+    DateTime? timestamp,
+  }) async {
+    if (amount <= 0) return false;
+    final idx = parties.indexWhere((p) => p.id == partyId);
+    final party = idx != -1 ? parties[idx] : null;
+    final outstanding = party?.dueBalance.abs() ?? amount;
+    final applied = Calc.applyDuePayment(dueAmount: outstanding, paid: amount);
+    final payAmount = amount - applied.excess;
+    if (payAmount <= 0) return false;
+    return _run(() async {
+      await ApiService.post('parties/payment', {
+        'party_id': int.tryParse(partyId) ?? partyId,
+        'id': int.tryParse(partyId) ?? partyId,
+        if (party != null) 'party_name': party.name,
+        if (party != null) 'party_type': party.type,
+        if (party != null && party.phone.isNotEmpty) 'mobile': party.phone,
+        'amount': payAmount,
+        'type': isSupplierPayment ? 'supplier_payment' : 'collection',
+        'account_type': accountType,
+        'payment_method': accountType,
+        if (accountId != null && accountId.isNotEmpty)
+          'account_id': int.tryParse(accountId) ?? accountId,
+        'note': note,
+        'date': _dateStr(timestamp),
+      });
+      await refresh();
+    });
+  }
+
+  /// Staff create -> POST staff.
   static Future<bool> addStaffMember({
     required String name,
     required String role,
     required String permissionsSummary,
+    String? phone,
+    double? salary,
   }) async {
     return _run(() async {
       await ApiService.post('staff', {
         'name': name.trim(),
         'role': role,
         'permissions': permissionsSummary,
+        'permission': permissionsSummary,
+        if (phone != null && phone.isNotEmpty) 'phone': _cleanPhone(phone),
+        if (phone != null && phone.isNotEmpty) 'mobile': _cleanPhone(phone),
+        if (salary != null) 'salary': salary,
       });
       await refresh();
     });
   }
 
+  /// Staff edit -> POST staff/update with id (never duplicates).
   static Future<bool> updateStaffMember({
     required String staffId,
     required String name,
     required String role,
     required String permissionsSummary,
     String? avatarPath,
+    String? phone,
+    double? salary,
   }) async {
     return _run(() async {
-      await ApiService.post('staff', {
+      await ApiService.post('staff/update', {
         'id': int.tryParse(staffId) ?? staffId,
         'name': name.trim(),
         'role': role,
         'permissions': permissionsSummary,
+        'permission': permissionsSummary,
+        if (phone != null && phone.isNotEmpty) 'phone': _cleanPhone(phone),
+        if (phone != null && phone.isNotEmpty) 'mobile': _cleanPhone(phone),
+        if (salary != null) 'salary': salary,
       });
       await refresh();
     });
   }
 
   // Online order status advance: no status endpoint in contract.
-  static Future<bool> advanceOrderStatus(OnlineOrder order) async => _pending();
+  /// Advance an order one step via POST orders/status
+  /// (pending -> confirmed -> delivered).
+  static Future<bool> advanceOrderStatus(OnlineOrder order) async {
+    final next = switch (order.status) {
+      OrderStatus.pending => 'confirmed',
+      OrderStatus.packing => 'delivered',
+      OrderStatus.readyForPickup => 'delivered',
+      _ => '',
+    };
+    if (next.isEmpty) return false;
+    return _run(() async {
+      await ApiService.post('orders/status', {
+        'id':
+            int.tryParse(order.orderId.replaceAll(RegExp(r'[^0-9]'), '')) ??
+            order.orderId,
+        'order_id':
+            int.tryParse(order.orderId.replaceAll(RegExp(r'[^0-9]'), '')) ??
+            order.orderId,
+        'status': next,
+      });
+      await refresh();
+    });
+  }
 
-  // Fund transfer between accounts: no endpoint in contract.
+  /// Fund transfer between own accounts: two real cashbook entries
+  /// (out of source, into destination) tagged as transfer so income/
+  /// expense reports exclude them.
   static Future<bool> transferFunds({
     required String fromAccId,
     required String toAccId,
     required double amount,
     String note = '',
     DateTime? timestamp,
-  }) async => _pending();
+  }) async {
+    if (amount <= 0 || fromAccId == toAccId) return false;
+    PaymentAccount? byId(String id) {
+      final i = accounts.indexWhere((a) => a.id == id);
+      return i == -1 ? null : accounts[i];
+    }
 
-  // Returns/exchange: no endpoint in contract.
+    final from = byId(fromAccId);
+    final to = byId(toAccId);
+    if (from == null || to == null) {
+      ApiService.showNotice('অ্যাকাউন্ট পাওয়া যায়নি');
+      return false;
+    }
+    return _run(() async {
+      await ApiService.post(
+        'cashbook',
+        _cashbookBody(
+          isIncome: false,
+          title: 'ট্রান্সফার: ${from.name} → ${to.name}',
+          category: 'অ্যাকাউন্ট ট্রান্সফার',
+          amount: amount,
+          accountType: from.type,
+          accountId: from.id,
+          note: note,
+          date: timestamp,
+        ),
+      );
+      await ApiService.post(
+        'cashbook',
+        _cashbookBody(
+          isIncome: true,
+          title: 'ট্রান্সফার: ${from.name} → ${to.name}',
+          category: 'অ্যাকাউন্ট ট্রান্সফার',
+          amount: amount,
+          accountType: to.type,
+          accountId: to.id,
+          note: note,
+          date: timestamp,
+        ),
+      );
+      await refresh();
+    });
+  }
+
+  /// Sale/purchase return -> POST returns. Server adjusts stock/due/
+  /// cash per adjustment_mode; refresh after.
+  static Future<bool> _recordReturn({
+    required bool isPurchase,
+    required String partyId,
+    required String partyName,
+    required String productId,
+    required double qty,
+    required double rate,
+    required bool isExchange,
+    String? exchangeProductId,
+    double exchangeQty = 1,
+    double exchangeRate = 0,
+    required String reason,
+    String adjustmentMode = 'due',
+    DateTime? timestamp,
+  }) async {
+    return _run(() async {
+      await ApiService.post('returns', {
+        'type': isPurchase ? 'purchase' : 'sale',
+        'return_type': isPurchase ? 'purchase_return' : 'sale_return',
+        'party_id': int.tryParse(partyId) ?? partyId,
+        'party_name': partyName,
+        'product_id': int.tryParse(productId) ?? productId,
+        'qty': qty,
+        'quantity': qty,
+        'rate': rate,
+        'price': rate,
+        'amount': qty * rate,
+        'is_exchange': isExchange ? 1 : 0,
+        if (isExchange && exchangeProductId != null) ...{
+          'exchange_product_id':
+              int.tryParse(exchangeProductId) ?? exchangeProductId,
+          'exchange_qty': exchangeQty,
+          'exchange_rate': exchangeRate,
+          'exchange_amount': exchangeQty * exchangeRate,
+        },
+        'reason': reason,
+        'adjustment_mode': adjustmentMode,
+        'payment_method': adjustmentMode,
+        'date': _dateStr(timestamp),
+      });
+      await refresh();
+    });
+  }
+
   static Future<bool> recordSaleReturn({
     required String partyId,
     required String partyName,
@@ -1325,7 +2250,21 @@ class PartnerFinanceService {
     required String reason,
     String adjustmentMode = 'due',
     DateTime? timestamp,
-  }) async => _pending();
+  }) => _recordReturn(
+    isPurchase: false,
+    partyId: partyId,
+    partyName: partyName,
+    productId: productId,
+    qty: qty,
+    rate: rate,
+    isExchange: isExchange,
+    exchangeProductId: exchangeProductId,
+    exchangeQty: exchangeQty,
+    exchangeRate: exchangeRate,
+    reason: reason,
+    adjustmentMode: adjustmentMode,
+    timestamp: timestamp,
+  );
 
   static Future<bool> recordPurchaseReturn({
     required String supplierId,
@@ -1340,5 +2279,19 @@ class PartnerFinanceService {
     required String reason,
     String adjustmentMode = 'due',
     DateTime? timestamp,
-  }) async => _pending();
+  }) => _recordReturn(
+    isPurchase: true,
+    partyId: supplierId,
+    partyName: supplierName,
+    productId: productId,
+    qty: qty,
+    rate: rate,
+    isExchange: isExchange,
+    exchangeProductId: exchangeProductId,
+    exchangeQty: exchangeQty,
+    exchangeRate: exchangeRate,
+    reason: reason,
+    adjustmentMode: adjustmentMode,
+    timestamp: timestamp,
+  );
 }

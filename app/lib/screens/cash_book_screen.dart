@@ -160,17 +160,15 @@ class _CashBookScreenState extends State<CashBookScreen> {
 
     // 2. Otherwise build a clean voucher from the transaction (parsing comma-separated items if present)
     if (matched == null) {
-      final rawItems = <Map<String, dynamic>>[];
-      if (t.note.contains('(') && t.note.contains(')')) {
-        final parts = t.note.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-        final perPrice = parts.isNotEmpty ? (t.amount / parts.length) : t.amount;
-        for (final part in parts) {
-          rawItems.add({'name': part, 'price': perPrice, 'qty': 1.0});
-        }
-      }
-      if (rawItems.isEmpty) {
-        rawItems.add({'name': t.note.isNotEmpty ? t.note : t.customerName, 'price': t.amount, 'qty': 1.0});
-      }
+      // One honest line from the cashbook entry itself (no invented
+      // per-item price splits).
+      final rawItems = <Map<String, dynamic>>[
+        {
+          'name': t.category.isNotEmpty ? t.category : t.customerName,
+          'price': t.amount,
+          'qty': 1.0,
+        },
+      ];
       matched = BusinessSaleInvoice(
         invoiceNo: t.id.length > 8 ? t.id.substring(t.id.length - 6) : t.id,
         customerName: t.customerName,

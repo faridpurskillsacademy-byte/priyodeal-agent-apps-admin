@@ -24,6 +24,7 @@ class AuthAccount {
     this.status = '',
     this.businessCategoryId,
     this.businessCategory,
+    this.photoUrl = '',
   });
 
   final String id;
@@ -35,6 +36,7 @@ class AuthAccount {
   final String status;
   final int? businessCategoryId;
   final BusinessCategory? businessCategory;
+  final String photoUrl;
 
   /// Feature keys enabled for this account's business category.
   Set<String> get features => businessCategory?.features ?? const {};
@@ -61,6 +63,7 @@ class AuthAccount {
           BusinessCategory.parseCategoryId(json['business_category_id']) ??
           category?.id,
       businessCategory: category,
+      photoUrl: apiStr(json, ['photo_url', 'avatar_url', 'photo', 'avatar']),
     );
   }
 }

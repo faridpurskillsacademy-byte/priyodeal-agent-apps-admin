@@ -15,6 +15,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
   final TextEditingController _drawingsCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
   bool _showDenomCounter = false;
+  bool _submitting = false;
 
   final Map<int, int> _notesCount = {
     1000: 0,
@@ -82,12 +83,16 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
   }
 
   Future<void> _submitClosing() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
     final diff = await PartnerFinanceService.reconcileCashBox(
       countedCash: _counted,
       ownerDrawings: _drawings,
       note: _noteCtrl.text.trim(),
     );
-    if (!mounted || diff == null) return;
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    if (diff == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('দৈনিক ক্যাশবক্স মিলাই ও ক্লোজিং সম্পন্ন হয়েছে!'),
@@ -106,7 +111,12 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     final borderCol = isDark ? const Color(0xFF334155) : const Color(0xFFE5EAF0);
 
     final expected = PartnerFinanceService.cashBalance;
-    final cashTx = PartnerFinanceService.transactions.where((t) => t.accountType == 'cash').toList();
+    final now0 = DateTime.now();
+    final cashTx = PartnerFinanceService.transactions.where((t) =>
+        t.accountType == 'cash' &&
+        t.timestamp.year == now0.year &&
+        t.timestamp.month == now0.month &&
+        t.timestamp.day == now0.day).toList();
     final todayIn = cashTx.where((t) => t.type == TransactionType.cashIn).fold(0.0, (s, t) => s + t.amount);
     final todayOut = cashTx.where((t) => t.type != TransactionType.cashIn).fold(0.0, (s, t) => s + t.amount);
 
@@ -620,7 +630,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton.icon(
-                  onPressed: _submitClosing,
+                  onPressed: _submitting ? null : _submitClosing,
                   icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
                   label: const Text(
                     'ক্যাশবক্স সমন্বয় সম্পন্ন করুন',

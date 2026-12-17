@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/barcode_painter.dart';
 import '../widgets/product_image_thumb.dart';
 
 class BarcodeScannerScreen extends StatefulWidget {
@@ -35,10 +36,13 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
       return;
     }
     final exact = PartnerFinanceService.products.where(
-      (p) => p.sku.toLowerCase() == q,
+      (p) => p.sku.toLowerCase() == q || p.barcode.toLowerCase() == q,
     );
     final partial = PartnerFinanceService.products.where(
-      (p) => p.sku.toLowerCase().contains(q) || p.name.toLowerCase().contains(q),
+      (p) =>
+          p.sku.toLowerCase().contains(q) ||
+          p.barcode.toLowerCase().contains(q) ||
+          p.name.toLowerCase().contains(q),
     );
     setState(() {
       _lastQuery = raw.trim();
@@ -156,7 +160,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                             height: barH,
                             width: double.infinity,
                             child: CustomPaint(
-                              painter: ProductBarcodePainter(code: p.sku, color: const Color(0xFF0F172A)),
+                              painter: RealBarcodePainter(code: p.barcode.isNotEmpty ? p.barcode : p.sku, color: const Color(0xFF0F172A)),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -265,12 +269,12 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                   const Icon(Icons.qr_code_scanner_rounded, color: Colors.white, size: 54),
                   const SizedBox(height: 8),
                   const Text(
-                    'দ্রুত বারকোড স্ক্যান করুন',
+                    'বারকোড কোড লিখে খুঁজুন',
                     style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'পণ্যের গায়ের বারকোড ক্যামেরার সামনে ধরুন বা নিচে কোড লিখুন',
+                    'ক্যামেরা স্ক্যান এখনো নেই — পণ্যের বারকোড/SKU কোড নিচে লিখুন',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white70, fontSize: 11.5),
                   ),
@@ -302,9 +306,6 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                         onPressed: () {
                           if (_codeCtrl.text.trim().isNotEmpty) {
                             _lookupCode(_codeCtrl.text);
-                          } else if (products.isNotEmpty) {
-                            _codeCtrl.text = products.first.sku;
-                            _lookupCode(products.first.sku);
                           }
                         },
                         style: ElevatedButton.styleFrom(
@@ -313,7 +314,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                        child: const Text('স্ক্যান', style: TextStyle(fontWeight: FontWeight.w800)),
+                        child: const Text('খুঁজুন', style: TextStyle(fontWeight: FontWeight.w800)),
                       ),
                     ],
                   ),
@@ -500,36 +501,4 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
       ),
     );
   }
-}
-
-class ProductBarcodePainter extends CustomPainter {
-  final String code;
-  final Color color;
-
-  ProductBarcodePainter({required this.code, required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color;
-    final units = <int>[];
-    for (final ch in code.codeUnits) {
-      units.add((ch % 3) + 1);
-      units.add(((ch ~/ 3) % 2) + 1);
-    }
-    if (units.isEmpty) return;
-    final totalWeight = units.fold<int>(0, (s, w) => s + w);
-    final unitW = size.width / totalWeight;
-    double x = 0;
-    for (int i = 0; i < units.length; i++) {
-      final w = units[i] * unitW;
-      if (i.isEven) {
-        canvas.drawRect(Rect.fromLTWH(x, 0, w, size.height), paint);
-      }
-      x += w;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant ProductBarcodePainter old) =>
-      old.code != code || old.color != color;
 }

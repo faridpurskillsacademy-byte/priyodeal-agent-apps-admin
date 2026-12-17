@@ -15,7 +15,7 @@ class PosSaleScreen extends StatefulWidget {
 
 class _PosSaleScreenState extends State<PosSaleScreen> {
   final TextEditingController _customerNameCtrl = TextEditingController(text: 'সাধারণ ক্রেতা');
-  final TextEditingController _customerPhoneCtrl = TextEditingController(text: '017XXXXXXXX');
+  final TextEditingController _customerPhoneCtrl = TextEditingController();
   final TextEditingController _directSubtotalCtrl = TextEditingController();
   final TextEditingController _deliveryCtrl = TextEditingController(text: '0');
   final TextEditingController _discountCtrl = TextEditingController(text: '0');
@@ -26,6 +26,9 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
   bool _sendDueSms = false;
   bool _showItemPicker = false;
   String _accountType = 'cash'; // cash, mfs, bank
+  bool _submitting = false;
+  final String _idempotencyKey =
+      'pos-${DateTime.now().microsecondsSinceEpoch}';
 
   double get _cartSum =>
       _cartItems.fold(0.0, (sum, item) => sum + (item['price'] as double) * (item['qty'] as double));
@@ -73,6 +76,7 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
   }
 
   void _completeSale() async {
+    if (_submitting) return;
     if (_total <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('দয়া করে বিক্রয় মূল্য লিখুন বা পণ্য যোগ করুন')),
@@ -81,9 +85,10 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
     }
 
     final custName = _customerNameCtrl.text.trim().isEmpty ? 'সাধারণ ক্রেতা' : _customerNameCtrl.text.trim();
-    final custPhone = _customerPhoneCtrl.text.trim().isEmpty ? '017XXXXXXXX' : _customerPhoneCtrl.text.trim();
+    final custPhone = _customerPhoneCtrl.text.trim();
     final methodLabel = _accountType == 'cash' ? 'ক্যাশ' : (_accountType == 'mfs' ? 'বিকাশ / নগদ' : 'ব্যাংক');
 
+    setState(() => _submitting = true);
     BusinessSaleInvoice inv;
     try {
       inv = await PartnerFinanceService.addSale(
@@ -98,8 +103,10 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
       dueAmount: _dueAmount,
       paymentMethod: methodLabel,
         accountType: _accountType,
+        idempotencyKey: _idempotencyKey,
       );
     } on ApiException catch (e) {
+      if (mounted) setState(() => _submitting = false);
       ApiService.showNotice(e.message);
       return;
     }
@@ -355,7 +362,7 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
             ),
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: _completeSale,
+              onPressed: _submitting ? null : _completeSale,
               style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               child: const Text('সেভ করুন ও ইনভয়েস দেখুন →'),
             ),

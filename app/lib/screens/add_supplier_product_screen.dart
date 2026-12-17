@@ -1,7 +1,10 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 
@@ -35,6 +38,18 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   final _deliveryChargeCtrl = TextEditingController(text: '60');
   final _discountCtrl = TextEditingController(text: '0');
   final _onlineDescCtrl = TextEditingController();
+  // Per-business extra fields (shown per business-category features).
+  final _expiryCtrl = TextEditingController();
+  final _batchCtrl = TextEditingController();
+  final _sizeCtrl = TextEditingController();
+  final _colorCtrl = TextEditingController();
+  final _brandCtrl = TextEditingController();
+  final _shadeCtrl = TextEditingController();
+  final _weightCtrl = TextEditingController();
+
+  Set<String> get _features => AuthService.cachedAccount?.features ?? const {};
+  bool _hasFeature(List<String> keys) =>
+      _features.isEmpty || keys.any(_features.contains);
 
   String _unit = 'কেজি (KG)';
   String _category = 'নিত্যপণ্য';
@@ -58,10 +73,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
 
   static const Color _navyPrimary = Color(0xFF0A3D7A);
 
-  static const List<String> _productTypes = [
-    'নিয়মিত পণ্য',
-    'প্রিমিয়াম পণ্য',
-  ];
+  static const List<String> _productTypes = ['নিয়মিত পণ্য', 'প্রিমিয়াম পণ্য'];
 
   static const List<String> _units = [
     'কেজি (KG)',
@@ -113,15 +125,15 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   ];
 
   List<String> get _categories => [
-        ...{...PartnerFinanceService.categories, ..._defaultCategories},
-      ];
+    ...{...PartnerFinanceService.categories, ..._defaultCategories},
+  ];
 
   List<String> get _outlets => [
-        ...{
-          PartnerFinanceService.activeOutletName,
-          ...PartnerFinanceService.outlets.map((o) => o.name),
-        },
-      ];
+    ...{
+      PartnerFinanceService.activeOutletName,
+      ...PartnerFinanceService.outlets.map((o) => o.name),
+    },
+  ];
 
   @override
   void dispose() {
@@ -134,6 +146,13 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
     _deliveryChargeCtrl.dispose();
     _discountCtrl.dispose();
     _onlineDescCtrl.dispose();
+    _expiryCtrl.dispose();
+    _batchCtrl.dispose();
+    _sizeCtrl.dispose();
+    _colorCtrl.dispose();
+    _brandCtrl.dispose();
+    _shadeCtrl.dispose();
+    _weightCtrl.dispose();
     super.dispose();
   }
 
@@ -151,9 +170,8 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ছবি নেওয়া যায়নি')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('ছবি নেওয়া যায়নি')));
       }
     }
   }
@@ -228,8 +246,11 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                       Navigator.pop(ctx);
                       setState(() => _imagePath = null);
                     },
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        color: PartnerTheme.dangerRose, size: 18),
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: PartnerTheme.dangerRose,
+                      size: 18,
+                    ),
                     label: const Text(
                       'ছবি মুছে ফেলুন',
                       style: TextStyle(
@@ -277,16 +298,24 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
               child: Icon(icon, color: color, size: 26),
             ),
             const SizedBox(height: 10),
-            Text(label,
-                style: TextStyle(
-                    fontWeight: FontWeight.w800, fontSize: 13.5, color: color)),
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+                color: color,
+              ),
+            ),
             const SizedBox(height: 2),
-            Text(sub,
-                style: TextStyle(
-                    fontSize: 11,
-                    color: isDark
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF64748B))),
+            Text(
+              sub,
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark
+                    ? const Color(0xFF94A3B8)
+                    : const Color(0xFF64748B),
+              ),
+            ),
           ],
         ),
       ),
@@ -306,8 +335,12 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         builder: (ctx, setSheetState) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final bg = isDark ? const Color(0xFF111C33) : Colors.white;
-          final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
-          final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+          final borderCol = isDark
+              ? const Color(0xFF23304A)
+              : const Color(0xFFE6EBF4);
+          final mutedCol = isDark
+              ? const Color(0xFF94A3B8)
+              : const Color(0xFF64748B);
 
           final allCats = _categories;
           final qLow = query.trim().toLowerCase();
@@ -315,9 +348,11 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
               ? allCats
               : [
                   ...allCats.where((c) => c.toLowerCase().startsWith(qLow)),
-                  ...allCats.where((c) =>
-                      !c.toLowerCase().startsWith(qLow) &&
-                      c.toLowerCase().contains(qLow)),
+                  ...allCats.where(
+                    (c) =>
+                        !c.toLowerCase().startsWith(qLow) &&
+                        c.toLowerCase().contains(qLow),
+                  ),
                 ];
           final exactExists = allCats.any((c) => c.toLowerCase() == qLow);
 
@@ -336,10 +371,16 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
             height: MediaQuery.of(ctx).size.height * 0.72,
             decoration: BoxDecoration(
               color: bg,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
             ),
             padding: EdgeInsets.fromLTRB(
-                16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+              16,
+              12,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
             child: Column(
               children: [
                 Container(
@@ -356,25 +397,40 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                     const Expanded(
                       child: Text(
                         'ক্যাটাগরি নির্বাচন করুন',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     ElevatedButton.icon(
                       onPressed: () async {
-                        final created = await _addNewCategoryDialog(initialName: query.trim());
+                        final created = await _addNewCategoryDialog(
+                          initialName: query.trim(),
+                        );
                         if (created != null && ctx.mounted) {
                           Navigator.pop(ctx);
                         }
                       },
                       icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('নতুন ক্যাটাগরি',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      label: const Text(
+                        'নতুন ক্যাটাগরি',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _navyPrimary,
                         foregroundColor: Colors.white,
                         elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                     IconButton(
@@ -391,7 +447,11 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   decoration: InputDecoration(
                     hintText: 'ক্যাটাগরি খুঁজুন বা নতুন নাম লিখুন...',
                     hintStyle: TextStyle(fontSize: 13, color: mutedCol),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20, color: _navyPrimary),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: _navyPrimary,
+                    ),
                     suffixIcon: query.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.close_rounded, size: 18),
@@ -402,9 +462,14 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           )
                         : null,
                     filled: true,
-                    fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF3F6FB),
+                    fillColor: isDark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFF3F6FB),
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide.none,
@@ -418,17 +483,28 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       decoration: BoxDecoration(
-                        color: PartnerTheme.primaryEmerald.withValues(alpha: 0.1),
+                        color: PartnerTheme.primaryEmerald.withValues(
+                          alpha: 0.1,
+                        ),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                            color: PartnerTheme.primaryEmerald.withValues(alpha: 0.35)),
+                          color: PartnerTheme.primaryEmerald.withValues(
+                            alpha: 0.35,
+                          ),
+                        ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.add_circle_rounded,
-                              size: 20, color: PartnerTheme.primaryEmerald),
+                          const Icon(
+                            Icons.add_circle_rounded,
+                            size: 20,
+                            color: PartnerTheme.primaryEmerald,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
@@ -450,7 +526,8 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   child: ListView.separated(
                     physics: const BouncingScrollPhysics(),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => Divider(height: 1, color: borderCol),
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: borderCol),
                     itemBuilder: (_, i) {
                       final cat = filtered[i];
                       final selected = cat == _category;
@@ -465,12 +542,18 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           cat,
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
+                            fontWeight: selected
+                                ? FontWeight.w900
+                                : FontWeight.w600,
                             color: selected ? _navyPrimary : null,
                           ),
                         ),
                         trailing: selected
-                            ? const Icon(Icons.check_circle_rounded, color: _navyPrimary, size: 20)
+                            ? const Icon(
+                                Icons.check_circle_rounded,
+                                color: _navyPrimary,
+                                size: 20,
+                              )
                             : null,
                         onTap: () {
                           setState(() => _category = cat);
@@ -494,8 +577,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('নতুন ক্যাটাগরি যোগ করুন',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        title: const Text(
+          'নতুন ক্যাটাগরি যোগ করুন',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        ),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -507,7 +592,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('বাতিল'),
+          ),
           ElevatedButton(
             onPressed: () {
               final name = ctrl.text.trim();
@@ -541,8 +629,12 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         builder: (ctx, setSheetState) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final bg = isDark ? const Color(0xFF111C33) : Colors.white;
-          final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
-          final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+          final borderCol = isDark
+              ? const Color(0xFF23304A)
+              : const Color(0xFFE6EBF4);
+          final mutedCol = isDark
+              ? const Color(0xFF94A3B8)
+              : const Color(0xFF64748B);
           final qLow = unitQuery.trim().toLowerCase();
           final filtered = qLow.isEmpty
               ? _units
@@ -552,23 +644,37 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
             height: MediaQuery.of(ctx).size.height * 0.65,
             decoration: BoxDecoration(
               color: bg,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
             ),
             padding: EdgeInsets.fromLTRB(
-                16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 20),
+              16,
+              12,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
             child: Column(
               children: [
                 Container(
                   width: 38,
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(color: borderCol, borderRadius: BorderRadius.circular(2)),
+                  decoration: BoxDecoration(
+                    color: borderCol,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
                 Row(
                   children: [
                     const Expanded(
-                      child: Text('ইউনিট / পরিমাপের একক',
-                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900)),
+                      child: Text(
+                        'ইউনিট / পরিমাপের একক',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close_rounded),
@@ -582,11 +688,20 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   decoration: InputDecoration(
                     hintText: 'ইউনিট খুঁজুন (যেমন: কেজি, লিটার, পিস, ডজন)...',
                     hintStyle: TextStyle(fontSize: 12.5, color: mutedCol),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 19, color: _navyPrimary),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 19,
+                      color: _navyPrimary,
+                    ),
                     filled: true,
-                    fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF3F6FB),
+                    fillColor: isDark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFF3F6FB),
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide.none,
@@ -639,7 +754,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
     setState(() => _barcodeLocked = true);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('বারকোড পণ্যের সাথে সেভ হবে — আলাদা বারকোড API এখনো আসেনি (API pending)'),
+        content: Text(
+          'বারকোড পণ্যের সাথে সেভ হবে — আলাদা বারকোড API এখনো আসেনি (API pending)',
+        ),
         backgroundColor: PartnerTheme.primaryEmerald,
       ),
     );
@@ -655,8 +772,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
           children: [
             Icon(Icons.qr_code_scanner_rounded, color: _navyPrimary),
             SizedBox(width: 8),
-            Text('বারকোড স্ক্যান করুন',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            Text(
+              'বারকোড স্ক্যান করুন',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
           ],
         ),
         content: TextField(
@@ -670,7 +789,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('বাতিল'),
+          ),
           ElevatedButton(
             onPressed: () {
               final val = scanCtrl.text.trim();
@@ -722,6 +844,20 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
       if (_addToOnline && _onlineDescCtrl.text.trim().isNotEmpty)
         'onlineDescription': _onlineDescCtrl.text.trim(),
       if (_barcodeCtrl.text.trim().isNotEmpty) 'sku': _barcodeCtrl.text.trim(),
+      'extra': {
+        if (_expiryCtrl.text.trim().isNotEmpty)
+          'expiry_date': _expiryCtrl.text.trim(),
+        if (_batchCtrl.text.trim().isNotEmpty)
+          'batch_no': _batchCtrl.text.trim(),
+        if (_sizeCtrl.text.trim().isNotEmpty) 'size': _sizeCtrl.text.trim(),
+        if (_colorCtrl.text.trim().isNotEmpty) 'color': _colorCtrl.text.trim(),
+        if (_brandCtrl.text.trim().isNotEmpty) 'brand': _brandCtrl.text.trim(),
+        if (_shadeCtrl.text.trim().isNotEmpty) 'shade': _shadeCtrl.text.trim(),
+        if (_weightCtrl.text.trim().isNotEmpty)
+          'weight': _weightCtrl.text.trim(),
+        if (_barcodeCtrl.text.trim().isNotEmpty)
+          'barcode': _barcodeCtrl.text.trim(),
+      },
       if (_imagePath != null) 'imageAsset': _imagePath,
     };
     Navigator.of(context).pop(entry);
@@ -731,9 +867,13 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
-    final surfaceBg = isDark ? const Color(0xFF0D1526) : const Color(0xFFF4F6FA);
+    final surfaceBg = isDark
+        ? const Color(0xFF0D1526)
+        : const Color(0xFFF4F6FA);
     final softFill = isDark ? const Color(0xFF1A253B) : const Color(0xFFF2F4F8);
-    final borderCol = isDark ? const Color(0xFF25324B) : const Color(0xFFE3E8F0);
+    final borderCol = isDark
+        ? const Color(0xFF25324B)
+        : const Color(0xFFE3E8F0);
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
     final numFormatters = _allowDecimal
@@ -781,13 +921,18 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
             children: [
               // ── Compact Product Photo Strip ─────────────────────────────
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: cardBg,
                   borderRadius: BorderRadius.circular(18),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.14 : 0.03,
+                      ),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -805,7 +950,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           color: softFill,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: _imagePath != null ? _navyPrimary : borderCol,
+                            color: _imagePath != null
+                                ? _navyPrimary
+                                : borderCol,
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
@@ -831,7 +978,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _imagePath != null ? 'পণ্যের ছবি যুক্ত হয়েছে' : 'ছবি যুক্ত করুন',
+                              _imagePath != null
+                                  ? 'পণ্যের ছবি যুক্ত হয়েছে'
+                                  : 'ছবি যুক্ত করুন',
                               style: const TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
@@ -846,7 +995,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
                         decoration: BoxDecoration(
                           color: _navyPrimary.withValues(alpha: 0.09),
                           borderRadius: BorderRadius.circular(10),
@@ -874,7 +1026,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   borderRadius: BorderRadius.circular(18),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.14 : 0.03,
+                      ),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -889,10 +1043,19 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                       textCapitalization: TextCapitalization.words,
                       decoration: InputDecoration(
                         labelText: 'পণ্যের নাম *',
-                        prefixIcon: const Icon(Icons.shopping_bag_outlined, size: 20, color: _navyPrimary),
+                        prefixIcon: const Icon(
+                          Icons.shopping_bag_outlined,
+                          size: 20,
+                          color: _navyPrimary,
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF152035) : Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        fillColor: isDark
+                            ? const Color(0xFF152035)
+                            : Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide(color: borderCol),
@@ -903,14 +1066,21 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: _navyPrimary, width: 1.5),
+                          borderSide: const BorderSide(
+                            color: _navyPrimary,
+                            width: 1.5,
+                          ),
                         ),
                         errorBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: PartnerTheme.dangerRose, width: 1.4),
+                          borderSide: const BorderSide(
+                            color: PartnerTheme.dangerRose,
+                            width: 1.4,
+                          ),
                         ),
                       ),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'আবশ্যক' : null,
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'আবশ্যক' : null,
                     ),
                     const SizedBox(height: 12),
 
@@ -955,19 +1125,31 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         filled: true,
                         fillColor: softFill,
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,
                         ),
                       ),
                       items: _productTypes
-                          .map((t) => DropdownMenuItem(
-                                value: t,
-                                child: Text(t, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                              ))
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t,
+                              child: Text(
+                                t,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          )
                           .toList(),
-                      onChanged: (v) => setState(() => _productType = v ?? 'নিয়মিত পণ্য'),
+                      onChanged: (v) =>
+                          setState(() => _productType = v ?? 'নিয়মিত পণ্য'),
                     ),
                     const SizedBox(height: 12),
 
@@ -979,7 +1161,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: _barcodeLocked
-                              ? PartnerTheme.primaryEmerald.withValues(alpha: 0.5)
+                              ? PartnerTheme.primaryEmerald.withValues(
+                                  alpha: 0.5,
+                                )
                               : borderCol,
                         ),
                       ),
@@ -988,14 +1172,19 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: (_barcodeLocked ? PartnerTheme.primaryEmerald : _navyPrimary)
-                                  .withValues(alpha: 0.12),
+                              color:
+                                  (_barcodeLocked
+                                          ? PartnerTheme.primaryEmerald
+                                          : _navyPrimary)
+                                      .withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Icon(
                               Icons.qr_code_2_rounded,
                               size: 22,
-                              color: _barcodeLocked ? PartnerTheme.primaryEmerald : _navyPrimary,
+                              color: _barcodeLocked
+                                  ? PartnerTheme.primaryEmerald
+                                  : _navyPrimary,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1004,11 +1193,15 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  _barcodeLocked ? 'স্থায়ী বারকোড / QR (সংরক্ষিত)' : 'স্থায়ী বারকোড / QR কোড',
+                                  _barcodeLocked
+                                      ? 'স্থায়ী বারকোড / QR (সংরক্ষিত)'
+                                      : 'স্থায়ী বারকোড / QR কোড',
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w700,
-                                    color: _barcodeLocked ? PartnerTheme.primaryEmerald : mutedCol,
+                                    color: _barcodeLocked
+                                        ? PartnerTheme.primaryEmerald
+                                        : mutedCol,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -1027,24 +1220,43 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                             IconButton(
                               tooltip: 'স্ক্যান করুন',
                               onPressed: _scanBarcodeDialog,
-                              icon: const Icon(Icons.qr_code_scanner_rounded, size: 19, color: _navyPrimary),
+                              icon: const Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 19,
+                                color: _navyPrimary,
+                              ),
                               visualDensity: VisualDensity.compact,
                             ),
                           ElevatedButton(
-                            onPressed: _barcodeLocked ? null : _savePermanentBarcode,
+                            onPressed: _barcodeLocked
+                                ? null
+                                : _savePermanentBarcode,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: _barcodeLocked ? PartnerTheme.primaryEmerald : _navyPrimary,
-                              disabledBackgroundColor: PartnerTheme.primaryEmerald.withValues(alpha: 0.16),
-                              disabledForegroundColor: PartnerTheme.primaryEmerald,
+                              backgroundColor: _barcodeLocked
+                                  ? PartnerTheme.primaryEmerald
+                                  : _navyPrimary,
+                              disabledBackgroundColor: PartnerTheme
+                                  .primaryEmerald
+                                  .withValues(alpha: 0.16),
+                              disabledForegroundColor:
+                                  PartnerTheme.primaryEmerald,
                               foregroundColor: Colors.white,
                               elevation: 0,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
                               minimumSize: const Size(0, 34),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                             ),
                             child: Text(
                               _barcodeLocked ? 'সেভড ✓' : 'সেভ করুন',
-                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ],
@@ -1055,6 +1267,46 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
               ),
               const SizedBox(height: 12),
 
+              // ── Per-business fields (category features) ──
+              if (_hasFeature(['expiry', 'expiry_date']) ||
+                  _hasFeature(['batch', 'batch_no']) ||
+                  _hasFeature(['size']) ||
+                  _hasFeature(['color']) ||
+                  _hasFeature(['brand']) ||
+                  _hasFeature(['shade']) ||
+                  _hasFeature(['weight'])) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: [
+                      if (_hasFeature(['brand']))
+                        _extraField(_brandCtrl, 'ব্র্যান্ড', softFill),
+                      if (_hasFeature(['expiry', 'expiry_date']))
+                        _extraField(
+                          _expiryCtrl,
+                          'মেয়াদ শেষের তারিখ (YYYY-MM-DD)',
+                          softFill,
+                        ),
+                      if (_hasFeature(['batch', 'batch_no']))
+                        _extraField(_batchCtrl, 'ব্যাচ নম্বর', softFill),
+                      if (_hasFeature(['size']))
+                        _extraField(_sizeCtrl, 'সাইজ', softFill),
+                      if (_hasFeature(['color']))
+                        _extraField(_colorCtrl, 'রঙ', softFill),
+                      if (_hasFeature(['shade']))
+                        _extraField(_shadeCtrl, 'শেড', softFill),
+                      if (_hasFeature(['weight']))
+                        _extraField(_weightCtrl, 'ওজন', softFill),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
               // ── CARD 2: Stock + Outlet, Alert Stock, Buy & Sell Price, Decimal Radio ──
               Container(
                 padding: const EdgeInsets.all(14),
@@ -1063,7 +1315,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   borderRadius: BorderRadius.circular(18),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.14 : 0.03,
+                      ),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -1077,14 +1331,22 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         Expanded(
                           child: TextFormField(
                             controller: _qtyCtrl,
-                            keyboardType: TextInputType.numberWithOptions(decimal: _allowDecimal),
+                            keyboardType: TextInputType.numberWithOptions(
+                              decimal: _allowDecimal,
+                            ),
                             inputFormatters: numFormatters,
                             decoration: InputDecoration(
                               hintText: 'স্টক ($_unit)',
-                              hintStyle: TextStyle(fontSize: 13.5, color: mutedCol),
+                              hintStyle: TextStyle(
+                                fontSize: 13.5,
+                                color: mutedCol,
+                              ),
                               filled: true,
                               fillColor: softFill,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide.none,
@@ -1102,24 +1364,33 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                             decoration: InputDecoration(
                               filled: true,
                               fillColor: softFill,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide.none,
                               ),
                             ),
                             items: _outlets
-                                .map((o) => DropdownMenuItem(
-                                      value: o,
-                                      child: Text(
-                                        o,
-                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                                        overflow: TextOverflow.ellipsis,
+                                .map(
+                                  (o) => DropdownMenuItem(
+                                    value: o,
+                                    child: Text(
+                                      o,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
                                       ),
-                                    ))
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
                                 .toList(),
                             onChanged: (v) {
-                              if (v != null) setState(() => _selectedOutlet = v);
+                              if (v != null)
+                                setState(() => _selectedOutlet = v);
                             },
                           ),
                         ),
@@ -1130,14 +1401,19 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                     // Alert Stock Quantity (<unit>)
                     TextFormField(
                       controller: _alertStockCtrl,
-                      keyboardType: TextInputType.numberWithOptions(decimal: _allowDecimal),
+                      keyboardType: TextInputType.numberWithOptions(
+                        decimal: _allowDecimal,
+                      ),
                       inputFormatters: numFormatters,
                       decoration: InputDecoration(
                         hintText: 'অ্যালার্ট স্টক পরিমাণ ($_unit)',
                         hintStyle: TextStyle(fontSize: 13.5, color: mutedCol),
                         filled: true,
                         fillColor: softFill,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide.none,
@@ -1153,15 +1429,26 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         Expanded(
                           child: TextFormField(
                             controller: _buyCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             decoration: InputDecoration(
                               hintText: 'ক্রয় মূল্য *',
-                              hintStyle: TextStyle(fontSize: 13.5, color: mutedCol),
+                              hintStyle: TextStyle(
+                                fontSize: 13.5,
+                                color: mutedCol,
+                              ),
                               prefixText: '৳  ',
-                              prefixStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                              prefixStyle: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                              ),
                               filled: true,
                               fillColor: softFill,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide(color: borderCol),
@@ -1172,7 +1459,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               ),
                               errorBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
-                                borderSide: const BorderSide(color: PartnerTheme.dangerRose, width: 1.2),
+                                borderSide: const BorderSide(
+                                  color: PartnerTheme.dangerRose,
+                                  width: 1.2,
+                                ),
                               ),
                             ),
                             validator: (v) {
@@ -1186,15 +1476,26 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         Expanded(
                           child: TextFormField(
                             controller: _sellCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             decoration: InputDecoration(
                               hintText: 'বিক্রয় মূল্য *',
-                              hintStyle: TextStyle(fontSize: 13.5, color: mutedCol),
+                              hintStyle: TextStyle(
+                                fontSize: 13.5,
+                                color: mutedCol,
+                              ),
                               prefixText: '৳  ',
-                              prefixStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                              prefixStyle: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                              ),
                               filled: true,
                               fillColor: softFill,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide(color: borderCol),
@@ -1205,7 +1506,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               ),
                               errorBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
-                                borderSide: const BorderSide(color: PartnerTheme.dangerRose, width: 1.2),
+                                borderSide: const BorderSide(
+                                  color: PartnerTheme.dangerRose,
+                                  width: 1.2,
+                                ),
                               ),
                             ),
                             validator: (v) {
@@ -1221,7 +1525,10 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
 
                     // Decimal Quantity Toggle (দশমিক পরিমাণ চালু করুন: হ্যাঁ / না)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: softFill,
                         borderRadius: BorderRadius.circular(14),
@@ -1229,12 +1536,19 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.format_list_numbered_rounded, size: 18, color: mutedCol),
+                          Icon(
+                            Icons.format_list_numbered_rounded,
+                            size: 18,
+                            color: mutedCol,
+                          ),
                           const SizedBox(width: 8),
                           const Expanded(
                             child: Text(
                               'দশমিক পরিমাণ চালু করুন',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           _radioOption(
@@ -1262,13 +1576,18 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   color: cardBg,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: (_enableDeliveryCharge || _enableDiscount || _addToOnline)
+                    color:
+                        (_enableDeliveryCharge ||
+                            _enableDiscount ||
+                            _addToOnline)
                         ? _navyPrimary.withValues(alpha: 0.45)
                         : borderCol,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.14 : 0.03,
+                      ),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -1280,17 +1599,25 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                     children: [
                       SwitchListTile(
                         dense: true,
-                        title: const Text('ডেলিভারি চার্জ',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        title: const Text(
+                          'ডেলিভারি চার্জ',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         value: _enableDeliveryCharge,
-                        onChanged: (v) => setState(() => _enableDeliveryCharge = v),
+                        onChanged: (v) =>
+                            setState(() => _enableDeliveryCharge = v),
                       ),
                       if (_enableDeliveryCharge) ...[
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                           child: TextFormField(
                             controller: _deliveryChargeCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             decoration: InputDecoration(
                               labelText: 'ডেলিভারি চার্জ (৳)',
                               prefixText: '৳ ',
@@ -1308,8 +1635,13 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                       Divider(height: 1, color: borderCol),
                       SwitchListTile(
                         dense: true,
-                        title: const Text('ডিসকাউন্ট',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        title: const Text(
+                          'ডিসকাউন্ট',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         value: _enableDiscount,
                         onChanged: (v) => setState(() => _enableDiscount = v),
                       ),
@@ -1318,7 +1650,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                           child: TextFormField(
                             controller: _discountCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             decoration: InputDecoration(
                               labelText: 'ডিসকাউন্ট (৳)',
                               prefixText: '৳ ',
@@ -1336,8 +1670,13 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                       Divider(height: 1, color: borderCol),
                       SwitchListTile(
                         dense: true,
-                        title: const Text('অনলাইনে যুক্ত করুন',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        title: const Text(
+                          'অনলাইনে যুক্ত করুন',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         subtitle: Text(
                           'চালু করলে পণ্যটি অনলাইন শপে দেখানো হবে',
                           style: TextStyle(fontSize: 11, color: mutedCol),
@@ -1387,10 +1726,35 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                 ),
                 child: Text(
                   widget.buttonLabel,
-                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _extraField(TextEditingController ctrl, String label, Color softFill) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextFormField(
+        controller: ctrl,
+        decoration: InputDecoration(
+          labelText: label,
+          filled: true,
+          fillColor: softFill,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 14,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
           ),
         ),
       ),
@@ -1427,20 +1791,30 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                     children: [
                       Text(
                         label,
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: mutedCol),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: mutedCol,
+                        ),
                       ),
                       if (requiredField)
-                        const Text(' *',
-                            style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: PartnerTheme.dangerRose)),
+                        const Text(
+                          ' *',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: PartnerTheme.dangerRose,
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 2),
                   Text(
                     value,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

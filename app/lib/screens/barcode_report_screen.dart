@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/barcode_painter.dart';
 import 'barcode_scanner_screen.dart';
 
 /// Dedicated Barcode Report screen accessible from Home Quick Actions.
@@ -66,8 +67,8 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
       SnackBar(
         content: Text(
           printNow
-              ? '${PartnerFinanceService.toBn(target.length)}টি পণ্যের বারকোড শীট ($_sheetPreset) প্রিন্টের জন্য প্রস্তুত!'
-              : 'বারকোড PDF-এর API এখনো আসেনি (API pending)',
+              ? 'প্রিন্টারের সংযোগ এখনো আসেনি — কোড তালিকা কপি হয়েছে (API pending)'
+              : 'বারকোড PDF-এর API এখনো আসেনি — কোড তালিকা কপি হয়েছে',
         ),
         backgroundColor: PartnerTheme.primaryEmerald,
       ),
@@ -263,7 +264,7 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                                   border: Border.all(color: const Color(0xFFE2E8F0)),
                                 ),
                                 child: CustomPaint(
-                                  painter: _SimpleBarcodePainter(p.sku),
+                                  painter: RealBarcodePainter(code: p.barcode.isNotEmpty ? p.barcode : p.sku),
                                 ),
                               ),
                               Column(
@@ -342,28 +343,4 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
       ),
     );
   }
-}
-
-class _SimpleBarcodePainter extends CustomPainter {
-  final String code;
-  const _SimpleBarcodePainter(this.code);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.black;
-    final seed = code.isEmpty ? '8940000000001' : code;
-    const barCount = 34;
-    final barW = size.width / barCount;
-    for (int i = 0; i < barCount; i++) {
-      final ch = seed.codeUnitAt(i % seed.length);
-      final draw = i == 0 || i == 2 || i == barCount - 1 || i == barCount - 3 || ((ch + i * 7) % 3 != 0);
-      if (draw) {
-        final w = ((ch + i) % 2 == 0) ? barW * 0.72 : barW * 0.42;
-        canvas.drawRect(Rect.fromLTWH(i * barW, 0, w, size.height), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SimpleBarcodePainter oldDelegate) => oldDelegate.code != code;
 }

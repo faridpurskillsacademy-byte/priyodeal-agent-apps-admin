@@ -264,7 +264,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     final monthlyExpense = PartnerFinanceService.monthlyExpenses;
     final totalReceivable = PartnerFinanceService.totalCustomerDues;
     final totalPayable = PartnerFinanceService.totalSupplierPayables;
-    final totalInvoicesCount = PartnerFinanceService.invoices.length;
+    final totalInvoicesCount = PartnerFinanceService.activeInvoices.length;
     final txs = PartnerFinanceService.transactions;
 
     // Build ordered tile list

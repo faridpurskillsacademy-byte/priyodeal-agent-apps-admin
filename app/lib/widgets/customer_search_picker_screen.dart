@@ -217,7 +217,7 @@ class _CustomerSearchPickerScreenState extends State<CustomerSearchPickerScreen>
               await PartnerFinanceService.addParty(
                 type: 'customer',
                 name: cname,
-                phone: phone.isEmpty ? '01700000000' : phone,
+                phone: phone,
               );
               final customers = PartnerFinanceService.parties.where((p) => p.type == 'customer').toList();
               if (customers.isNotEmpty) {

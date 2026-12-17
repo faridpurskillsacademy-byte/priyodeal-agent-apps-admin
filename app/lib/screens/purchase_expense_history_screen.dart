@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../services/api_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 
@@ -23,7 +24,34 @@ class _PurchaseExpenseHistoryScreenState extends State<PurchaseExpenseHistoryScr
   }
 
   bool _isPurchase(LedgerTransaction t) {
-    return t.id.startsWith('PO-') || t.customerName.startsWith('ক্রয়') || t.note.contains('ক্রয়');
+    return t.id.startsWith('PO-') ||
+        t.category.contains('ক্রয়') ||
+        t.category.toLowerCase().contains('purchase');
+  }
+
+  /// Purchase rows come from GET purchases (real totals/dates), not
+  /// from guessing cashbook titles.
+  List<LedgerTransaction> _purchaseRows() {
+    return PartnerFinanceService.purchases.map((m) {
+      final total = apiNum(m, ['total', 'total_amount', 'amount']);
+      final paid = apiNum(m, ['paid', 'paid_amount']);
+      final due = m.containsKey('due') || m.containsKey('due_amount')
+          ? apiNum(m, ['due', 'due_amount'])
+          : (total - paid).clamp(0.0, double.infinity);
+      final supplier = apiStr(m, ['supplier_name', 'supplier'], 'সাপ্লায়ার');
+      return LedgerTransaction(
+        id: 'PO-${apiStr(m, ['id'])}',
+        customerName: 'ক্রয় — $supplier',
+        amount: total,
+        type: TransactionType.dueOut,
+        note:
+            'পরিশোধ ${PartnerFinanceService.formatTaka(paid)}'
+            '${due > 0 ? ' • বাকি ${PartnerFinanceService.formatTaka(due)}' : ''}',
+        accountType: apiStr(m, ['account_type', 'payment_method'], 'cash'),
+        timestamp: apiDate(m, ['date', 'created_at']),
+        category: 'পণ্য ক্রয়',
+      );
+    }).toList();
   }
 
   bool _matchesDate(LedgerTransaction t, DateTime now) {
@@ -52,14 +80,26 @@ class _PurchaseExpenseHistoryScreenState extends State<PurchaseExpenseHistoryScr
     final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
     final now = DateTime.now();
 
-    final outTxs = PartnerFinanceService.transactions
-        .where((t) => t.type != TransactionType.cashIn && !t.id.startsWith('TRF-'))
+    // Merge: purchases (GET purchases) + cashbook expenses. Cashbook
+    // purchase-payment rows are excluded here so a purchase is never
+    // counted twice (once as purchase, once as expense).
+    final purchaseTxs = _purchaseRows()
         .where((t) => _matchesDate(t, now))
-        .toList()
+        .toList();
+    final expenseTxs = PartnerFinanceService.transactions
+        .where(
+          (t) =>
+              t.type == TransactionType.dueOut &&
+              PartnerFinanceService.countsAsFlow(t) &&
+              !_isPurchase(t) &&
+              !t.category.contains('সাপ্লায়ার'),
+        )
+        .where((t) => _matchesDate(t, now))
+        .toList();
+    final outTxs = [...purchaseTxs, ...expenseTxs]
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-
-    final purchaseTxs = outTxs.where(_isPurchase).toList();
-    final expenseTxs = outTxs.where((t) => !_isPurchase(t)).toList();
+    purchaseTxs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    expenseTxs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
     final totalPurchase = purchaseTxs.fold(0.0, (s, t) => s + t.amount);
     final totalExpense = expenseTxs.fold(0.0, (s, t) => s + t.amount);

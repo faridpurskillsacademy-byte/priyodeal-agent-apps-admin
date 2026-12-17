@@ -195,6 +195,13 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
       );
       if (picked != null && mounted) {
         setState(() => _ownerPhotoPath = picked.path);
+        // No photo-upload endpoint in the API contract: be honest
+        // that this preview is session-only, not saved on server.
+        ApiService.showNotice(
+          authLanguageNotifier.value == AppLanguage.bn
+              ? 'ছবি আপলোডের API এখনো আসেনি — এই সেশনে শুধু প্রিভিউ দেখাবে, সার্ভারে সেভ হয়নি'
+              : 'Photo upload API pending — preview only this session, not saved on server',
+        );
       }
     } catch (_) {
       if (mounted) {
@@ -369,7 +376,9 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              bn ? 'PriyoDeal Partner ERP (সম্পূর্ণ ফ্রি)' : 'PriyoDeal Partner ERP (Completely free)',
+                              bn
+                                  ? 'PriyoDeal Partner ERP (সম্পূর্ণ ফ্রি)'
+                                  : 'PriyoDeal Partner ERP (Completely free)',
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
@@ -427,7 +436,9 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                   subtitle: Text(
                     isDark
                         ? (bn ? 'বর্তমানে ডার্ক থিম চালু' : 'Dark theme is on')
-                        : (bn ? 'বর্তমানে ক্লিন লাইট থিম চালু' : 'Clean light theme is on'),
+                        : (bn
+                              ? 'বর্তমানে ক্লিন লাইট থিম চালু'
+                              : 'Clean light theme is on'),
                     style: const TextStyle(fontSize: 11),
                   ),
                   value: isDark,
@@ -466,11 +477,15 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn ? 'ক্যাটাগরি ম্যানেজমেন্ট (আয় ও ব্যয়)' : 'Category management (income & expense)',
+                    bn
+                        ? 'ক্যাটাগরি ম্যানেজমেন্ট (আয় ও ব্যয়)'
+                        : 'Category management (income & expense)',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn ? 'আয় ও ব্যয়ের ক্যাটাগরি চালু, বন্ধ ও নতুন যুক্ত' : 'Enable, disable and add income/expense categories',
+                    bn
+                        ? 'আয় ও ব্যয়ের ক্যাটাগরি চালু, বন্ধ ও নতুন যুক্ত'
+                        : 'Enable, disable and add income/expense categories',
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -487,11 +502,15 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn ? 'ইনভয়েস ও ভাউচার সেটিংস' : 'Invoice & voucher settings',
+                    bn
+                        ? 'ইনভয়েস ও ভাউচার সেটিংস'
+                        : 'Invoice & voucher settings',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn ? 'ক্রয় ও বিক্রয়ের ভাউচার অটো কাস্টমাইজ করুন' : 'Customize purchase & sales vouchers',
+                    bn
+                        ? 'ক্রয় ও বিক্রয়ের ভাউচার অটো কাস্টমাইজ করুন'
+                        : 'Customize purchase & sales vouchers',
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -508,11 +527,15 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn ? 'প্রিয়ডিল পেমেন্ট QR স্ট্যান্ডি' : 'PriyoDeal payment QR stand',
+                    bn
+                        ? 'প্রিয়ডিল পেমেন্ট QR স্ট্যান্ডি'
+                        : 'PriyoDeal payment QR stand',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn ? 'দোকানের কাউন্টারে প্রিন্ট ও পেমেন্ট গ্রহণ' : 'Print for shop counter & receive payment',
+                    bn
+                        ? 'দোকানের কাউন্টারে প্রিন্ট ও পেমেন্ট গ্রহণ'
+                        : 'Print for shop counter & receive payment',
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -525,7 +548,9 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn ? 'কর্মচারী ও রোল অ্যাক্সেস (ERP)' : 'Staff & role access (ERP)',
+                    bn
+                        ? 'কর্মচারী ও রোল অ্যাক্সেস (ERP)'
+                        : 'Staff & role access (ERP)',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: const Text(
@@ -553,7 +578,9 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn ? 'হাতের ক্যাশ ও মালিকের উত্তোলন সমন্বয়' : 'Reconcile cash in hand & owner drawings',
+                    bn
+                        ? 'হাতের ক্যাশ ও মালিকের উত্তোলন সমন্বয়'
+                        : 'Reconcile cash in hand & owner drawings',
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -566,11 +593,15 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn ? 'ব্যবসার নোট ও রিমাইন্ডার' : 'Business notes & reminders',
+                    bn
+                        ? 'ব্যবসার নোট ও রিমাইন্ডার'
+                        : 'Business notes & reminders',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn ? 'বাজারের তালিকা ও কাজের রিমাইন্ডার' : 'Shopping list & task reminders',
+                    bn
+                        ? 'বাজারের তালিকা ও কাজের রিমাইন্ডার'
+                        : 'Shopping list & task reminders',
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -583,11 +614,15 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn ? 'সব ERP মডিউল (১৮+ ফিচার)' : 'All ERP modules (18+ features)',
+                    bn
+                        ? 'সব ERP মডিউল (১৮+ ফিচার)'
+                        : 'All ERP modules (18+ features)',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn ? 'শাখা ট্রান্সফার, ভ্যাট ও অন্যান্য টুলস' : 'Branch transfer, VAT & other tools',
+                    bn
+                        ? 'শাখা ট্রান্সফার, ভ্যাট ও অন্যান্য টুলস'
+                        : 'Branch transfer, VAT & other tools',
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -724,6 +759,42 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
               ],
             ),
           ),
+          if (PartnerFinanceService.supportWhatsapp.isNotEmpty ||
+              PartnerFinanceService.supportEmail.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Card(
+              child: ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: PartnerTheme.primaryEmerald.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.support_agent_rounded,
+                    color: PartnerTheme.primaryEmerald,
+                    size: 20,
+                  ),
+                ),
+                title: Text(
+                  bn ? 'সাপোর্ট যোগাযোগ' : 'Support contact',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                subtitle: Text(
+                  [
+                    if (PartnerFinanceService.supportWhatsapp.isNotEmpty)
+                      'WhatsApp: ${PartnerFinanceService.supportWhatsapp}',
+                    if (PartnerFinanceService.supportEmail.isNotEmpty)
+                      PartnerFinanceService.supportEmail,
+                  ].join(' • '),
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

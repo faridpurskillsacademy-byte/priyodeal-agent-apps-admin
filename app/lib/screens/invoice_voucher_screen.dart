@@ -64,7 +64,11 @@ class _InvoiceVoucherScreenState extends State<InvoiceVoucherScreen> {
     final inv = widget.invoice;
     final buf = StringBuffer();
     buf.writeln('ইনভয়েস #${inv.invoiceNo} • ${PartnerFinanceService.activeOutletName}');
-    buf.writeln('ক্রেতা: ${inv.customerName} (${inv.customerPhone})');
+    buf.writeln(
+      inv.customerPhone.isEmpty || inv.customerPhone.contains('X')
+          ? 'ক্রেতা: ${inv.customerName}'
+          : 'ক্রেতা: ${inv.customerName} (${inv.customerPhone})',
+    );
     buf.writeln('তারিখ: ${_formatDateOnly(inv.date)}');
     buf.writeln('--------------------');
     for (var i = 0; i < inv.items.length; i++) {
@@ -76,6 +80,7 @@ class _InvoiceVoucherScreenState extends State<InvoiceVoucherScreen> {
     buf.writeln('--------------------');
     if (inv.discount > 0) buf.writeln('ছাড়: -${PartnerFinanceService.formatTaka(inv.discount)}');
     if (inv.deliveryCharge > 0) buf.writeln('ডেলিভারি চার্জ: +${PartnerFinanceService.formatTaka(inv.deliveryCharge)}');
+    if (inv.vatAmount > 0) buf.writeln('ভ্যাট: +${PartnerFinanceService.formatTaka(inv.vatAmount)}');
     buf.writeln('মোট বিল: ${PartnerFinanceService.formatTaka(inv.total)}');
     buf.writeln('পরিশোধিত: ${PartnerFinanceService.formatTaka(inv.paidAmount)}');
     if (inv.dueAmount > 0) buf.writeln('বাকি: ${PartnerFinanceService.formatTaka(inv.dueAmount)}');
@@ -151,20 +156,22 @@ class _InvoiceVoucherScreenState extends State<InvoiceVoucherScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final inv = widget.invoice;
+    // Items from the real order: prefer this invoice's items, else
+    // the matching order from the API cache. Never invent lines.
+    final cached = PartnerFinanceService.invoices
+        .where((i) => i.invoiceNo == widget.invoice.invoiceNo)
+        .firstOrNull;
+    final inv = (widget.invoice.items.isEmpty &&
+            cached != null &&
+            cached.items.isNotEmpty)
+        ? cached
+        : widget.invoice;
     final shopName = PartnerFinanceService.activeOutletName.split(' (').first;
-    final items = inv.items.isNotEmpty
-        ? inv.items
-        : [
-            {
-              'name': 'পণ্য বিক্রয়',
-              'price': inv.subtotal,
-              'qty': 1.0,
-            }
-          ];
+    final items = inv.items;
 
     final isHalfA4 = _paperSize == 'half_a4';
-    final hasExtraLines = inv.discount > 0 || inv.deliveryCharge > 0;
+    final hasExtraLines =
+        inv.discount > 0 || inv.deliveryCharge > 0 || inv.vatAmount > 0;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
@@ -393,6 +400,8 @@ class _InvoiceVoucherScreenState extends State<InvoiceVoucherScreen> {
                               _summaryRow('ছাড়', '-${PartnerFinanceService.formatTaka(inv.discount)}', valCol: const Color(0xFF059669)),
                             if (InvoiceSettings.showDeliveryCharge && inv.deliveryCharge > 0)
                               _summaryRow('ডেলিভারি চার্জ', '+${PartnerFinanceService.formatTaka(inv.deliveryCharge)}'),
+                            if (inv.vatAmount > 0)
+                              _summaryRow('ভ্যাট (VAT)', '+${PartnerFinanceService.formatTaka(inv.vatAmount)}'),
                             if (hasExtraLines)
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 6),

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
-import '../services/api_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/account_picker_sheet.dart';
@@ -60,7 +59,10 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     }
   }
 
+  bool _saving = false;
+
   Future<void> _saveAccount() async {
+    if (_saving) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -68,8 +70,23 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       );
       return;
     }
-    // No accounts endpoint in API contract yet — do not fake-save.
-    ApiService.showNotice(ApiPendingException().message);
+    setState(() => _saving = true);
+    final ok = await PartnerFinanceService.addAccount(
+      name: name,
+      type: _accountType,
+      provider: _selectedProvider,
+      accountNumber: _numberCtrl.text.trim(),
+      openingBalance: double.tryParse(_openingBalCtrl.text.trim()) ?? 0,
+      openingDate: _openingDate,
+      hasCardOrMerchant: _hasCardOrMerchant,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('অ্যাকাউন্ট সংরক্ষণ হয়েছে!')),
+    );
+    Navigator.pop(context, true);
   }
 
   @override
@@ -401,7 +418,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           Container(
             padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.of(context).padding.bottom + 14),
             child: ElevatedButton.icon(
-              onPressed: _saveAccount,
+              onPressed: _saving ? null : _saveAccount,
               icon: const Icon(Icons.check_rounded, size: 18),
               label: const Text('সংরক্ষণ করুন', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(

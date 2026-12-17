@@ -787,8 +787,9 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                 ? 'bank'
                 : 'cash';
 
+    bool ok;
     if (widget.isPurchaseReturn) {
-      await PartnerFinanceService.recordPurchaseReturn(
+      ok = await PartnerFinanceService.recordPurchaseReturn(
         supplierId: _selectedPartyId,
         supplierName: pName,
         productId: widget.product.id,
@@ -802,7 +803,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
         adjustmentMode: adjMode,
       );
     } else {
-      await PartnerFinanceService.recordSaleReturn(
+      ok = await PartnerFinanceService.recordSaleReturn(
         partyId: _selectedPartyId,
         partyName: pName,
         productId: widget.product.id,
@@ -817,6 +818,11 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
       );
     }
 
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _saving = false);
+      return; // error notice already shown; no false success
+    }
     widget.onPartyChanged(_selectedPartyId);
 
     if (mounted) {

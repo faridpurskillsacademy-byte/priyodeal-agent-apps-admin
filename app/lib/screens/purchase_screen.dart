@@ -22,6 +22,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
   String _selectedSupplierId = '';
   bool _manualMode = false; // false = সাপ্লায়ার ক্যাটালগ / পিক, true = ম্যানুয়াল নিজের মতো লেখা
   String _accountType = 'cash';
+  bool _savingPurchase = false;
   PaymentAccount? _selectedAccount;
   String _payMode = 'paid'; // paid, partial, due
 
@@ -204,7 +205,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
               if (comp.isEmpty && sname.isEmpty) return;
               final displayName = comp.isNotEmpty && sname.isNotEmpty ? '$comp ($sname)' : (comp.isNotEmpty ? comp : sname);
               final phoneParts = [
-                phoneCtrl.text.trim().isEmpty ? '017XXXXXXXX' : phoneCtrl.text.trim(),
+                phoneCtrl.text.trim(),
                 if (contactCtrl.text.trim().isNotEmpty) 'প্রতিনিধি: ${contactCtrl.text.trim()}',
                 if (addressCtrl.text.trim().isNotEmpty) addressCtrl.text.trim(),
               ];
@@ -231,6 +232,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
   }
 
   Future<void> _savePurchase() async {
+    if (_savingPurchase) return;
     // Auto-capture typed manual product even if user didn't tap "+ যোগ" first
     if (_manualMode && _manualItemNameCtrl.text.trim().isNotEmpty) {
       final q = (double.tryParse(_manualItemQtyCtrl.text.trim()) ?? 1).clamp(0.1, 99999.0);
@@ -290,6 +292,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
     final selectedSupplier = PartnerFinanceService.parties
         .where((p) => p.id == _selectedSupplierId)
         .firstOrNull;
+    setState(() => _savingPurchase = true);
     final ok = await PartnerFinanceService.addPurchase(
       supplierId: _selectedSupplierId,
       supplierName: selectedSupplier?.name ?? '',
@@ -302,7 +305,9 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
       note: finalNote,
     );
 
-    if (!mounted || !ok) return;
+    if (!mounted) return;
+    setState(() => _savingPurchase = false);
+    if (!ok) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('নতুন ক্রয় সেভ হয়েছে! স্টক ও নতুন বিক্রয় (POS)-এ যুক্ত হয়েছে ✓')),
     );

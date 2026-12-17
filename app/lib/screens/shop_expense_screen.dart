@@ -43,10 +43,16 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
   DateTime _selectedDate = DateTime.now();
   bool _saving = false;
 
-  List<String> get _categories => [
-        ..._customCategories,
-        ..._defaultCategories,
-      ].where((c) => !_disabledCategories.contains(c)).toList();
+  List<String> get _categories {
+    // API expense categories win; preset labels only when the server
+    // has none yet (they are picker presets, not saved data).
+    final apiCats = PartnerFinanceService.expenseCategoryNames;
+    final base = apiCats.isNotEmpty ? apiCats : _defaultCategories;
+    return [
+      ..._customCategories.where((c) => !base.contains(c)),
+      ...base,
+    ].where((c) => !_disabledCategories.contains(c)).toList();
+  }
 
   @override
   void initState() {
@@ -252,6 +258,8 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
     if (created != null && created.isNotEmpty && mounted) {
       setState(() {
         if (!_categories.contains(created)) _customCategories.insert(0, created);
+        // Persist as an expense category on the server.
+        PartnerFinanceService.addCategory(created, type: 'expense');
         _selectedCategory = created;
       });
       await _saveCustomCategories();
@@ -528,8 +536,10 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
       amount: amt,
       accountType: _providerType,
       accountId: _selectedAccount?.id,
-      note: 'খাত: $_selectedCategory$accLabel',
+      note: note.isEmpty ? 'খাত: $_selectedCategory$accLabel' : note,
       isOwnerDrawing: isDrawing,
+      date: _selectedDate,
+      category: _selectedCategory,
     );
 
     if (!mounted) return;

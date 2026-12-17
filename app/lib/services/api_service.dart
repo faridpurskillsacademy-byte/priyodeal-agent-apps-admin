@@ -78,8 +78,8 @@ class ApiService {
     }
   }
 
-  static Uri _uri(String route) =>
-      Uri.parse(baseUrl).replace(queryParameters: {'route': route});
+  static Uri _uri(String route, [Map<String, String>? query]) =>
+      Uri.parse(baseUrl).replace(queryParameters: {'route': route, ...?query});
 
   /// GET/POST a route. Returns decoded JSON (Map/List) or throws
   /// [ApiException] with the server message when available.
@@ -88,6 +88,7 @@ class ApiService {
     bool post = false,
     Map<String, dynamic>? body,
     bool auth = true,
+    Map<String, String>? query,
   }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -103,11 +104,11 @@ class ApiService {
       final response =
           await (post
                   ? client.post(
-                      _uri(route),
+                      _uri(route, query),
                       headers: headers,
                       body: jsonEncode(body ?? {}),
                     )
-                  : client.get(_uri(route), headers: headers))
+                  : client.get(_uri(route, query), headers: headers))
               .timeout(const Duration(seconds: 25));
       dynamic decoded;
       try {
@@ -211,8 +212,31 @@ class ApiService {
   }
 
   // ---- Typed endpoint helpers (contract) ----
-  static Future<dynamic> get(String route, {bool auth = true}) =>
-      request(route, auth: auth);
+  static Future<dynamic> get(
+    String route, {
+    bool auth = true,
+    Map<String, String>? query,
+  }) => request(route, auth: auth, query: query);
+
+  /// Pagination total when the API provides one ({total: N} / meta).
+  static int? totalOf(dynamic decoded) {
+    if (decoded is Map) {
+      for (final k in const ['total', 'total_count', 'count']) {
+        final v = decoded[k];
+        if (v is num) return v.toInt();
+        if (v is String) {
+          final n = int.tryParse(v);
+          if (n != null) return n;
+        }
+      }
+      final meta = decoded['meta'];
+      if (meta is Map) return totalOf(meta);
+      final data = decoded['data'];
+      if (data is Map) return totalOf(data);
+    }
+    return null;
+  }
+
   static Future<dynamic> post(
     String route,
     Map<String, dynamic> body, {

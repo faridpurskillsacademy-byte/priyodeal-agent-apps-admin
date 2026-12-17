@@ -362,7 +362,7 @@ void main() {
     // 6. Voice & Quick Entry Screen (functional & without Quotation)
     await tester.pumpWidget(const MaterialApp(home: VoiceQuickEntryScreen()));
     await tester.pumpAndSettle();
-    expect(find.text('ভয়েস ও দ্রুত এন্ট্রি'), findsOneWidget);
+    expect(find.text('দ্রুত এন্ট্রি (কীবোর্ড মাইক/লেখা)'), findsOneWidget);
     expect(find.text('কোটেশন'), findsNothing);
     await tester.tap(find.text('বিক্রি (নগদ)'));
     await tester.pumpAndSettle();
