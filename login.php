@@ -24,5 +24,4 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <label>ইমেইল<input type="email" name="email" required autocomplete="username"></label>
 <label>পাসওয়ার্ড<input type="password" name="password" required autocomplete="current-password"></label>
 <button class="btn" style="width:100%">লগইন করুন</button>
-<p class="muted" style="text-align:center">প্রথমবার? <a href="install.php">Install / Admin তৈরি</a></p>
 </form></div></body></html>
