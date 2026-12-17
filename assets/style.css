@@ -15,3 +15,4 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #c8d7ec;border-ra
 .err{background:#ffe9e9;color:#8b1111;padding:11px;border-radius:10px}.ok{background:#e7f7ec;color:#116b33;padding:11px;border-radius:10px}
 footer{padding:22px;text-align:center;color:#5b6b82}
 @media(max-width:640px){.wrap{padding:12px}.top{padding:12px}.nav a{padding:7px 10px;font-size:14px}.stat{font-size:25px}th,td{padding:8px;font-size:14px}}
+.checks{border:1px solid #c8d7ec;border-radius:10px;margin:5px 0 12px;padding:10px 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px 12px}.checks legend{font-weight:700;padding:0 6px}.checks label{display:flex;gap:8px;align-items:center;font-size:14px}.checks input[type=checkbox]{width:auto;margin:0;flex:none}

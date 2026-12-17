@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__.'/includes/layout.php';
+require_once __DIR__.'/includes/business_categories.php';
 $a=require_admin(); $page=$_GET['page']??'dashboard';
-$pdo=db();
+$pdo=db(); ensure_business_categories($pdo);
 // POST actions
 if ($_SERVER['REQUEST_METHOD']==='POST') {
   csrf_check(); $act=$_POST['action']??'';
@@ -54,8 +55,8 @@ if ($page==='dashboard') {
   echo '</table></div></div>';
 } elseif ($page==='agents') {
   echo '<h1>এজেন্ট</h1><div class="tbl"><table><tr><th>নাম</th><th>মোবাইল / ইমেইল</th><th>দোকান</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
-  foreach($pdo->query("SELECT * FROM agents ORDER BY id DESC")->fetchAll() as $r){
-    echo '<tr><td><b>'.e($r['name']).'</b><br><small class="muted">'.e($r['created_at']).'</small></td><td>'.e($r['mobile']).'<br>'.e($r['email']).'</td><td>'.e($r['shop_name']).'</td><td><span class="badge">'.e($r['status']).'</span></td><td>';
+  foreach($pdo->query("SELECT a.*,bc.name_bn bc_name_bn,bc.icon bc_icon FROM agents a LEFT JOIN business_categories bc ON bc.id=a.business_category_id ORDER BY a.id DESC")->fetchAll() as $r){
+    echo '<tr><td><b>'.e($r['name']).'</b><br><small class="muted">'.e($r['created_at']).'</small></td><td>'.e($r['mobile']).'<br>'.e($r['email']).'</td><td>'.e($r['shop_name']).'<br><span class="badge">'.e(trim(($r['bc_icon']??'').' '.($r['bc_name_bn']??'—'))).'</span></td><td><span class="badge">'.e($r['status']).'</span></td><td>';
     foreach(['active'=>'Approve','blocked'=>'Block','pending'=>'Pending'] as $s=>$label)
       echo '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'"><input type="hidden" name="status" value="'.$s.'"><button class="btn ghost">'.$label.'</button></form> ';
     echo '</td></tr>'; }

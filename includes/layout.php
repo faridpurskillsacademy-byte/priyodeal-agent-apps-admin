@@ -6,6 +6,7 @@ function head(string $title, string $page=''): void {
   echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css"></head><body>';
   echo '<header class="top"><div class="brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PriyoDeal Admin<br><small>Agent Apps • MySQL Live</small></span></div>';
   if ($a) { echo '<nav class="nav">'; foreach($items as $k=>$v) echo '<a class="'.($page===$k?'on':'').'" href="index.php?page='.$k.'">'.$v.'</a>';
+    echo '<a class="'.($page==='business-categories'?'on':'').'" href="business-categories.php">ব্যবসার ধরন</a>';
     echo '<a href="logout.php">লগআউট ('.e($a['name']).')</a></nav>'; }
   echo '</header><main class="wrap">';
 }

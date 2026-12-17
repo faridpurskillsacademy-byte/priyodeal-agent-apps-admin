@@ -5,6 +5,7 @@ declare(strict_types=1);
 // User-wise scoping: every agent sees/edits only own data, plus the shared
 // global catalog (products/categories with agent_id IS NULL, read-only for agents).
 require_once dirname(__DIR__).'/includes/db.php';
+require_once dirname(__DIR__).'/includes/business_categories.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
@@ -88,6 +89,8 @@ function ensure_migrations(PDO $pdo): void {
       $pdo->exec("ALTER TABLE products ADD UNIQUE INDEX uq_prod_agent_sku (agent_id, sku)");
     }
   }
+  // Business categories table/column/seeds + default existing agents to general.
+  ensure_business_categories($pdo);
 }
 
 function agent_auth(): array {
@@ -100,8 +103,40 @@ function agent_auth(): array {
   $a['id'] = (int)$a['id']; unset($a['password_hash']); return $a;
 }
 function fresh_agent(PDO $pdo, int $id): array {
-  $st = $pdo->prepare("SELECT id,name,mobile,email,shop_name,address,status,created_at,updated_at FROM agents WHERE id=?");
-  $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id']; return $a;
+  $st = $pdo->prepare("SELECT a.id,a.name,a.mobile,a.email,a.shop_name,a.address,a.status,
+      a.business_category_id,a.created_at,a.updated_at,
+      bc.name_bn bc_name_bn,bc.name_en bc_name_en,bc.slug bc_slug,bc.icon bc_icon,
+      bc.features bc_features,bc.`sort` bc_sort,bc.status bc_status
+    FROM agents a LEFT JOIN business_categories bc ON bc.id = a.business_category_id
+    WHERE a.id=?");
+  $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id'];
+  $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
+  $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
+    'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
+    'name_en' => $a['bc_name_en'], 'slug' => $a['bc_slug'], 'icon' => $a['bc_icon'],
+    'features' => $a['bc_features'], 'sort' => $a['bc_sort'], 'status' => $a['bc_status'],
+  ]);
+  unset($a['bc_name_bn'],$a['bc_name_en'],$a['bc_slug'],$a['bc_icon'],
+        $a['bc_features'],$a['bc_sort'],$a['bc_status']);
+  return $a;
+}
+/**
+ * Resolve business_category_id from request input.
+ * Missing/empty -> fallback "general" (backward compat for old app builds
+ * that do not send a category yet). Provided -> must exist and be active.
+ */
+function resolve_business_category_id(PDO $pdo, array $in): ?int {
+  if (!array_key_exists('business_category_id', $in)
+      || $in['business_category_id'] === null || $in['business_category_id'] === '') {
+    return bc_general_id($pdo);
+  }
+  if (!is_numeric($in['business_category_id']) || (int)$in['business_category_id'] <= 0) {
+    fail('business_category_id must be a valid category id');
+  }
+  $st = $pdo->prepare("SELECT id FROM business_categories WHERE id=? AND status='active'");
+  $st->execute([(int)$in['business_category_id']]);
+  if (!$st->fetch()) fail('Business category not found');
+  return (int)$in['business_category_id'];
 }
 /** Category must be own or global; returns id or null. */
 function valid_category(PDO $pdo, $cid, int $agentId): ?int {
@@ -127,6 +162,13 @@ try {
     out(['ok'=>true,'service'=>'PriyoDeal API','database'=>'MySQL','time'=>date('c')]);
   }
 
+  /* ---------------- Business categories (public, for register picker) ---------------- */
+  if (($route === 'business-categories' || $route === 'business_categories') && $method === 'GET') {
+    $rows = $pdo->query("SELECT id,name_bn,name_en,slug,icon,features,`sort`,status
+      FROM business_categories WHERE status='active' ORDER BY `sort` ASC, id ASC")->fetchAll();
+    out(['ok'=>true,'business_categories'=>array_map('bc_format', $rows)]);
+  }
+
   /* ---------------- Auth ---------------- */
   if ($route === 'register' && $method === 'POST') {
     $name = trim($in['name'] ?? ''); $mobile = trim($in['mobile'] ?? '');
@@ -140,10 +182,14 @@ try {
         ? 'This mobile number is already registered. Please login.'
         : 'This email is already registered. Please login.', 409);
     }
-    $pdo->prepare("INSERT INTO agents(name,mobile,email,password_hash,shop_name,address,status) VALUES(?,?,?,?,?,?,'pending')")
+    $bcId = resolve_business_category_id($pdo, $in);
+    $pdo->prepare("INSERT INTO agents(name,mobile,email,password_hash,shop_name,address,business_category_id,status) VALUES(?,?,?,?,?,?,?,'pending')")
       ->execute([$name, $mobile, $email, password_hash($pass, PASSWORD_DEFAULT),
-                 trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null]);
-    out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>(int)$pdo->lastInsertId()], 201);
+                 trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null, $bcId]);
+    $agentId = (int)$pdo->lastInsertId();
+    out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,
+         'business_category_id'=>$bcId,
+         'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);
   }
 
   if ($route === 'login' && $method === 'POST') {
@@ -167,7 +213,7 @@ try {
     out(['ok'=>true,'token'=>$token,'agent'=>fresh_agent($pdo, (int)$a['id'])]);
   }
 
-  if ($route === 'profile' && $method === 'GET') { $a = agent_auth(); out(['ok'=>true,'agent'=>$a]); }
+  if ($route === 'profile' && $method === 'GET') { $a = agent_auth(); out(['ok'=>true,'agent'=>fresh_agent($pdo, $a['id'])]); }
 
   if ($route === 'profile/update' && $method === 'POST') {
     $a = agent_auth(); $sets = []; $vals = [];
@@ -191,6 +237,9 @@ try {
     }
     if (array_key_exists('shop_name', $in)) { $sets[] = 'shop_name=?'; $vals[] = trim((string)$in['shop_name']) ?: null; }
     if (array_key_exists('address', $in))   { $sets[] = 'address=?';   $vals[] = trim((string)$in['address']) ?: null; }
+    if (array_key_exists('business_category_id', $in)) {
+      $sets[] = 'business_category_id=?'; $vals[] = resolve_business_category_id($pdo, $in);
+    }
     if (!$sets) fail('Nothing to update');
     $vals[] = $a['id'];
     $pdo->prepare("UPDATE agents SET ".implode(',', $sets)." WHERE id=?")->execute($vals);
@@ -526,7 +575,7 @@ try {
   }
 
   out(['ok'=>false,'error'=>'Route not found','routes'=>[
-    'health','register','login','profile','profile/update','logout',
+    'health','business-categories','register','login','profile','profile/update','logout',
     'forgot/request','forgot/verify','forgot/reset',
     'products','products/update','products/delete','categories',
     'purchases','staff','staff/update','staff/delete',

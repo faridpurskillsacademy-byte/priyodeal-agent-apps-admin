@@ -6,12 +6,23 @@ CREATE TABLE IF NOT EXISTS admins(
  password_hash VARCHAR(255) NOT NULL, role ENUM('super_admin','admin') NOT NULL DEFAULT 'admin',
  status ENUM('active','blocked') NOT NULL DEFAULT 'active',
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS business_categories(
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ name_bn VARCHAR(120) NOT NULL, name_en VARCHAR(120) NOT NULL,
+ slug VARCHAR(80) NOT NULL UNIQUE, icon VARCHAR(64) NULL,
+ features TEXT NULL, `sort` INT NOT NULL DEFAULT 0,
+ status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_bc_status_sort(status, `sort`)) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS agents(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  name VARCHAR(120) NOT NULL, mobile VARCHAR(30) NOT NULL UNIQUE, email VARCHAR(190) NULL UNIQUE,
  password_hash VARCHAR(255) NOT NULL, shop_name VARCHAR(190) NULL, address TEXT NULL,
+ business_category_id INT UNSIGNED NULL,
  status ENUM('pending','active','blocked') NOT NULL DEFAULT 'pending',
- created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB;
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ INDEX idx_agents_business_category(business_category_id),
+ CONSTRAINT fk_agent_bc FOREIGN KEY(business_category_id) REFERENCES business_categories(id) ON DELETE SET NULL) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS categories(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, agent_id INT UNSIGNED NULL,
  name VARCHAR(120) NOT NULL, name_bn VARCHAR(120) NULL,
@@ -90,3 +101,10 @@ INSERT IGNORE INTO settings(skey,svalue) VALUES
  ('site_name','PriyoDeal'),('currency','BDT'),('support_whatsapp','8801306968286'),
  ('support_email','rabbyislam.tech@gmail.com');
 INSERT IGNORE INTO categories(name,name_bn) VALUES ('General','সাধারণ');
+
+INSERT IGNORE INTO business_categories(name_bn,name_en,slug,icon,features,`sort`,status) VALUES
+ ('কসমেটিকস','Cosmetics','cosmetics','💄','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "brand", "shade"]',1,'active'),
+ ('মুদি দোকান','Grocery','grocery','🛒','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "weight", "expiry"]',2,'active'),
+ ('গার্মেন্টস','Garments','garments','👕','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "size", "color"]',3,'active'),
+ ('ওষুধের দোকান','Pharmacy','pharmacy','💊','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "expiry", "batch"]',4,'active'),
+ ('সাধারণ/অন্যান্য','General','general','🏪','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports"]',5,'active');

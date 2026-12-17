@@ -36,6 +36,7 @@ DB password কখনো Git / chat-এ দেবেন না — শুধু 
 - Orders: status pending → confirmed → delivered / cancelled
 - Cashbook: income/expense entry
 - Reports: শেষ ৩০ দিনের বিক্রি + low stock
+- ব্যবসার ধরন (`business-categories.php`): business category CRUD — name BN/EN, slug, icon, feature checkboxes (pos/inventory/purchase/cashbook/staff/online_store/expiry/batch/size/color/brand/shade/weight/barcode/supplier/reports), sort, status; delete = soft (inactive) if agents use it, hard only if unused
 - Settings: site name, WhatsApp, email
 - Mobile responsive, Bangla UI, PriyoDeal blue `#0047AB` / orange `#FF7300`
 
@@ -45,10 +46,11 @@ Base: `https://priyodeal.smrabby.com/api/`
 | Method | Route | কাজ |
 |---|---|---|
 | GET | `/api/health` | Server + MySQL check |
-| POST | `/api/register` | `{name,mobile,email,password,shop_name}` → pending agent |
+| GET | `/api/business-categories` | Public: active business categories (ব্যবসার ধরন) sorted, with `features` list — register picker-এর জন্য, token লাগে না |
+| POST | `/api/register` | `{name,mobile,email,password,shop_name,business_category_id}` → pending agent; `business_category_id` না পাঠালে fallback `general` (পুরনো app-এর জন্য), পাঠালে active category হতে হবে |
 | POST | `/api/login` | `{mobile,password}` → Bearer token (90 দিন) |
-| GET | `/api/profile` | Token দিয়ে agent profile |
-| POST | `/api/profile/update` | `{name,mobile,email,shop_name,address}` নিজের profile update (duplicate mobile/email = 409) |
+| GET | `/api/profile` | Token দিয়ে agent profile + `business_category_id` + `business_category{id,name_bn,name_en,slug,icon,features}` (login response-এও একই) |
+| POST | `/api/profile/update` | `{name,mobile,email,shop_name,address,business_category_id}` নিজের profile update, ব্যবসার ধরনও বদলানো যায় (duplicate mobile/email = 409) |
 | POST | `/api/forgot/request` | `{email}` → email-এ 6-digit OTP (10 min, ঘণ্টায় সর্বোচ্চ 3); email আছে কিনা জানা যাবে না |
 | POST | `/api/forgot/verify` | `{email,otp}` OTP যাচাই (5 বার ভুল হলে বন্ধ) |
 | POST | `/api/forgot/reset` | `{email,otp,password}` নতুন password; সব device logout |
@@ -82,10 +84,11 @@ Agent register করলে status `pending` থাকবে — Admin panel থ
 ## Files
 ```
 index.php        Admin panel (dashboard/agents/products/orders/cashbook/reports/settings)
+business-categories.php  Admin: ব্যবসার ধরন CRUD + feature toggles
 login.php        Admin login
 install.php      One-time setup (table + first admin, then locks)
 api/index.php    JSON API for Flutter app
-includes/        db.php (PDO), auth.php (session/CSRF), layout.php
+includes/        db.php (PDO), auth.php (session/CSRF), layout.php, business_categories.php (migration+seeds)
 assets/          style.css, logo.jpg
 schema.sql       MySQL schema
 config.sample.php  Copy to config.php on server only
