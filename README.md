@@ -48,12 +48,26 @@ Base: `https://priyodeal.smrabby.com/api/`
 | POST | `/api/register` | `{name,mobile,email,password,shop_name}` → pending agent |
 | POST | `/api/login` | `{mobile,password}` → Bearer token (90 দিন) |
 | GET | `/api/profile` | Token দিয়ে agent profile |
-| GET | `/api/products` | Active product list (MySQL) |
-| GET | `/api/dashboard` | Agent-এর order/sales/due summary |
+| POST | `/api/profile/update` | `{name,mobile,email,shop_name,address}` নিজের profile update (duplicate mobile/email = 409) |
+| POST | `/api/forgot/request` | `{email}` → email-এ 6-digit OTP (10 min, ঘণ্টায় সর্বোচ্চ 3); email আছে কিনা জানা যাবে না |
+| POST | `/api/forgot/verify` | `{email,otp}` OTP যাচাই (5 বার ভুল হলে বন্ধ) |
+| POST | `/api/forgot/reset` | `{email,otp,password}` নতুন password; সব device logout |
+| GET | `/api/products` | নিজের + global catalog product (`?mine=1` = শুধু নিজের); `is_own` flag থাকে |
+| POST | `/api/products` | নিজের product যোগ |
+| POST | `/api/products/update` / `/api/products/delete` | শুধু নিজের product edit / soft-delete |
+| GET/POST | `/api/categories` | নিজের + global category list / নিজের category যোগ |
+| GET/POST | `/api/purchases` | নিজের purchase; `{supplier_name,paid,items:[{product_id,qty,cost}]}` → নিজের product-এর stock বাড়বে, total/paid/due server হিসাব |
+| GET/POST | `/api/staff` | নিজের staff list / যোগ |
+| POST | `/api/staff/update` / `/api/staff/delete` | শুধু নিজের staff edit / soft-delete |
+| GET | `/api/dashboard` | নিজের orders/sales/due/cash income-expense-balance/product/low-stock summary |
 | GET | `/api/orders` | Agent-এর order list |
-| POST | `/api/orders` | `{items:[{product_id,qty}],paid,payment_method,customer_name}` → stock auto কমবে |
-| GET/POST | `/api/cashbook` | Cashbook list / entry |
+| POST | `/api/orders` | `{items:[{product_id,qty}],paid,discount,payment_method,customer_name}` → subtotal/discount/total/due/change server হিসাব, stock auto কমবে |
+| GET/POST | `/api/cashbook` | নিজের cashbook list + income/expense/balance summary / entry |
 | POST | `/api/logout` | Token delete |
+
+**User-wise data:** প্রতিটি agent শুধু নিজের data দেখে/বদলায়। Admin-এর global catalog
+(`agent_id` খালি product/category) সবাই দেখতে ও order-এ ব্যবহার করতে পারে, কিন্তু edit/delete পারে না।
+নতুন column/table (`agent_id`, `password_resets` ইত্যাদি) API নিজেই runtime-এ তৈরি করে নেয় (idempotent migration) — আলাদা SQL চালাতে হবে না।
 
 Auth header: `Authorization: Bearer <token>`
 
