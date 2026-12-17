@@ -1,0 +1,315 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api_service.dart';
+import 'business_category_service.dart';
+
+/// App language for auth screens. English is default, Bangla second.
+enum AppLanguage { en, bn }
+
+/// Persisted language choice, shared by auth + profile logout.
+final ValueNotifier<AppLanguage> authLanguageNotifier =
+    ValueNotifier<AppLanguage>(AppLanguage.en);
+
+/// Partner account as returned by the live API (agent/profile object).
+/// No password is ever stored on the device.
+class AuthAccount {
+  const AuthAccount({
+    this.id = '',
+    required this.name,
+    required this.phone,
+    required this.email,
+    this.shopName = '',
+    this.address = '',
+    this.status = '',
+    this.businessCategoryId,
+    this.businessCategory,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String email;
+  final String shopName;
+  final String address;
+  final String status;
+  final int? businessCategoryId;
+  final BusinessCategory? businessCategory;
+
+  /// Feature keys enabled for this account's business category.
+  Set<String> get features => businessCategory?.features ?? const {};
+
+  String businessCategoryName({required bool bn}) =>
+      businessCategory?.name(bn: bn) ?? '';
+
+  factory AuthAccount.fromJson(Map<String, dynamic> json) {
+    final rawCategory = json['business_category'];
+    final category = rawCategory is Map
+        ? BusinessCategory.fromJson(
+            rawCategory.map((k, v) => MapEntry(k.toString(), v)),
+          )
+        : null;
+    return AuthAccount(
+      id: apiStr(json, ['id', 'agent_id']),
+      name: apiStr(json, ['name', 'full_name']),
+      phone: apiStr(json, ['mobile', 'phone']),
+      email: apiStr(json, ['email']),
+      shopName: apiStr(json, ['shop_name', 'shopName', 'shop']),
+      address: apiStr(json, ['address']),
+      status: apiStr(json, ['status']),
+      businessCategoryId:
+          BusinessCategory.parseCategoryId(json['business_category_id']) ??
+          category?.id,
+      businessCategory: category,
+    );
+  }
+}
+
+/// Live-API auth. Only the bearer token (ApiService) and language are
+/// persisted in SharedPreferences — no local/mock accounts.
+class AuthService {
+  static const _languageKey = 'priyodeal_auth_language_v1';
+  static AuthAccount? _cached;
+
+  /// Last profile fetched from the API (for profile screen / outlet name).
+  static AuthAccount? get cachedAccount => _cached;
+
+  static Future<void> initLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    authLanguageNotifier.value = prefs.getString(_languageKey) == 'bn'
+        ? AppLanguage.bn
+        : AppLanguage.en;
+  }
+
+  static Future<void> setLanguage(AppLanguage language) async {
+    authLanguageNotifier.value = language;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languageKey, language.name);
+  }
+
+  static String normalizePhone(String phone) {
+    var value = phone.replaceAll(RegExp(r'[\s-]'), '');
+    if (value.startsWith('+880')) value = '0${value.substring(4)}';
+    if (value.startsWith('880')) value = '0${value.substring(3)}';
+    return value;
+  }
+
+  /// Session restore: token present -> GET profile. Null when logged
+  /// out or the token is rejected (token cleared on 401/403).
+  static Future<AuthAccount?> currentAccount() async {
+    final t = await ApiService.token();
+    if (t == null || t.isEmpty) return null;
+    try {
+      final res = await ApiService.get('profile');
+      _cached = AuthAccount.fromJson(
+        ApiService.mapOf(res, ['agent', 'profile', 'user']),
+      );
+      return _cached;
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) await ApiService.setToken(null);
+      return null;
+    }
+  }
+
+  /// Register -> account stays PENDING until admin approval.
+  /// Returns the server message to show the user.
+  static Future<String> register({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+    required int businessCategoryId,
+    String shopName = '',
+  }) async {
+    final res = await ApiService.post('register', {
+      'name': name.trim(),
+      'mobile': normalizePhone(phone),
+      'email': email.trim().toLowerCase(),
+      'password': password,
+      'shop_name': shopName.trim(),
+      'business_category_id': businessCategoryId,
+    }, auth: false);
+    return ApiService.messageOf(res) ??
+        'Registration received. Your account is pending admin approval.';
+  }
+
+  /// Login with mobile or email. Throws [ApiException] on failure
+  /// (wrong password / pending approval message comes from server).
+  static Future<AuthAccount> login({
+    required String identifier,
+    required String password,
+  }) async {
+    final id = identifier.trim();
+    final isEmail = id.contains('@');
+    final res = await ApiService.post('login', {
+      if (isEmail) 'email': id.toLowerCase() else 'mobile': normalizePhone(id),
+      // Some backends accept a single identifier field; send both shapes.
+      'identifier': isEmail ? id.toLowerCase() : normalizePhone(id),
+      'password': password,
+    }, auth: false);
+    final map = ApiService.mapOf(res);
+    final token = apiStr(map, ['token', 'access_token', 'api_token']);
+    if (token.isEmpty) {
+      throw ApiException(
+        ApiService.messageOf(res) ??
+            'Login failed. Your account may be pending approval.',
+      );
+    }
+    await ApiService.setToken(token);
+    final agent = ApiService.mapOf(res, ['agent', 'profile', 'user']);
+    _cached = agent.isEmpty
+        ? await currentAccount()
+        : AuthAccount.fromJson(agent);
+    return _cached ?? const AuthAccount(name: '', phone: '', email: '');
+  }
+
+  // ---- Forget password: 3 steps (email -> OTP -> new password) ----
+  static Future<String> forgotRequest(String email) async {
+    final res = await ApiService.post('forgot/request', {
+      'email': email.trim().toLowerCase(),
+    }, auth: false);
+    return ApiService.messageOf(res) ??
+        'If this email is registered, an OTP has been sent.';
+  }
+
+  static Future<void> forgotVerify(String email, String otp) async {
+    await ApiService.post('forgot/verify', {
+      'email': email.trim().toLowerCase(),
+      'otp': otp.trim(),
+    }, auth: false);
+  }
+
+  static Future<String> forgotReset(
+    String email,
+    String otp,
+    String newPassword,
+  ) async {
+    final res = await ApiService.post('forgot/reset', {
+      'email': email.trim().toLowerCase(),
+      'otp': otp.trim(),
+      'password': newPassword,
+    }, auth: false);
+    return ApiService.messageOf(res) ?? 'Password reset done. Please log in.';
+  }
+
+  /// Profile edit -> POST profile/update, then reload GET profile.
+  static Future<AuthAccount> updateProfile({
+    required String name,
+    required String phone,
+    required String email,
+    required String shopName,
+    required String address,
+    int? businessCategoryId,
+  }) async {
+    await ApiService.post('profile/update', {
+      'name': name.trim(),
+      'mobile': normalizePhone(phone),
+      'email': email.trim().toLowerCase(),
+      'shop_name': shopName.trim(),
+      'address': address.trim(),
+      'business_category_id': ?businessCategoryId,
+    });
+    final fresh = await currentAccount();
+    if (fresh == null) throw ApiException('Profile reload failed.');
+    return fresh;
+  }
+
+  static Future<void> logout() async {
+    try {
+      await ApiService.post('logout', {});
+    } catch (_) {
+      // Local session is cleared regardless of network result.
+    }
+    _cached = null;
+    await ApiService.setToken(null);
+  }
+}
+
+/// All auth-screen copy in English and Bangla.
+class AuthStrings {
+  const AuthStrings(this.language);
+  final AppLanguage language;
+  bool get bn => language == AppLanguage.bn;
+
+  String get tagline =>
+      bn ? 'আপনার দোকানের হিসাব, এক অ্যাপেই' : 'Your shop accounts, in one app';
+  String get loginTitle => bn ? 'লগইন' : 'Login';
+  String get loginSubtitle =>
+      bn ? 'পার্টনার অ্যাকাউন্টে লগইন করুন' : 'Log in to your partner account';
+  String get registerTitle => bn ? 'রেজিস্টার' : 'Register';
+  String get registerSubtitle =>
+      bn ? 'নতুন পার্টনার অ্যাকাউন্ট খুলুন' : 'Create a new partner account';
+  String get forgetTitle => bn ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forget password?';
+  String get forgetSubtitle => bn
+      ? 'ইমেইলে পাঠানো OTP দিয়ে নতুন পাসওয়ার্ড দিন'
+      : 'Use the OTP sent to your email to set a new password';
+  String get fullName => bn ? 'পুরো নাম' : 'Full name';
+  String get mobile => bn ? 'মোবাইল নম্বর' : 'Mobile number';
+  String get email => bn ? 'ইমেইল' : 'Email';
+  String get emailOrMobile =>
+      bn ? 'ইমেইল বা মোবাইল নম্বর' : 'Email or mobile number';
+  String get password => bn ? 'পাসওয়ার্ড' : 'Password';
+  String get confirmPassword => bn ? 'পাসওয়ার্ড আবার দিন' : 'Confirm password';
+  String get newPassword => bn ? 'নতুন পাসওয়ার্ড' : 'New password';
+  String get confirmNewPassword =>
+      bn ? 'নতুন পাসওয়ার্ড আবার দিন' : 'Confirm new password';
+  String get loginButton => bn ? 'লগইন করুন' : 'Log in';
+  String get registerButton => bn ? 'অ্যাকাউন্ট খুলুন' : 'Create account';
+  String get resetButton => bn ? 'পাসওয়ার্ড রিসেট করুন' : 'Reset password';
+  String get forgetLink => bn ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forget password?';
+  String get noAccount =>
+      bn ? 'অ্যাকাউন্ট নেই? রেজিস্টার করুন' : 'No account? Register';
+  String get haveAccount =>
+      bn ? 'অ্যাকাউন্ট আছে? লগইন করুন' : 'Already have an account? Log in';
+  String get backToLogin => bn ? 'লগইনে ফিরে যান' : 'Back to login';
+  String get logout => bn ? 'লগআউট' : 'Logout';
+  String get logoutConfirmTitle => bn ? 'লগআউট করবেন?' : 'Log out?';
+  String get logoutConfirmBody => bn
+      ? 'আবার ঢুকতে লগইন করতে হবে।'
+      : 'You will need to log in again to continue.';
+  String get cancel => bn ? 'বাতিল' : 'Cancel';
+  String get resetDone => bn
+      ? 'পাসওয়ার্ড রিসেট হয়েছে। এখন লগইন করুন।'
+      : 'Password reset done. Please log in.';
+  String get welcomeBack => bn ? 'স্বাগতম!' : 'Welcome back!';
+
+  // Validation
+  String get nameRequired => bn
+      ? 'নাম দিন (কমপক্ষে ৩ অক্ষর)'
+      : 'Enter your name (at least 3 characters)';
+  String get phoneInvalid =>
+      bn ? 'সঠিক মোবাইল নম্বর দিন' : 'Enter a valid mobile number';
+  String get emailRequired => bn ? 'ইমেইল দিন' : 'Enter your email';
+  String get emailInvalid => bn ? 'সঠিক ইমেইল দিন' : 'Enter a valid email';
+  String get identifierRequired =>
+      bn ? 'ইমেইল বা মোবাইল নম্বর দিন' : 'Enter your email or mobile number';
+  String get passwordRequired => bn ? 'পাসওয়ার্ড দিন' : 'Enter your password';
+  String get passwordShort => bn
+      ? 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে'
+      : 'Password must be at least 6 characters';
+  String get passwordMismatch =>
+      bn ? 'পাসওয়ার্ড মেলেনি' : 'Passwords do not match';
+
+  String get shopName => bn ? 'দোকানের নাম' : 'Shop name';
+  String get businessCategory => bn ? 'ব্যবসার ক্যাটাগরি' : 'Business category';
+  String get businessCategoryRequired =>
+      bn ? 'ব্যবসার ক্যাটাগরি বেছে নিন' : 'Select your business category';
+  String get shopNameRequired =>
+      bn ? 'দোকানের নাম দিন' : 'Enter your shop name';
+  String get pendingTitle => bn ? 'অনুমোদনের অপেক্ষায়' : 'Pending approval';
+  String get pendingBody => bn
+      ? 'রেজিস্ট্রেশন পাওয়া গেছে। অ্যাডমিন অনুমোদন দিলে লগইন করতে পারবেন।'
+      : 'Registration received. You can log in after admin approval.';
+  String get ok => bn ? 'ঠিক আছে' : 'OK';
+  String get sendOtp => bn ? 'OTP পাঠান' : 'Send OTP';
+  String get otp => bn ? 'OTP কোড' : 'OTP code';
+  String get otpRequired => bn ? 'OTP কোড দিন' : 'Enter the OTP code';
+  String get otpSent => bn
+      ? 'ইমেইলটি রেজিস্টার করা থাকলে OTP পাঠানো হয়েছে। ইনবক্স দেখুন।'
+      : 'If this email is registered, an OTP has been sent. Check your inbox.';
+  String get verifyOtp => bn ? 'OTP যাচাই করুন' : 'Verify OTP';
+  String get resendOtp => bn ? 'আবার OTP পাঠান' : 'Resend OTP';
+  String get networkError => bn
+      ? 'ইন্টারনেট/সার্ভার সমস্যা। আবার চেষ্টা করুন।'
+      : 'Network/server problem. Please try again.';
+}
