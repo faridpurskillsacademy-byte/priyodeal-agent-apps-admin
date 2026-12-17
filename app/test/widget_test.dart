@@ -264,7 +264,7 @@ void main() {
 
     await tester.tap(find.text('প্রোফাইল'));
     await tester.pumpAndSettle();
-    expect(find.text('ডার্ক থিম মোড'), findsOneWidget);
+    expect(find.text('Dark theme mode'), findsOneWidget);
     expect(find.text('ব্যবসার নোট ও কোটেশন'), findsNothing);
 
     expect(themeNotifier.value, ThemeMode.light);
