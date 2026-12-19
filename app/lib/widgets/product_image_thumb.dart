@@ -20,6 +20,15 @@ class ProductImageThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final err = fallback ?? const Icon(Icons.inventory_2_outlined, size: 22);
+    if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
+      return Image.network(
+        imagePath,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, _, _) => err,
+      );
+    }
     if (imagePath.startsWith('assets/')) {
       return Image.asset(
         imagePath,

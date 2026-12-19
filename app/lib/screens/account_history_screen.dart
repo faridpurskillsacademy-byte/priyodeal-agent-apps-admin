@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 
 class AccountHistoryScreen extends StatefulWidget {
@@ -57,31 +58,20 @@ class _AccountHistoryScreenState extends State<AccountHistoryScreen> {
     }
   }
 
-  void _exportReport(List<LedgerTransaction> list, double totalIn, double totalOut, {required bool isExcel}) {
-    final buf = StringBuffer();
-    if (isExcel) {
-      buf.writeln('তারিখ,বিবরণ,মাধ্যম,ধরন,পরিমাণ');
-      for (final t in list) {
-        final typeLabel = t.type == TransactionType.cashIn ? 'জমা' : 'খরচ';
-        buf.writeln('${PartnerFinanceService.formatBnDate(t.timestamp)},${t.customerName},${PartnerFinanceService.accountTypeLabel(t.accountType)},$typeLabel,${t.amount.toStringAsFixed(0)}');
-      }
-    } else {
-      buf.writeln('$_screenTitle ($_activePeriodLabel)');
-      buf.writeln('মোট এন্ট্রি: ${PartnerFinanceService.toBn(list.length)}টি');
-      buf.writeln('মোট জমা: ${PartnerFinanceService.formatTaka(totalIn)}');
-      buf.writeln('মোট খরচ: ${PartnerFinanceService.formatTaka(totalOut)}');
+  Future<void> _exportReport(List<LedgerTransaction> list, double totalIn, double totalOut, {required bool isExcel}) async {
+    try {
+      await ReportExport.shareTransactions(
+        isExcel: isExcel,
+        title: '$_screenTitle ($_activePeriodLabel)',
+        subtitle: 'মোট এন্ট্রি: ${list.length}টি',
+        list: list, totalIn: totalIn, totalOut: totalOut,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('ফাইল তৈরি করা যায়নি: $e'),
+        backgroundColor: PartnerTheme.dangerRose));
     }
-    Clipboard.setData(ClipboardData(text: buf.toString()));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isExcel
-              ? '$_screenTitle ($_activePeriodLabel) — Excel (.csv) ফাইল ডাউনলোডের জন্য প্রস্তুত!'
-              : 'PDF রিপোর্টের API এখনো আসেনি (API pending)',
-        ),
-        backgroundColor: isExcel ? PartnerTheme.primaryEmerald : PartnerTheme.primaryBlue,
-      ),
-    );
   }
 
   String _formatPct(double pct) {

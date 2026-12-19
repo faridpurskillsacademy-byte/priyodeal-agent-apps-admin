@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import 'invoice_voucher_screen.dart';
+import '../widgets/size_stock.dart';
 
 class PosSaleScreen extends StatefulWidget {
   const PosSaleScreen({super.key});
@@ -57,9 +58,27 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
     });
   }
 
-  void _addProductToCart(BusinessProduct p) {
+  Future<void> _addProductToCart(BusinessProduct p) async {
+    // Garments with size-wise stock: a size must be chosen first;
+    // same product in different sizes = separate cart lines.
+    String? size;
+    if (p.hasSizeStock) {
+      size = await showSizePickerDialog(
+        context,
+        p,
+        cartQtyOf: (s) {
+          final line = _cartItems.where(
+            (i) => i['id'] == p.id && i['size'] == s,
+          );
+          return line.isEmpty ? 0 : (line.first['qty'] as double).round();
+        },
+      );
+      if (size == null || !mounted) return;
+    }
     setState(() {
-      final idx = _cartItems.indexWhere((i) => i['id'] == p.id);
+      final idx = _cartItems.indexWhere(
+        (i) => i['id'] == p.id && i['size'] == size,
+      );
       if (idx != -1) {
         _cartItems[idx]['qty'] += 1.0;
       } else {
@@ -69,6 +88,7 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
           'price': p.sellPrice,
           'qty': 1.0,
           'unit': p.unit,
+          'size': ?size,
         });
       }
       _syncAmountsFromCart();
@@ -251,7 +271,7 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                       ..._cartItems.map((it) => ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        title: Text(it['name'], style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        title: Text(it['size'] != null ? "${it['name']} (সাইজ ${it['size']})" : it['name'], style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         subtitle: Text('${PartnerFinanceService.formatTaka(it['price'])} × ${it['qty']} ${it['unit']}', style: const TextStyle(fontSize: 11)),
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline, color: PartnerTheme.dangerRose, size: 18),

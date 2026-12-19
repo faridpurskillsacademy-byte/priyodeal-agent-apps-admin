@@ -6,6 +6,7 @@ import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_image_thumb.dart';
+import '../widgets/size_stock.dart';
 import 'add_supplier_product_screen.dart';
 import 'barcode_scanner_screen.dart';
 
@@ -44,6 +45,9 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
     final expiryCtrl = TextEditingController(text: p.expiryDate);
     final batchCtrl = TextEditingController(text: p.batchNo);
     final sizeCtrl = TextEditingController(text: p.size);
+    // Garments size-wise quantities, prefilled from the product.
+    final sizeStockCtrls = sizeStockControllers(p.sizeStock);
+    final showSizeStock = has(['size']) || p.sizeStock.isNotEmpty;
     final colorCtrl = TextEditingController(text: p.color);
     final brandCtrl = TextEditingController(text: p.brand);
     final shadeCtrl = TextEditingController(text: p.shade);
@@ -158,7 +162,26 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                     extraField(expiryCtrl, 'মেয়াদ শেষের তারিখ (YYYY-MM-DD)'),
                   if (has(['batch', 'batch_no']))
                     extraField(batchCtrl, 'ব্যাচ নম্বর'),
-                  if (has(['size'])) extraField(sizeCtrl, 'সাইজ'),
+                  if (showSizeStock) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SizeStockFields(
+                        controllers: sizeStockCtrls,
+                        onChanged: () {
+                          // Stock field shows the auto total.
+                          final total = sizeStockFromControllers(sizeStockCtrls)
+                              .values
+                              .fold(0.0, (sum, v) => sum + v);
+                          setDlgState(() {
+                            if (total > 0 || p.sizeStock.isNotEmpty) {
+                              stockCtrl.text = total.toStringAsFixed(0);
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                    extraField(sizeCtrl, 'সাইজ'),
+                  ],
                   if (has(['color'])) extraField(colorCtrl, 'রঙ'),
                   if (has(['shade'])) extraField(shadeCtrl, 'শেড'),
                   if (has(['weight'])) extraField(weightCtrl, 'ওজন'),
@@ -199,8 +222,20 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                 onPressed: () async {
                   final b = double.tryParse(buyCtrl.text.trim());
                   final s = double.tryParse(sellCtrl.text.trim());
-                  final st = double.tryParse(stockCtrl.text.trim());
+                  var st = double.tryParse(stockCtrl.text.trim());
                   if (b == null || s == null || s <= 0) return;
+                  // Garments: send size-wise quantities; total = sum.
+                  // All-zero sizes on a product that never had size
+                  // stock must not wipe the manual stock.
+                  final sizeStock = showSizeStock
+                      ? sizeStockFromControllers(sizeStockCtrls)
+                      : const <String, double>{};
+                  final sizeTotal = sizeStock.values.fold(
+                    0.0,
+                    (sum, v) => sum + v,
+                  );
+                  final sendSizeStock = sizeTotal > 0 || p.sizeStock.isNotEmpty;
+                  if (sendSizeStock) st = sizeTotal;
                   final ok = await PartnerFinanceService.updateProduct(
                     p,
                     buyPrice: b,
@@ -210,6 +245,7 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                       'expiry_date': expiryCtrl.text.trim(),
                       'batch_no': batchCtrl.text.trim(),
                       'size': sizeCtrl.text.trim(),
+                      if (sendSizeStock) 'size_stock': sizeStock,
                       'color': colorCtrl.text.trim(),
                       'brand': brandCtrl.text.trim(),
                       'shade': shadeCtrl.text.trim(),
@@ -675,6 +711,19 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
+                              if (p.sizeStock.isNotEmpty) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  formatSizeStock(p),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: PartnerTheme.primaryBlue,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -732,6 +781,12 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                               children: [
                                 InkWell(
                                   onTap: () async {
+                                    // Size-wise stock: edit per size,
+                                    // never adjust the total directly.
+                                    if (p.sizeStock.isNotEmpty) {
+                                      _showEditProductPopup(p);
+                                      return;
+                                    }
                                     try {
                                       await PartnerFinanceService.updateProduct(
                                         p,
@@ -753,6 +808,12 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                                 const SizedBox(width: 8),
                                 InkWell(
                                   onTap: () async {
+                                    // Size-wise stock: edit per size,
+                                    // never adjust the total directly.
+                                    if (p.sizeStock.isNotEmpty) {
+                                      _showEditProductPopup(p);
+                                      return;
+                                    }
                                     try {
                                       await PartnerFinanceService.updateProduct(
                                         p,

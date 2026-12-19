@@ -39,25 +39,41 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
   final TextEditingController _deliveryChargeCtrl = TextEditingController(text: '60');
   late final TextEditingController _paidCtrl;
 
+  // Cart key: product id, or 'productId|SIZE' for garments (same
+  // product in different sizes = separate cart lines).
+  String _productIdOf(String key) => key.split('|').first;
+  String? _sizeOf(String key) =>
+      key.contains('|') ? key.split('|').last : null;
+  String _keyOf(BusinessProduct p, String? size) =>
+      size == null ? p.id : '${p.id}|$size';
+
+  BusinessProduct _productOf(String key) => PartnerFinanceService.products
+      .firstWhere((x) => x.id == _productIdOf(key));
+
   @override
   void initState() {
     super.initState();
-    for (final id in widget.cart.keys) {
-      final idx = PartnerFinanceService.products.indexWhere((p) => p.id == id);
+    for (final key in widget.cart.keys) {
+      final idx = PartnerFinanceService.products
+          .indexWhere((p) => p.id == _productIdOf(key));
       if (idx != -1) {
-        _customSellPrices[id] = PartnerFinanceService.products[idx].sellPrice;
+        _customSellPrices[key] =
+            PartnerFinanceService.products[idx].sellPrice;
       }
     }
     _paidCtrl = TextEditingController(text: _subtotal.toStringAsFixed(0));
   }
 
-  double _unitPrice(BusinessProduct p) => _customSellPrices[p.id] ?? p.sellPrice;
+  double _unitPrice(String key, BusinessProduct p) =>
+      _customSellPrices[key] ?? p.sellPrice;
 
   double get _subtotal => Calc.subtotal(widget.cart.entries.map((e) {
-        final idx =
-            PartnerFinanceService.products.indexWhere((p) => p.id == e.key);
+        final idx = PartnerFinanceService.products
+            .indexWhere((p) => p.id == _productIdOf(e.key));
         return (
-          price: idx == -1 ? 0.0 : _unitPrice(PartnerFinanceService.products[idx]),
+          price: idx == -1
+              ? 0.0
+              : _unitPrice(e.key, PartnerFinanceService.products[idx]),
           qty: e.value.toDouble(),
         );
       }));
@@ -88,16 +104,19 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
     }
   }
 
-  void _adjustQty(BusinessProduct p, int delta) {
-    final cur = widget.cart[p.id] ?? 0;
-    final maxAllowed = p.stock.floor();
+  void _adjustQty(BusinessProduct p, int delta, {String? size}) {
+    final key = _keyOf(p, size);
+    final cur = widget.cart[key] ?? 0;
+    final maxAllowed = size != null
+        ? (p.sizeStock[size] ?? 0).floor()
+        : p.stock.floor();
     final next = (cur + delta).clamp(0, maxAllowed);
     setState(() {
       if (next <= 0) {
-        widget.cart.remove(p.id);
-        _customSellPrices.remove(p.id);
+        widget.cart.remove(key);
+        _customSellPrices.remove(key);
       } else {
-        widget.cart[p.id] = next;
+        widget.cart[key] = next;
       }
       _syncPaidDefault();
     });
@@ -106,10 +125,11 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
     }
   }
 
-  void _removeItem(BusinessProduct p) {
+  void _removeItem(BusinessProduct p, {String? size}) {
+    final key = _keyOf(p, size);
     setState(() {
-      widget.cart.remove(p.id);
-      _customSellPrices.remove(p.id);
+      widget.cart.remove(key);
+      _customSellPrices.remove(key);
       _syncPaidDefault();
     });
     if (widget.cart.isEmpty && mounted) {
@@ -117,9 +137,11 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
     }
   }
 
-  Future<void> _editCartItemDialog(BusinessProduct p) async {
-    final curQty = widget.cart[p.id] ?? 1;
-    final curPrice = _unitPrice(p);
+  Future<void> _editCartItemDialog(BusinessProduct p, {String? size}) async {
+    final key = _keyOf(p, size);
+    final maxStock = size != null ? (p.sizeStock[size] ?? 0) : p.stock;
+    final curQty = widget.cart[key] ?? 1;
+    final curPrice = _unitPrice(key, p);
     final qtyCtrl = TextEditingController(text: curQty.toString());
     final priceCtrl = TextEditingController(text: curPrice.toStringAsFixed(0));
 
@@ -127,7 +149,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(p.name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+        title: Text(size != null ? '${p.name} (সাইজ $size)' : p.name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -135,7 +157,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
               controller: qtyCtrl,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                labelText: 'পরিমাণ (${p.unit}) — সর্বোচ্চ ${PartnerFinanceService.toBn(p.stock)}',
+                labelText: 'পরিমাণ (${p.unit}) — সর্বোচ্চ ${PartnerFinanceService.toBn(maxStock)}',
                 border: const OutlineInputBorder(),
                 isDense: true,
               ),
@@ -157,11 +179,11 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
           ElevatedButton(
             onPressed: () {
-              final q = (int.tryParse(qtyCtrl.text.trim()) ?? curQty).clamp(1, p.stock.floor().clamp(1, 999999));
+              final q = (int.tryParse(qtyCtrl.text.trim()) ?? curQty).clamp(1, maxStock.floor().clamp(1, 999999));
               final pr = (double.tryParse(priceCtrl.text.trim()) ?? curPrice).clamp(0.0, 9999999.0);
               setState(() {
-                widget.cart[p.id] = q;
-                _customSellPrices[p.id] = pr;
+                widget.cart[key] = q;
+                _customSellPrices[key] = pr;
                 _syncPaidDefault();
               });
               Navigator.pop(ctx);
@@ -307,15 +329,16 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                     );
                   }
                   final e = entries[i];
-                  final p = PartnerFinanceService.products.firstWhere((x) => x.id == e.key);
-                  final unitP = _unitPrice(p);
+                  final p = _productOf(e.key);
+                  final lineSize = _sizeOf(e.key);
+                  final unitP = _unitPrice(e.key, p);
                   final lineTot = unitP * e.value;
                   final imgPath = (p.imageAsset != null && p.imageAsset!.isNotEmpty)
                       ? p.imageAsset!
                       : PartnerFinanceService.defaultImageForProduct(p.name, p.category);
 
                   return InkWell(
-                    onTap: () => _editCartItemDialog(p),
+                    onTap: () => _editCartItemDialog(p, size: lineSize),
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
                       padding: const EdgeInsets.all(12),
@@ -341,7 +364,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                Text(lineSize != null ? '${p.name} (সাইজ $lineSize)' : p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800), maxLines: 2, overflow: TextOverflow.ellipsis),
                                 const SizedBox(height: 3),
                                 Row(
                                   children: [
@@ -360,7 +383,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               InkWell(
-                                onTap: () => _removeItem(p),
+                                onTap: () => _removeItem(p, size: lineSize),
                                 child: Icon(Icons.delete_outline_rounded, size: 18, color: mutedCol),
                               ),
                               const SizedBox(height: 10),
@@ -374,7 +397,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     InkWell(
-                                      onTap: () => _adjustQty(p, -1),
+                                      onTap: () => _adjustQty(p, -1, size: lineSize),
                                       child: const Padding(
                                         padding: EdgeInsets.all(4),
                                         child: Icon(Icons.remove, size: 16, color: PartnerTheme.primaryBlue),
@@ -385,7 +408,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                       child: Text(PartnerFinanceService.toBn(e.value), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
                                     ),
                                     InkWell(
-                                      onTap: () => _adjustQty(p, 1),
+                                      onTap: () => _adjustQty(p, 1, size: lineSize),
                                       child: const Padding(
                                         padding: EdgeInsets.all(4),
                                         child: Icon(Icons.add, size: 16, color: PartnerTheme.primaryBlue),
@@ -808,10 +831,13 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                         : () async {
                       if (_submitting) return;
                       final reviewLines = entries.map((e) {
-                        final prod = PartnerFinanceService.products.firstWhere((x) => x.id == e.key);
-                        final unitP = _unitPrice(prod);
+                        final prod = _productOf(e.key);
+                        final unitP = _unitPrice(e.key, prod);
+                        final lineSize = _sizeOf(e.key);
                         return (
-                          name: prod.name,
+                          name: lineSize != null
+                              ? '${prod.name} (সাইজ $lineSize)'
+                              : prod.name,
                           qty: e.value,
                           unit: prod.unit,
                           lineTotal: unitP * e.value,
@@ -922,14 +948,16 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                         cphone = p.phone;
                       }
                       final saleItems = entries.map((e) {
-                        final prod = PartnerFinanceService.products.firstWhere((x) => x.id == e.key);
-                        final unitP = _unitPrice(prod);
+                        final prod = _productOf(e.key);
+                        final unitP = _unitPrice(e.key, prod);
+                        final lineSize = _sizeOf(e.key);
                         return {
                           'id': prod.id,
                           'name': prod.name,
                           'price': unitP,
                           'qty': e.value.toDouble(),
                           'unit': prod.unit,
+                          'size': ?lineSize,
                         };
                       }).toList();
 

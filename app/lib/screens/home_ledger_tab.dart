@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import 'account_history_screen.dart';
@@ -25,7 +26,18 @@ class _QADef {
 }
 
 // ── All 15 canonical quick actions (key order = canonical default) ────────────
-List<_QADef> _buildDefs(HomeLedgerTab w) => [
+/// Quick actions a personal account may see (personal accounting only).
+const _personalQuickActionKeys = <String>{
+  'members',
+  'expense',
+  'cash_book',
+  'cash_close',
+  'bank',
+  'transfer',
+  'report',
+};
+
+List<_QADef> _buildDefs(HomeLedgerTab w, {bool personal = false}) => [
       _QADef(
         key: 'pos',
         label: 'নতুন বিক্রয়\n(POS)',
@@ -69,7 +81,7 @@ List<_QADef> _buildDefs(HomeLedgerTab w) => [
       ),
       _QADef(
         key: 'expense',
-        label: 'দোকান খরচ',
+        label: personal ? 'খরচ' : 'দোকান খরচ',
         icon: Icons.receipt_long_outlined,
         iconBg: const Color(0xFFE11D48).withValues(alpha: 0.12),
         iconColor: const Color(0xFFE11D48),
@@ -206,6 +218,7 @@ class HomeLedgerTab extends StatefulWidget {
 
 class _HomeLedgerTabState extends State<HomeLedgerTab> {
   bool _hideBalance = false;
+  String _period = 'month'; // today, yesterday, week, month, all
 
   // Ordered list of action keys (session only; not persisted)
   List<String> _quickActionOrder = [];
@@ -214,7 +227,10 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   @override
   void initState() {
     super.initState();
-    _allDefs = _buildDefs(widget);
+    final personal = AuthService.isPersonalAccount;
+    _allDefs = _buildDefs(widget, personal: personal)
+        .where((d) => !personal || _personalQuickActionKeys.contains(d.key))
+        .toList();
     _quickActionOrder = _allDefs.map((d) => d.key).toList();
   }
 
@@ -259,12 +275,12 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     final cashBal = PartnerFinanceService.cashBalance;
     final bankBal = PartnerFinanceService.bankBalance;
     final mfsBal = PartnerFinanceService.mfsBalance;
-    final monthlyIncome = PartnerFinanceService.monthlyIncome;
-    final monthlySales = PartnerFinanceService.monthlySales;
-    final monthlyExpense = PartnerFinanceService.monthlyExpenses;
+    final monthlyIncome = PartnerFinanceService.incomeForPeriod(_period);
+    final monthlySales = PartnerFinanceService.salesForPeriod(_period);
+    final monthlyExpense = PartnerFinanceService.expenseForPeriod(_period);
     final totalReceivable = PartnerFinanceService.totalCustomerDues;
     final totalPayable = PartnerFinanceService.totalSupplierPayables;
-    final totalInvoicesCount = PartnerFinanceService.activeInvoices.length;
+    final totalInvoicesCount = PartnerFinanceService.invoiceCountForPeriod(_period);
     final txs = PartnerFinanceService.transactions;
 
     // Build ordered tile list
@@ -397,6 +413,36 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           ),
           const SizedBox(height: 14),
 
+          // ── Period filter (আজ/গতকাল/৭ দিন/এই মাস/সব) ─────────────────────
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (key, label) in const [
+                  ('today', 'আজ'),
+                  ('yesterday', 'গতকাল'),
+                  ('week', '৭ দিন'),
+                  ('month', 'এই মাস'),
+                  ('all', 'সব'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(label,
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: _period == key ? Colors.white : null)),
+                      selected: _period == key,
+                      selectedColor: PartnerTheme.primaryBlue,
+                      onSelected: (_) => setState(() => _period = key),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
           // ── Monthly summary cards (আয় & ব্যয়) ───────────────────────────
           Row(
             children: [
@@ -503,7 +549,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                                       : const Color(0xFFD32F2F)),
                             ),
                             const Spacer(),
-                            Text('খরচ/ক্রয় ›',
+                            Text(AuthService.isPersonalAccount ? 'খরচ ›' : 'খরচ/ক্রয় ›',
                                 style: TextStyle(fontSize: 10, color: mutedCol)),
                           ],
                         ),
@@ -529,6 +575,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           // ── মোট বিক্রি & দেনা-পাওনা ─────────────────────────────────────
           Row(
             children: [
+              if (!AuthService.isPersonalAccount) ...[
               Expanded(
                 child: InkWell(
                   onTap: widget.onOpenSalesReport ?? widget.onOpenMonthlyReport,
@@ -591,6 +638,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                 ),
               ),
               const SizedBox(width: 12),
+              ],
               Expanded(
                 child: InkWell(
                   onTap: widget.onOpenLedger,

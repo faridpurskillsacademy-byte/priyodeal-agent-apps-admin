@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 
 class FinancialStatementScreen extends StatefulWidget {
@@ -1268,19 +1269,37 @@ class _ProfitLossChartReportPageState
     super.dispose();
   }
 
-  void _export({required bool isExcel}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isExcel
-              ? 'Excel রিপোর্টের API এখনো আসেনি (API pending)'
-              : 'PDF রিপোর্টের API এখনো আসেনি (API pending)',
-        ),
-        backgroundColor: isExcel
-            ? PartnerTheme.primaryEmerald
-            : PartnerTheme.primaryBlue,
-      ),
-    );
+  Future<void> _export({required bool isExcel}) async {
+    final snap = widget.snap;
+    String m(double v) => v.toStringAsFixed(2);
+    final rows = <List<String>>[
+      ['মোট বিক্রি', m(snap.sales)],
+      ['মোট আয়', m(snap.income)],
+      ['মোট ব্যয়', m(snap.expenses)],
+      ['পণ্যের খরচ (COGS)', m(snap.cogs)],
+      ['নিট লাভ', m(snap.netProfit)],
+      ['ভ্যাট (৫%)', m(snap.vat)],
+      ['পাওনা', m(snap.receivables)],
+      ['দেনা', m(snap.payables)],
+    ];
+    try {
+      if (isExcel) {
+        await ReportExport.shareExcel(
+          title: 'লাভ-লোকসান রিপোর্ট (${widget.periodLabel})',
+          headers: const ['খাত', 'পরিমাণ (৳)'], rows: rows,
+          filePrefix: 'priyodeal-profit-loss');
+      } else {
+        await ReportExport.sharePdf(
+          title: 'লাভ-লোকসান রিপোর্ট (${widget.periodLabel})',
+          headers: const ['খাত', 'পরিমাণ (৳)'], rows: rows,
+          filePrefix: 'priyodeal-profit-loss');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('ফাইল তৈরি করা যায়নি: $e'),
+        backgroundColor: PartnerTheme.dangerRose));
+    }
   }
 
   @override

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 import '../widgets/barcode_painter.dart';
 import 'barcode_scanner_screen.dart';
@@ -48,31 +49,28 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
     }).toList();
   }
 
-  void _exportPdf(List<BusinessProduct> items, {required bool printNow}) {
+  Future<void> _exportPdf(List<BusinessProduct> items, {required bool printNow}) async {
     final target = _selectedIds.isEmpty
         ? items
         : items.where((p) => _selectedIds.contains(p.id)).toList();
     if (target.isEmpty) return;
-
-    final buf = StringBuffer();
-    buf.writeln('প্রিয়ডিল পার্টনার — বারকোড রিপোর্ট PDF (${PartnerFinanceService.activeOutletName})');
-    buf.writeln('সাইজ: $_sheetPreset • মোট পণ্য: ${PartnerFinanceService.toBn(target.length)}টি');
-    buf.writeln('----------------------------------------');
-    for (final p in target) {
-      buf.writeln('${p.name} | কোড: ${p.sku} | মূল্য: ${PartnerFinanceService.formatTaka(p.sellPrice)}');
+    try {
+      await ReportExport.sharePdf(
+        title: 'বারকোড রিপোর্ট (${PartnerFinanceService.activeOutletName})',
+        subtitle: 'সাইজ: $_sheetPreset • মোট পণ্য: ${target.length}টি',
+        headers: const ['পণ্য', 'কোড/SKU', 'ক্যাটাগরি', 'মূল্য (৳)', 'স্টক'],
+        rows: target.map((p) => [
+              p.name, p.sku, p.category,
+              p.sellPrice.toStringAsFixed(2), '${p.stock}',
+            ]).toList(),
+        filePrefix: 'priyodeal-barcode',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('PDF তৈরি করা যায়নি: $e'),
+        backgroundColor: PartnerTheme.dangerRose));
     }
-    Clipboard.setData(ClipboardData(text: buf.toString()));
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          printNow
-              ? 'প্রিন্টারের সংযোগ এখনো আসেনি — কোড তালিকা কপি হয়েছে (API pending)'
-              : 'বারকোড PDF-এর API এখনো আসেনি — কোড তালিকা কপি হয়েছে',
-        ),
-        backgroundColor: PartnerTheme.primaryEmerald,
-      ),
-    );
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 
 class PartyHistoryScreen extends StatefulWidget {
@@ -296,11 +297,23 @@ class _PartyHistoryScreenState extends State<PartyHistoryScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
                       Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('${widget.party.name}-এর রিপোর্ট PDF ও WhatsApp-এ শেয়ারের জন্য প্রস্তুত!')),
-                      );
+                      try {
+                        await ReportExport.shareTransactions(
+                          isExcel: false,
+                          title: '${widget.party.name} — পূর্ণাঙ্গ রিপোর্ট',
+                          subtitle: 'মোট এন্ট্রি: ${filtered.length}টি',
+                          list: filtered,
+                          totalIn: totPelam,
+                          totalOut: totDilam,
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('PDF তৈরি করা যায়নি: $e'),
+                          backgroundColor: PartnerTheme.dangerRose));
+                      }
                     },
                     icon: const Icon(Icons.share_rounded, size: 18),
                     label: const Text('রিপোর্ট শেয়ার / PDF'),

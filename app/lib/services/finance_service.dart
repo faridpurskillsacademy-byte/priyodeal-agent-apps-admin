@@ -354,6 +354,7 @@ class PartnerFinanceService {
       barcode: apiStr(m, ['barcode', 'sku']),
       imageUrl: imageUrl,
       categoryId: apiStr(m, ['category_id']),
+      sizeStock: BusinessProduct.parseSizeStock(m['size_stock']),
     );
   }
 
@@ -396,6 +397,7 @@ class PartnerFinanceService {
           'cost': apiNum(im, ['cost', 'cost_price', 'buy_price']),
           'qty': apiNum(im, ['qty', 'quantity'], 1),
           'unit': apiStr(im, ['unit'], 'পিস'),
+          if (apiStr(im, ['size']).isNotEmpty) 'size': apiStr(im, ['size']),
         };
       }).toList();
       final itemsSubtotal = items.fold(
@@ -831,6 +833,47 @@ class PartnerFinanceService {
         .fold(0.0, (s, t) => s + t.amount),
   );
 
+  // ---- Home period filter (আজ/গতকাল/৭ দিন/এই মাস/সব) ----
+  static bool inPeriod(DateTime t, String period, [DateTime? now]) {
+    final n = now ?? DateTime.now();
+    final today = DateTime(n.year, n.month, n.day);
+    switch (period) {
+      case 'today':
+        return !t.isBefore(today) && t.isBefore(today.add(const Duration(days: 1)));
+      case 'yesterday':
+        final y = today.subtract(const Duration(days: 1));
+        return !t.isBefore(y) && t.isBefore(today);
+      case 'week':
+        return !t.isBefore(today.subtract(const Duration(days: 6))) &&
+            t.isBefore(today.add(const Duration(days: 1)));
+      case 'month':
+        return t.year == n.year && t.month == n.month;
+      default: // all
+        return true;
+    }
+  }
+
+  static double incomeForPeriod(String period) => transactions
+      .where((t) =>
+          t.type == TransactionType.cashIn &&
+          countsAsFlow(t) &&
+          inPeriod(t.timestamp, period))
+      .fold(0.0, (s, t) => s + t.amount);
+
+  static double expenseForPeriod(String period) => transactions
+      .where((t) =>
+          t.type == TransactionType.dueOut &&
+          countsAsFlow(t) &&
+          inPeriod(t.timestamp, period))
+      .fold(0.0, (s, t) => s + t.amount);
+
+  static double salesForPeriod(String period) => activeInvoices
+      .where((i) => inPeriod(i.date, period))
+      .fold(0.0, (s, i) => s + i.total);
+
+  static int invoiceCountForPeriod(String period) =>
+      activeInvoices.where((i) => inPeriod(i.date, period)).length;
+
   /// COGS for invoices: item cost from API when present, else matched
   /// product buy price (by id, then name). Unmatched items cost 0.
   static double cogsFor(Iterable<BusinessSaleInvoice> invs) {
@@ -1119,6 +1162,10 @@ class PartnerFinanceService {
             'price': (i['price'] as num?)?.toDouble(),
             'sell_price': (i['price'] as num?)?.toDouble(),
             'unit': (i['unit'] ?? 'পিস').toString(),
+            // Garments size chosen at POS; server requires it when
+            // the product carries size-wise stock.
+            if ((i['size']?.toString().trim() ?? '').isNotEmpty)
+              'size': i['size'].toString().trim(),
           },
         )
         .toList();
@@ -1161,6 +1208,7 @@ class PartnerFinanceService {
               'cost': apiNum(im, ['cost', 'cost_price', 'buy_price']),
               'qty': apiNum(im, ['qty', 'quantity'], 1),
               'unit': apiStr(im, ['unit'], 'পিস'),
+              if (apiStr(im, ['size']).isNotEmpty) 'size': apiStr(im, ['size']),
             };
           }).toList()
         : effectiveItems;
@@ -1301,6 +1349,14 @@ class PartnerFinanceService {
               'sell_price': (i['sellPrice'] as num?)?.toDouble() ?? 0,
               'unit': (i['unit'] ?? 'পিস').toString(),
               'category': (i['category'] ?? '').toString(),
+              // New garments product from the add-product form carries
+              // size-wise quantities inside extra.
+              if (BusinessProduct.parseSizeStock(
+                (i['extra'] as Map?)?['size_stock'] ?? i['size_stock'],
+              ).isNotEmpty)
+                'size_stock': BusinessProduct.parseSizeStock(
+                  (i['extra'] as Map?)?['size_stock'] ?? i['size_stock'],
+                ),
             },
           )
           .toList();
@@ -1776,6 +1832,8 @@ class PartnerFinanceService {
   }
 
   /// Extra per-business product fields, only non-empty values sent.
+  /// `size_stock` (garments M/L/XL/XXL quantities) passes through as a
+  /// map; the server sets total stock = sum of sizes.
   static Map<String, dynamic> _productExtra(Map<String, dynamic>? extra) {
     if (extra == null) return {};
     final out = <String, dynamic>{};
@@ -1793,6 +1851,8 @@ class PartnerFinanceService {
       final v = extra[k]?.toString().trim() ?? '';
       if (v.isNotEmpty) out[k] = v;
     }
+    final sizeStock = BusinessProduct.parseSizeStock(extra['size_stock']);
+    if (sizeStock.isNotEmpty) out['size_stock'] = sizeStock;
     return out;
   }
 

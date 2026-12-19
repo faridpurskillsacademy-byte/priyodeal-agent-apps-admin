@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS agents(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  name VARCHAR(120) NOT NULL, mobile VARCHAR(30) NOT NULL UNIQUE, email VARCHAR(190) NULL UNIQUE,
  password_hash VARCHAR(255) NOT NULL, shop_name VARCHAR(190) NULL, address TEXT NULL,
+ account_type ENUM('personal','business') NOT NULL DEFAULT 'business',
  business_category_id INT UNSIGNED NULL,
  status ENUM('pending','active','blocked') NOT NULL DEFAULT 'pending',
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -42,6 +43,11 @@ CREATE TABLE IF NOT EXISTS products(
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
  CONSTRAINT fk_prod_agent FOREIGN KEY(agent_id) REFERENCES agents(id) ON DELETE CASCADE,
  CONSTRAINT fk_prod_cat FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE SET NULL) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS product_size_stock(
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, product_id INT UNSIGNED NOT NULL,
+ size VARCHAR(20) NOT NULL, stock DECIMAL(12,2) NOT NULL DEFAULT 0,
+ UNIQUE KEY uq_pss_product_size(product_id, size), INDEX idx_pss_product(product_id),
+ CONSTRAINT fk_pss_prod FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS orders(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, agent_id INT UNSIGNED NULL,
  customer_name VARCHAR(160) NULL, customer_mobile VARCHAR(30) NULL, customer_address TEXT NULL,
@@ -60,7 +66,7 @@ CREATE TABLE IF NOT EXISTS orders(
 CREATE TABLE IF NOT EXISTS order_items(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, order_id INT UNSIGNED NOT NULL, product_id INT UNSIGNED NULL,
  product_name VARCHAR(190) NOT NULL, qty DECIMAL(10,2) NOT NULL DEFAULT 1, price DECIMAL(12,2) NOT NULL DEFAULT 0,
- unit VARCHAR(40) NULL, subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
+ unit VARCHAR(40) NULL, size VARCHAR(20) NULL, subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
  CONSTRAINT fk_item_order FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE,
  CONSTRAINT fk_item_prod FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE SET NULL) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS purchases(
@@ -77,7 +83,7 @@ CREATE TABLE IF NOT EXISTS purchases(
 CREATE TABLE IF NOT EXISTS purchase_items(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, purchase_id INT UNSIGNED NOT NULL, product_id INT UNSIGNED NULL,
  product_name VARCHAR(190) NOT NULL, qty DECIMAL(10,2) NOT NULL DEFAULT 1,
- cost DECIMAL(12,2) NOT NULL DEFAULT 0, sell_price DECIMAL(12,2) NULL, unit VARCHAR(40) NULL,
+ cost DECIMAL(12,2) NOT NULL DEFAULT 0, sell_price DECIMAL(12,2) NULL, unit VARCHAR(40) NULL, size VARCHAR(20) NULL,
  subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
  INDEX idx_pi_purchase(purchase_id),
  CONSTRAINT fk_pi_purchase FOREIGN KEY(purchase_id) REFERENCES purchases(id) ON DELETE CASCADE,
@@ -156,7 +162,7 @@ CREATE TABLE IF NOT EXISTS product_returns(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, agent_id INT UNSIGNED NOT NULL,
  type ENUM('sale','purchase') NOT NULL DEFAULT 'sale',
  order_id INT UNSIGNED NULL, purchase_id INT UNSIGNED NULL, party_id INT UNSIGNED NULL,
- product_id INT UNSIGNED NULL, product_name VARCHAR(190) NULL,
+ product_id INT UNSIGNED NULL, product_name VARCHAR(190) NULL, size VARCHAR(20) NULL,
  qty DECIMAL(10,2) NOT NULL DEFAULT 1, rate DECIMAL(12,2) NOT NULL DEFAULT 0,
  amount DECIMAL(12,2) NOT NULL DEFAULT 0, refund_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
  adjustment_mode VARCHAR(20) NOT NULL DEFAULT 'cash',
@@ -180,4 +186,5 @@ INSERT IGNORE INTO business_categories(name_bn,name_en,slug,icon,features,`sort`
  ('মুদি দোকান','Grocery','grocery','🛒','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "weight", "expiry"]',2,'active'),
  ('গার্মেন্টস','Garments','garments','👕','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "size", "color"]',3,'active'),
  ('ওষুধের দোকান','Pharmacy','pharmacy','💊','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "expiry", "batch"]',4,'active'),
- ('সাধারণ/অন্যান্য','General','general','🏪','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports"]',5,'active');
+ ('ইলেকট্রনিকস','Electronics','electronics','🔌','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "brand"]',5,'active'),
+ ('সাধারণ/অন্যান্য','General','general','🏪','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports"]',6,'active');

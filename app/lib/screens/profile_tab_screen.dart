@@ -125,6 +125,7 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     isDense: true,
                   ),
                 ),
+                if (!acc.isPersonal) ...[
                 const SizedBox(height: 10),
                 TextField(
                   controller: shopCtrl,
@@ -134,6 +135,7 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     isDense: true,
                   ),
                 ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: addrCtrl,
@@ -143,6 +145,7 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     isDense: true,
                   ),
                 ),
+                if (!acc.isPersonal) ...[
                 const SizedBox(height: 10),
                 BusinessCategoryDropdown(
                   bn: bn,
@@ -151,6 +154,7 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                   onChanged: (value) =>
                       setDialogState(() => selectedCategoryId = value),
                 ),
+              ],
               ],
             ),
           ),
@@ -268,6 +272,7 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
   @override
   Widget build(BuildContext context) {
     final bn = authLanguageNotifier.value == AppLanguage.bn;
+    final personal = _account?.isPersonal ?? AuthService.isPersonalAccount;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return SingleChildScrollView(
@@ -346,9 +351,12 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                           Text(
                             _profileLoading
                                 ? '...'
+                                : (personal
+                                      ? (_account?.name ?? '')
                                 : (_account?.shopName.isNotEmpty == true
                                       ? _account!.shopName
-                                      : PartnerFinanceService.activeOutletName),
+                                            : PartnerFinanceService
+                                                  .activeOutletName)),
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w900,
@@ -376,9 +384,13 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              bn
+                              personal
+                                  ? (bn
+                                        ? 'ব্যক্তিগত অ্যাকাউন্ট'
+                                        : 'Personal account')
+                                  : (bn
                                   ? 'PriyoDeal Partner ERP (সম্পূর্ণ ফ্রি)'
-                                  : 'PriyoDeal Partner ERP (Completely free)',
+                                        : 'PriyoDeal Partner ERP (Completely free)'),
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
@@ -446,7 +458,8 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                       ? ThemeMode.dark
                       : ThemeMode.light,
                 ),
-                const Divider(height: 1),
+                if (!personal) const Divider(height: 1),
+                if (!personal)
                 ListTile(
                   leading: const Icon(
                     Icons.storefront_outlined,
@@ -454,7 +467,10 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                   ),
                   title: Text(
                     bn ? 'শাখা ও আউটলেট পরিবর্তন' : 'Branch & outlet',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                   ),
                   subtitle: Text(
                     PartnerFinanceService.activeOutletName,
@@ -495,7 +511,8 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     ),
                   ),
                 ),
-                const Divider(height: 1),
+                if (!personal) const Divider(height: 1),
+                if (!personal)
                 ListTile(
                   leading: const Icon(
                     Icons.receipt_long_outlined,
@@ -505,7 +522,10 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     bn
                         ? 'ইনভয়েস ও ভাউচার সেটিংস'
                         : 'Invoice & voucher settings',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                   ),
                   subtitle: Text(
                     bn
@@ -520,7 +540,8 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     ),
                   ),
                 ),
-                const Divider(height: 1),
+                if (!personal) const Divider(height: 1),
+                if (!personal)
                 ListTile(
                   leading: const Icon(
                     Icons.qr_code_2_rounded,
@@ -530,7 +551,10 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     bn
                         ? 'প্রিয়ডিল পেমেন্ট QR স্ট্যান্ডি'
                         : 'PriyoDeal payment QR stand',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                   ),
                   subtitle: Text(
                     bn
@@ -541,7 +565,8 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: widget.onOpenQr,
                 ),
-                const Divider(height: 1),
+                if (!personal) const Divider(height: 1),
+                if (!personal)
                 ListTile(
                   leading: const Icon(
                     Icons.manage_accounts_outlined,
@@ -551,7 +576,10 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     bn
                         ? 'কর্মচারী ও রোল অ্যাক্সেস (ERP)'
                         : 'Staff & role access (ERP)',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                   ),
                   subtitle: const Text(
                     'Owner, Manager, Salesman, Store Keeper',
@@ -586,7 +614,8 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: widget.onOpenCashClose,
                 ),
-                const Divider(height: 1),
+                if (!personal) const Divider(height: 1),
+                if (!personal)
                 ListTile(
                   leading: const Icon(
                     Icons.checklist_rounded,
@@ -596,7 +625,10 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     bn
                         ? 'ব্যবসার নোট ও রিমাইন্ডার'
                         : 'Business notes & reminders',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                   ),
                   subtitle: Text(
                     bn
@@ -614,15 +646,21 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                     color: PartnerTheme.primaryBlue,
                   ),
                   title: Text(
-                    bn
+                    personal
+                        ? (bn ? 'সব মডিউল' : 'All modules')
+                        : (bn
                         ? 'সব ERP মডিউল (১৮+ ফিচার)'
-                        : 'All ERP modules (18+ features)',
+                              : 'All ERP modules (18+ features)'),
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    bn
+                    personal
+                        ? (bn
+                              ? 'হিসাব, ক্যাশ বই ও রিপোর্ট'
+                              : 'Accounts, cash book & reports')
+                        : (bn
                         ? 'শাখা ট্রান্সফার, ভ্যাট ও অন্যান্য টুলস'
-                        : 'Branch transfer, VAT & other tools',
+                              : 'Branch transfer, VAT & other tools'),
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),

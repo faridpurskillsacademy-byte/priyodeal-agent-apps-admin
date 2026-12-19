@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_image_thumb.dart';
 import 'add_supplier_product_screen.dart';
@@ -1218,6 +1219,38 @@ class _OnlineReviewsScreenState extends State<OnlineReviewsScreen> {
 class OnlineAnalyticsScreen extends StatelessWidget {
   const OnlineAnalyticsScreen({super.key});
 
+  Future<void> _export(BuildContext context, {required bool isExcel}) async {
+    final orders = PartnerFinanceService.onlineOrders;
+    final rows = orders.map((o) => [
+          o.orderId, o.customerName, o.customerPhone,
+          o.items.join(', '), o.totalAmount.toStringAsFixed(2),
+          o.isPrepaid ? 'প্রিপেইড' : 'ক্যাশ অন ডেলিভারি',
+          o.rawStatus.isEmpty ? o.status.name : o.rawStatus,
+        ]).toList();
+    final total = orders.fold(0.0, (sum, o) => sum + o.totalAmount);
+    try {
+      if (isExcel) {
+        await ReportExport.shareExcel(
+          title: 'অনলাইন বিক্রয় রিপোর্ট',
+          headers: const ['অর্ডার', 'ক্রেতা', 'ফোন', 'পণ্য', 'পরিমাণ (৳)', 'পেমেন্ট', 'স্ট্যাটাস'],
+          rows: rows, totals: ['মোট: ${PartnerFinanceService.formatTaka(total)}'],
+          filePrefix: 'priyodeal-online-report');
+      } else {
+        await ReportExport.sharePdf(
+          title: 'অনলাইন বিক্রয় রিপোর্ট',
+          headers: const ['অর্ডার', 'ক্রেতা', 'ফোন', 'পণ্য', 'পরিমাণ (৳)', 'পেমেন্ট', 'স্ট্যাটাস'],
+          rows: rows, totals: ['মোট: ${PartnerFinanceService.formatTaka(total)}'],
+          filePrefix: 'priyodeal-online-report');
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('ফাইল তৈরি করা যায়নি: $e'),
+        backgroundColor: PartnerTheme.dangerRose));
+    }
+  }
+
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1267,12 +1300,7 @@ class OnlineAnalyticsScreen extends StatelessWidget {
               Icons.picture_as_pdf_outlined,
               color: PartnerTheme.dangerRose,
             ),
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('PDF রিপোর্টের API এখনো আসেনি (API pending)'),
-                backgroundColor: PartnerTheme.primaryBlue,
-              ),
-            ),
+            onPressed: () => _export(context, isExcel: false),
           ),
           IconButton(
             tooltip: 'Excel ডাউনলোড',
@@ -1280,12 +1308,7 @@ class OnlineAnalyticsScreen extends StatelessWidget {
               Icons.table_chart_outlined,
               color: PartnerTheme.primaryEmerald,
             ),
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Excel রিপোর্টের API এখনো আসেনি (API pending)'),
-                backgroundColor: PartnerTheme.primaryEmerald,
-              ),
-            ),
+            onPressed: () => _export(context, isExcel: true),
           ),
         ],
       ),

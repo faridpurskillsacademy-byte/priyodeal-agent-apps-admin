@@ -308,7 +308,13 @@ void main() {
     expect(find.text('দৈনিক লেনদেন'), findsOneWidget);
     expect(find.text('সব ক্যাটাগরি'), findsOneWidget);
     expect(find.text('তারিখ বাছুন'), findsOneWidget);
-    expect(find.text('PDF'), findsOneWidget);
+    expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.download_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('PDF ডাউনলোড'), findsOneWidget);
+    expect(find.text('Excel ডাউনলোড'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     expect(find.byIcon(Icons.north_east_rounded), findsWidgets);
     expect(find.byIcon(Icons.south_west_rounded), findsWidgets);
 

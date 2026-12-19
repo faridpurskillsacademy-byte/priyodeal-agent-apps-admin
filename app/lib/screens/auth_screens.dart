@@ -463,6 +463,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscure = true;
   bool _busy = false;
   int? _businessCategoryId;
+  String _accountType = 'business'; // 'personal' | 'business'
+
+  bool get _isPersonal => _accountType == 'personal';
 
   @override
   void dispose() {
@@ -482,8 +485,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         phone: _phone.text,
         email: _email.text,
         password: _password.text,
+        accountType: _accountType,
         shopName: _shop.text,
-        businessCategoryId: _businessCategoryId!,
+        businessCategoryId: _isPersonal ? null : _businessCategoryId,
       );
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -509,6 +513,85 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ),
     );
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// ব্যক্তিগত / ব্যবসায়-প্রতিষ্ঠান selector, in the same pill style
+  /// as the EN | বাংলা language switcher.
+  Widget _accountTypeSelector(AuthStrings s) {
+    Widget option(String value, String label, IconData icon) {
+      final selected = _accountType == value;
+      return Expanded(
+        child: InkWell(
+          key: ValueKey('register-account-type-$value'),
+          onTap: () => setState(() => _accountType = value),
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: BoxDecoration(
+              color: selected ? _brand : Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 16, color: selected ? Colors.white : _brand),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.white : _brand,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.accountType,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: _brand,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFD7E3F5)),
+          ),
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            children: [
+              option(
+                'personal',
+                s.personalAccount,
+                Icons.person_outline_rounded,
+              ),
+              option('business', s.businessAccount, Icons.storefront_outlined),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _isPersonal ? s.personalAccountHint : s.businessAccountHint,
+          style: const TextStyle(fontSize: 11.5, color: Color(0xFF5B6B82)),
+        ),
+      ],
+    );
   }
 
   @override
@@ -556,6 +639,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   validator: (v) => _emailValidator(s, v),
                 ),
                 const SizedBox(height: 14),
+                _accountTypeSelector(s),
+                if (!_isPersonal) ...[
+                const SizedBox(height: 14),
                 TextFormField(
                   key: const ValueKey('register-shop'),
                   controller: _shop,
@@ -575,6 +661,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   onChanged: (value) =>
                       setState(() => _businessCategoryId = value),
                 ),
+                ],
                 const SizedBox(height: 14),
                 _passwordField(
                   controller: _password,

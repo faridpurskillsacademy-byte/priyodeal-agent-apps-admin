@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../main.dart';
@@ -31,6 +32,8 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _tabIndex = 0; // 0 = হোম, 1 = POS, 2 = অনলাইন, 3 = প্রোফাইল
+  // Personal account: only হোম (0) + প্রোফাইল (1) tabs exist.
+  bool get _isPersonal => AuthService.isPersonalAccount;
 
   @override
   void initState() {
@@ -284,7 +287,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   void _pushAllModulesScreen() {
     _push(
       Scaffold(
-        appBar: AppBar(title: const Text('সব ERP ও ব্যবসায়িক মডিউল')),
+        appBar: AppBar(title: Text(_isPersonal ? 'সব মডিউল' : 'সব ERP ও ব্যবসায়িক মডিউল')),
         body: AllModulesScreen(
           onOpenPosSale: () {
             Navigator.pop(context);
@@ -460,9 +463,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final pendingCount = PartnerFinanceService.pendingOrderCount;
+    final personal = _isPersonal;
+    final tabIndex = personal ? _tabIndex.clamp(0, 1) : _tabIndex;
 
     return Scaffold(
-      appBar: _tabIndex == 1
+      appBar: (!personal && tabIndex == 1)
           ? null
           : AppBar(
               toolbarHeight: 62,
@@ -481,7 +486,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               ),
               titleSpacing: 8,
               title: InkWell(
-                onTap: _openOutletSwitcher,
+                onTap: personal ? null : _openOutletSwitcher,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -496,10 +501,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          PartnerFinanceService.activeOutletName.split(' (').first,
+                          personal
+                              ? 'ব্যক্তিগত অ্যাকাউন্ট'
+                              : PartnerFinanceService.activeOutletName.split(' (').first,
                           style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500),
                         ),
-                        const Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: Colors.grey),
+                        if (!personal)
+                          const Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: Colors.grey),
                       ],
                     ),
                   ],
@@ -511,11 +519,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   tooltip: 'থিম পরিবর্তন',
                   onPressed: () => themeNotifier.value = isDark ? ThemeMode.light : ThemeMode.dark,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 21),
-                  onPressed: _openQrModal,
-                ),
-                Stack(
+                if (!personal)
+                  IconButton(
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 21),
+                    onPressed: _openQrModal,
+                  ),
+                if (!personal) Stack(
                   alignment: Alignment.center,
                   children: [
                     IconButton(
@@ -538,7 +547,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               ],
             ),
       body: IndexedStack(
-        index: _tabIndex,
+        index: tabIndex,
         children: [
           HomeLedgerTab(
             onGoToPos: () => setState(() => _tabIndex = 1),
@@ -564,15 +573,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             onOpenNotes: _openBusinessNotesModal,
             onOpenTransfer: () => _push(const AddTransferScreen()),
           ),
-          SafeArea(
-            bottom: false,
-            child: PosTabScreen(
-              onSaleCompleted: () => setState(() {}),
+          if (!personal)
+            SafeArea(
+              bottom: false,
+              child: PosTabScreen(
+                onSaleCompleted: () => setState(() {}),
+              ),
             ),
-          ),
-          OnlineTabScreen(
-            onOrdersUpdated: () => setState(() {}),
-          ),
+          if (!personal)
+            OnlineTabScreen(
+              onOrdersUpdated: () => setState(() {}),
+            ),
           ProfileTabScreen(
             onSwitchOutlet: _openOutletSwitcher,
             onOpenQr: _openQrModal,
@@ -589,7 +600,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           border: Border(top: BorderSide(color: isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4))),
         ),
         child: BottomNavigationBar(
-          currentIndex: _tabIndex,
+          currentIndex: tabIndex,
           onTap: (i) => setState(() => _tabIndex = i),
           type: BottomNavigationBarType.fixed,
           backgroundColor: isDark ? const Color(0xFF151E32) : Colors.white,
@@ -604,12 +615,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               activeIcon: Icon(Icons.home_rounded),
               label: 'হোম',
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.point_of_sale_outlined),
-              activeIcon: Icon(Icons.point_of_sale_rounded),
-              label: 'POS',
-            ),
-            BottomNavigationBarItem(
+            if (!personal)
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.point_of_sale_outlined),
+                activeIcon: Icon(Icons.point_of_sale_rounded),
+                label: 'POS',
+              ),
+            if (!personal) BottomNavigationBarItem(
               icon: Stack(
                 clipBehavior: Clip.none,
                 children: [

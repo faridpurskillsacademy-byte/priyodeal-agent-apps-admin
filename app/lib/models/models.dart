@@ -145,6 +145,10 @@ class BusinessProduct {
   final String imageUrl;
   final String categoryId;
 
+  /// Per-size stock for garments, e.g. {'M': 10, 'L': 5, 'XL': 0}.
+  /// Empty when the product has no size-wise stock.
+  final Map<String, double> sizeStock;
+
   BusinessProduct({
     required this.id,
     required this.name,
@@ -169,9 +173,40 @@ class BusinessProduct {
     this.barcode = '',
     this.imageUrl = '',
     this.categoryId = '',
+    this.sizeStock = const {},
   });
 
   bool get isLowStock => stock <= minAlertStock;
+
+  /// True when any size carries stock — POS must ask for a size.
+  bool get hasSizeStock => sizeStock.values.any((q) => q > 0);
+
+  double get sizeStockTotal => sizeStock.values.fold(0.0, (sum, q) => sum + q);
+
+  /// Sizes in canonical garments order (M, L, XL, XXL), then any
+  /// other size keys the server sent, in their original order.
+  List<String> get orderedSizes {
+    const canonical = ['M', 'L', 'XL', 'XXL'];
+    return [
+      ...canonical.where(sizeStock.containsKey),
+      ...sizeStock.keys.where((s) => !canonical.contains(s)),
+    ];
+  }
+
+  /// Tolerant parse of the API `size_stock` map:
+  /// {"M": 10, "L": "5"} -> {'M': 10.0, 'L': 5.0}. Anything else -> {}.
+  static Map<String, double> parseSizeStock(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, double>{};
+    raw.forEach((key, value) {
+      final size = key.toString().trim();
+      final qty = value is num
+          ? value.toDouble()
+          : double.tryParse(value?.toString() ?? '');
+      if (size.isNotEmpty && qty != null) out[size] = qty;
+    });
+    return out;
+  }
 
   double get marginPercent {
     if (buyPrice <= 0) return 0;
@@ -201,6 +236,8 @@ class BusinessProduct {
         isActive: json['isActive'] ?? true,
         minAlertStock: json['minAlertStock'] ?? 5,
         imageAsset: json['imageAsset'],
+        size: json['size']?.toString() ?? '',
+        sizeStock: parseSizeStock(json['size_stock'] ?? json['sizeStock']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -217,6 +254,8 @@ class BusinessProduct {
     'isActive': isActive,
     'minAlertStock': minAlertStock,
     'imageAsset': imageAsset,
+    'size': size,
+    'size_stock': sizeStock,
   };
 }
 

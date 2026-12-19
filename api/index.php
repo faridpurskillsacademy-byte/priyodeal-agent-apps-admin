@@ -107,7 +107,117 @@ function product_format(array $r): array {
   $r['sell_price'] = $r['price']; $r['buy_price'] = $r['cost_price']; // app aliases, both ways
   $r['stock'] = (float)($r['stock'] ?? 0);
   if (isset($r['is_own'])) $r['is_own'] = (bool)$r['is_own'];
+  // Per-size stock map {"M":10,"L":5}; {} when the product has no size rows.
+  // Cast to object so empty/numeric-size maps still encode as JSON objects.
+  $r['size_stock'] = (object)($r['size_stock'] ?? []);
   return $r;
+}
+
+/* ---------- Per-size stock (garments M/L/XL/XXL etc.) ---------- */
+/** Normalize a size label: trimmed, upper-case, max 20 chars. Null if empty. */
+function norm_size($raw): ?string {
+  if (!is_scalar($raw)) return null;
+  $s = strtoupper(trim((string)$raw));
+  if ($s === '') return null;
+  if (strlen($s) > 20) fail('size must be at most 20 characters');
+  return $s;
+}
+/**
+ * Parse request `size_stock`: map {"M":10,"L":5} or list
+ * [{"size":"M","stock":10}] (qty/quantity aliases ok), or a JSON string
+ * of either. Returns ordered size => stock map. Caller checks presence
+ * with array_key_exists so "not sent" differs from "sent empty".
+ */
+function parse_size_stock($raw): array {
+  if (is_string($raw)) {
+    $raw = trim($raw) === '' ? [] : json_decode($raw, true);
+    if (!is_array($raw)) fail('size_stock must be a map like {"M":10,"L":5}');
+  }
+  if (!is_array($raw)) fail('size_stock must be a map like {"M":10,"L":5}');
+  $map = [];
+  foreach ($raw as $k => $v) {
+    if (is_array($v)) { // list entry {"size":"M","stock":10}
+      $size = norm_size($v['size'] ?? null);
+      $qty = $v['stock'] ?? $v['qty'] ?? $v['quantity'] ?? null;
+    } else {            // map entry "M": 10
+      $size = norm_size($k);
+      $qty = $v;
+    }
+    if ($size === null) fail('size_stock: each size name is required');
+    if (!is_numeric($qty) || (float)$qty < 0) fail("size_stock[$size] must be a number >= 0");
+    $map[$size] = (float)$qty; // duplicate size in a list: last wins
+  }
+  return $map;
+}
+/** size => stock rows for one product, insertion order (M,L,XL,XXL). */
+function size_stock_rows(PDO $pdo, int $productId, bool $forUpdate = false): array {
+  $st = $pdo->prepare("SELECT size,stock FROM product_size_stock WHERE product_id=? ORDER BY id"
+    .($forUpdate ? " FOR UPDATE" : ""));
+  $st->execute([$productId]);
+  $map = [];
+  foreach ($st->fetchAll() as $r) $map[$r['size']] = (float)$r['stock'];
+  return $map;
+}
+/** Attach size_stock maps to product rows with ONE extra query (no N+1). */
+function attach_size_stock(PDO $pdo, array $rows): array {
+  if (!$rows) return $rows;
+  $ids = array_map(fn($r) => (int)$r['id'], $rows);
+  $byProduct = [];
+  $q = $pdo->query("SELECT product_id,size,stock FROM product_size_stock
+    WHERE product_id IN (".implode(',', $ids).") ORDER BY id");
+  foreach ($q->fetchAll() as $r) $byProduct[(int)$r['product_id']][$r['size']] = (float)$r['stock'];
+  foreach ($rows as &$r) $r['size_stock'] = $byProduct[(int)$r['id']] ?? [];
+  return $rows;
+}
+/** products.size display = comma list of sizes with stock > 0 (back-compat). */
+function sync_product_size_display(PDO $pdo, int $productId): void {
+  $rows = size_stock_rows($pdo, $productId);
+  if (!$rows) return; // not size-tracked: leave the manual size string alone
+  $inStock = array_keys(array_filter($rows, fn($q) => $q > 0));
+  $pdo->prepare("UPDATE products SET size=? WHERE id=?")
+    ->execute([$inStock ? implode(',', $inStock) : null, $productId]);
+}
+/**
+ * Replace a product's per-size stock with $map (product create/update):
+ * upsert given sizes, delete this product's rows for sizes not given,
+ * products.stock = SUM(map), products.size = sizes with stock > 0.
+ */
+function apply_size_stock(PDO $pdo, int $productId, array $map): void {
+  $up = $pdo->prepare("INSERT INTO product_size_stock(product_id,size,stock) VALUES(?,?,?)
+    ON DUPLICATE KEY UPDATE stock=VALUES(stock)");
+  foreach ($map as $size => $qty) $up->execute([$productId, $size, $qty]);
+  if ($map) {
+    $ph = implode(',', array_fill(0, count($map), '?'));
+    $pdo->prepare("DELETE FROM product_size_stock WHERE product_id=? AND size NOT IN ($ph)")
+      ->execute(array_merge([$productId], array_keys($map)));
+  } else {
+    $pdo->prepare("DELETE FROM product_size_stock WHERE product_id=?")->execute([$productId]);
+  }
+  $inStock = array_keys(array_filter($map, fn($q) => $q > 0));
+  $pdo->prepare("UPDATE products SET stock=?, size=? WHERE id=?")
+    ->execute([array_sum($map), $inStock ? implode(',', $inStock) : null, $productId]);
+}
+/** Add $delta to one size row (create if $create), then refresh size display. */
+function adjust_size_stock(PDO $pdo, int $productId, string $size, float $delta, bool $create): void {
+  if ($create) {
+    $pdo->prepare("INSERT INTO product_size_stock(product_id,size,stock) VALUES(?,?,?)
+      ON DUPLICATE KEY UPDATE stock=stock+VALUES(stock)")
+      ->execute([$productId, $size, $delta]);
+  } else {
+    $pdo->prepare("UPDATE product_size_stock SET stock=stock+? WHERE product_id=? AND size=?")
+      ->execute([$delta, $productId, $size]);
+  }
+  sync_product_size_display($pdo, $productId);
+}
+/**
+ * Restock one size after order cancel / sale return. Only when the product
+ * is size-tracked (has rows) — otherwise creating a lone row would make an
+ * untracked product suddenly require size at POS with partial allocation.
+ */
+function restock_size_stock(PDO $pdo, int $productId, ?string $size, float $qty): void {
+  if ($size === null || $qty == 0.0) return;
+  if (!size_stock_rows($pdo, $productId)) return;
+  adjust_size_stock($pdo, $productId, $size, $qty, true);
 }
 function cashbook_format(array $r): array {
   $r['amount'] = money($r['amount'] ?? 0);
@@ -275,6 +385,16 @@ function ensure_migrations(PDO $pdo): void {
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_inv_agent FOREIGN KEY(agent_id) REFERENCES agents(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  // Per-size stock (garments M/L/XL/XXL). No FK here on purpose: runtime
+  // CREATE must never fail on a live DB whose products table differs;
+  // rows are always read joined by product_id. schema.sql has the FK.
+  $pdo->exec("CREATE TABLE IF NOT EXISTS product_size_stock(
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    product_id INT UNSIGNED NOT NULL, size VARCHAR(20) NOT NULL,
+    stock DECIMAL(12,2) NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_pss_product_size(product_id, size),
+    INDEX idx_pss_product(product_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
   // Columns to add if missing: table => [column => definition]
   $want = [
@@ -307,8 +427,10 @@ function ensure_migrations(PDO $pdo): void {
     'party_payments' => ['allocations' => 'TEXT NULL'],
     'staff'      => ['permissions' => 'TEXT NULL', 'email' => 'VARCHAR(190) NULL',
       'address' => 'TEXT NULL'],
-    'order_items' => ['unit' => 'VARCHAR(40) NULL'],
-    'purchase_items' => ['sell_price' => 'DECIMAL(12,2) NULL', 'unit' => 'VARCHAR(40) NULL'],
+    'order_items' => ['unit' => 'VARCHAR(40) NULL', 'size' => 'VARCHAR(20) NULL'],
+    'purchase_items' => ['sell_price' => 'DECIMAL(12,2) NULL', 'unit' => 'VARCHAR(40) NULL',
+      'size' => 'VARCHAR(20) NULL'],
+    'product_returns' => ['size' => 'VARCHAR(20) NULL'],
   ];
   $tables = array_keys($want);
   $have = []; $colType = [];
@@ -387,12 +509,13 @@ function agent_auth(): array {
 }
 function fresh_agent(PDO $pdo, int $id): array {
   $st = $pdo->prepare("SELECT a.id,a.name,a.mobile,a.email,a.shop_name,a.address,a.status,
-      a.business_category_id,a.created_at,a.updated_at,
+      a.account_type,a.business_category_id,a.created_at,a.updated_at,
       bc.name_bn bc_name_bn,bc.name_en bc_name_en,bc.slug bc_slug,bc.icon bc_icon,
       bc.features bc_features,bc.`sort` bc_sort,bc.status bc_status
     FROM agents a LEFT JOIN business_categories bc ON bc.id = a.business_category_id
     WHERE a.id=?");
   $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id'];
+  $a['account_type'] = ($a['account_type'] ?? '') === 'personal' ? 'personal' : 'business';
   $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
   $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
     'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
@@ -402,6 +525,25 @@ function fresh_agent(PDO $pdo, int $id): array {
   unset($a['bc_name_bn'],$a['bc_name_en'],$a['bc_slug'],$a['bc_icon'],
         $a['bc_features'],$a['bc_sort'],$a['bc_status']);
   return $a;
+}
+/**
+ * Agent account_type from request: 'personal' (ব্যক্তিগত, personal
+ * accounting only, no business category) or 'business'
+ * (ব্যবসায়/প্রতিষ্ঠান). Missing/empty -> $default (old app builds that
+ * do not send it register as business, as before).
+ * NOTE: unrelated to orders/cashbook account_type (cash/bank/mfs).
+ */
+function norm_agent_account_type(array $in, string $default = 'business'): string {
+  if (!array_key_exists('account_type', $in)
+      || $in['account_type'] === null || trim((string)$in['account_type']) === '') {
+    return $default;
+  }
+  $s = strtolower(trim((string)$in['account_type']));
+  if ($s === 'individual') $s = 'personal';
+  if (!in_array($s, ['personal', 'business'], true)) {
+    fail('account_type must be personal or business');
+  }
+  return $s;
 }
 /**
  * Resolve business_category_id from request input.
@@ -466,12 +608,17 @@ try {
         ? 'This mobile number is already registered. Please login.'
         : 'This email is already registered. Please login.', 409);
     }
-    $bcId = resolve_business_category_id($pdo, $in);
-    $pdo->prepare("INSERT INTO agents(name,mobile,email,password_hash,shop_name,address,business_category_id,status) VALUES(?,?,?,?,?,?,?,'pending')")
+    // Personal: no business category (stored NULL, picker not required).
+    // Business (incl. old apps sending no account_type): category as before.
+    $acctType = norm_agent_account_type($in);
+    $bcId = $acctType === 'personal' ? null : resolve_business_category_id($pdo, $in);
+    $pdo->prepare("INSERT INTO agents(name,mobile,email,password_hash,shop_name,address,account_type,business_category_id,status) VALUES(?,?,?,?,?,?,?,?,'pending')")
       ->execute([$name, $mobile, $email, password_hash($pass, PASSWORD_DEFAULT),
-                 trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null, $bcId]);
+                 trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null,
+                 $acctType, $bcId]);
     $agentId = (int)$pdo->lastInsertId();
     out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,
+         'account_type'=>$acctType,
          'business_category_id'=>$bcId,
          'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);
   }
@@ -521,7 +668,20 @@ try {
     }
     if (array_key_exists('shop_name', $in)) { $sets[] = 'shop_name=?'; $vals[] = trim((string)$in['shop_name']) ?: null; }
     if (array_key_exists('address', $in))   { $sets[] = 'address=?';   $vals[] = trim((string)$in['address']) ?: null; }
-    if (array_key_exists('business_category_id', $in)) {
+    // account_type switch: -> personal clears the business category;
+    // -> business accepts business_category_id (missing/empty = general,
+    // same fallback as register). Category sent for a personal account
+    // is ignored/cleared so personal always stores NULL.
+    $curType = ($a['account_type'] ?? '') === 'personal' ? 'personal' : 'business';
+    $hasType = array_key_exists('account_type', $in)
+      && $in['account_type'] !== null && trim((string)$in['account_type']) !== '';
+    $newType = $hasType ? norm_agent_account_type($in, $curType) : $curType;
+    if ($hasType) { $sets[] = 'account_type=?'; $vals[] = $newType; }
+    if ($newType === 'personal') {
+      if ($hasType || array_key_exists('business_category_id', $in)) {
+        $sets[] = 'business_category_id=?'; $vals[] = null;
+      }
+    } elseif (array_key_exists('business_category_id', $in) || ($hasType && $curType !== 'business')) {
       $sets[] = 'business_category_id=?'; $vals[] = resolve_business_category_id($pdo, $in);
     }
     if (!$sets) fail('Nothing to update');
@@ -630,7 +790,7 @@ try {
             FROM products p LEFT JOIN categories c ON c.id=p.category_id
             WHERE $where ORDER BY p.name LIMIT $limit OFFSET $offset");
     $st->execute([$a['id'], $a['id']]);
-    out(['ok'=>true,'products'=>array_map('product_format', $st->fetchAll()),
+    out(['ok'=>true,'products'=>array_map('product_format', attach_size_stock($pdo, $st->fetchAll())),
          'total'=>$total,'limit'=>$limit,'offset'=>$offset]);
   }
   if (($route === 'products' || $route === 'products/update') && $method === 'POST') {
@@ -642,6 +802,10 @@ try {
       $st = $pdo->prepare("SELECT id FROM products WHERE id=? AND agent_id=?"); $st->execute([$id, $a['id']]);
       if (!$st->fetch()) fail('Product not found', 404); // own only; global catalog is read-only
     }
+    // Per-size stock (garments): validate up front, before any write.
+    // When sent it wins over stock/size fields (see apply_size_stock).
+    $hasSizeStock = array_key_exists('size_stock', $in) && $in['size_stock'] !== null;
+    $sizeStock = $hasSizeStock ? parse_size_stock($in['size_stock']) : null;
     // Category: explicit id wins; else category name matched own/global, created own if new.
     $catSet = false; $cat = null;
     if (array_key_exists('category_id', $in) && $in['category_id'] !== '' && $in['category_id'] !== null) {
@@ -704,14 +868,19 @@ try {
         if (!in_array($in['status'], ['active','inactive'], true)) fail('status must be active/inactive');
         $sets[]='status=?'; $vals[]=$in['status'];
       }
-      if (!$sets) fail('Nothing to update');
-      $vals[] = $id; $vals[] = $a['id'];
-      $pdo->prepare("UPDATE products SET ".implode(',', $sets)." WHERE id=? AND agent_id=?")->execute($vals);
+      if (!$sets && !$hasSizeStock) fail('Nothing to update');
+      if ($sets) {
+        $vals[] = $id; $vals[] = $a['id'];
+        $pdo->prepare("UPDATE products SET ".implode(',', $sets)." WHERE id=? AND agent_id=?")->execute($vals);
+      }
     }
+    // size_stock sent: replace size rows; stock = sum, size = in-stock list.
+    if ($hasSizeStock) apply_size_stock($pdo, $id, $sizeStock);
     $st = $pdo->prepare("SELECT p.*,c.name category_name,(p.agent_id=?) AS is_own
       FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?");
     $st->execute([$a['id'], $id]);
-    out(['ok'=>true,'id'=>$id,'product'=>product_format($st->fetch()),
+    $prod = $st->fetch(); $prod['size_stock'] = size_stock_rows($pdo, $id);
+    out(['ok'=>true,'id'=>$id,'product'=>product_format($prod),
          'message'=>$isUpdate ? 'Product updated' : 'Product added'], $isUpdate ? 200 : 201);
   }
   if ($route === 'products/delete' && $method === 'POST') {
@@ -837,7 +1006,8 @@ try {
         fail('Each item needs product_id or name');
       }
       $sub = money($qty * $cost); $total += $sub;
-      $lines[] = [$p, $qty, $cost, $sub, $sell, trim((string)($it['unit'] ?? '')) ?: null];
+      $lines[] = [$p, $qty, $cost, $sub, $sell, trim((string)($it['unit'] ?? '')) ?: null,
+                  norm_size($it['size'] ?? null)];
     }
     if (!$lines) $total = money(alias_num($in, ['total','total_amount','amount']));
     $total = money($total); $due = money(max(0, $total - $paid)); $change = money(max(0, $paid - $total));
@@ -850,16 +1020,18 @@ try {
                  $total, $paid, $due, $pm, $accId, $accType, entry_date_of($in), $idem,
                  trim((string)($in['note'] ?? '')) ?: null]);
     $purchaseId = (int)$pdo->lastInsertId();
-    foreach ($lines as [$p, $qty, $cost, $sub, $sell, $unit]) {
-      $pdo->prepare("INSERT INTO purchase_items(purchase_id,product_id,product_name,qty,cost,sell_price,unit,subtotal)
-                     VALUES(?,?,?,?,?,?,?,?)")
+    foreach ($lines as [$p, $qty, $cost, $sub, $sell, $unit, $size]) {
+      $pdo->prepare("INSERT INTO purchase_items(purchase_id,product_id,product_name,qty,cost,sell_price,unit,size,subtotal)
+                     VALUES(?,?,?,?,?,?,?,?,?)")
         ->execute([$purchaseId, $p['id'], $p['name'], $qty, $cost,
-                   $sell === null ? null : money($sell), $unit, $sub]);
+                   $sell === null ? null : money($sell), $unit, $size, $sub]);
       $sets = 'stock=stock+?'; $vals = [$qty];
       if ($cost > 0) { $sets .= ', cost_price=?'; $vals[] = $cost; }
       if ($sell !== null && $sell > 0) { $sets .= ', price=?'; $vals[] = money($sell); }
       $vals[] = $p['id']; $vals[] = $a['id'];
       $pdo->prepare("UPDATE products SET $sets WHERE id=? AND agent_id=?")->execute($vals);
+      // Sized purchase: that size row grows too (created if new).
+      if ($size !== null) adjust_size_stock($pdo, (int)$p['id'], $size, $qty, true);
     }
     if ($party) party_due_delta($pdo, (int)$party['id'], $a['id'], $due); // supplier payable
     $pdo->commit();
@@ -1036,6 +1208,7 @@ try {
     $pdo->beginTransaction();
     $party = resolve_party($pdo, $a['id'], $in, 'customer', $custMobile);
     $subtotal = 0.0; $lines = [];
+    $reserved = []; $reservedSize = []; // same product twice in one order
     foreach ($items as $it) {
       if (!is_array($it)) fail('Each item must be an object');
       $pid = (int)($it['product_id'] ?? $it['id'] ?? 0);
@@ -1044,12 +1217,29 @@ try {
         AND (agent_id=? OR agent_id IS NULL) FOR UPDATE");
       $st->execute([$pid, $a['id']]); $p = $st->fetch();
       if (!$p) fail('Product not found: '.$pid, 404);
-      if ((float)$p['stock'] < $qty) fail('Stock kom: '.$p['name']);
+      $size = norm_size($it['size'] ?? null);
+      $sizeRows = size_stock_rows($pdo, $pid, true);
+      if ($sizeRows) {
+        // Size-tracked product: size is required so per-size stock stays true.
+        if ($size === null) {
+          fail('Size select korun / Please select size: '.$p['name']
+            .' ('.implode(',', array_keys($sizeRows)).')');
+        }
+        if (!array_key_exists($size, $sizeRows)) {
+          fail('Ei size nai / Size not available: '.$p['name'].' ('.$size.')');
+        }
+        if ($sizeRows[$size] - ($reservedSize[$pid][$size] ?? 0) < $qty) {
+          fail('Stock kom: '.$p['name'].' ('.$size.')');
+        }
+        $reservedSize[$pid][$size] = ($reservedSize[$pid][$size] ?? 0) + $qty;
+      }
+      if ((float)$p['stock'] - ($reserved[$pid] ?? 0) < $qty) fail('Stock kom: '.$p['name']);
+      $reserved[$pid] = ($reserved[$pid] ?? 0) + $qty;
       // Custom price per item (price/sell_price/unit_price) wins over catalog price.
       $unitPrice = alias_num($it, ['price','sell_price','unit_price'], null);
       $unitPrice = $unitPrice === null ? money($p['price']) : money($unitPrice);
       $sub = money($qty * $unitPrice); $subtotal += $sub;
-      $lines[] = [$p, $qty, $unitPrice, $sub];
+      $lines[] = [$p, $qty, $unitPrice, $sub, $size, !empty($sizeRows)];
     }
     $subtotal = money($subtotal);
     if ($discount > $subtotal + $delivery + $vat) fail('discount cannot be more than subtotal+delivery+vat');
@@ -1071,12 +1261,15 @@ try {
                  $accId, $accType, $idem, $status,
                  trim((string)($in['note'] ?? '')) ?: null, $createdAt]);
     $oid = (int)$pdo->lastInsertId();
-    foreach ($lines as [$p, $qty, $unitPrice, $sub]) {
-      $pdo->prepare("INSERT INTO order_items(order_id,product_id,product_name,qty,price,unit,subtotal)
-                     VALUES(?,?,?,?,?,?,?)")
-        ->execute([$oid, $p['id'], $p['name'], $qty, $unitPrice, $p['unit'] ?? null, $sub]);
+    foreach ($lines as [$p, $qty, $unitPrice, $sub, $size, $sizeTracked]) {
+      $pdo->prepare("INSERT INTO order_items(order_id,product_id,product_name,qty,price,unit,size,subtotal)
+                     VALUES(?,?,?,?,?,?,?,?)")
+        ->execute([$oid, $p['id'], $p['name'], $qty, $unitPrice, $p['unit'] ?? null, $size, $sub]);
       $pdo->prepare("UPDATE products SET stock=stock-? WHERE id=? AND (agent_id=? OR agent_id IS NULL)")
         ->execute([$qty, $p['id'], $a['id']]);
+      if ($sizeTracked && $size !== null) {
+        adjust_size_stock($pdo, (int)$p['id'], $size, -$qty, false);
+      }
     }
     if ($party) party_due_delta($pdo, (int)$party['id'], $a['id'], $due);
     $pdo->commit(); log_activity('agent', $a['id'], 'order_create', (string)$oid);
@@ -1100,12 +1293,14 @@ try {
       $sets[] = 'status=?'; $vals[] = $newStatus;
       if ($newStatus === 'cancelled') {
         // Restock once (transition only) + drop party due by outstanding due.
-        $q = $pdo->prepare("SELECT product_id,qty FROM order_items WHERE order_id=?");
+        $q = $pdo->prepare("SELECT product_id,qty,size FROM order_items WHERE order_id=?");
         $q->execute([$id]);
         foreach ($q->fetchAll() as $it) {
           if ($it['product_id']) {
             $pdo->prepare("UPDATE products SET stock=stock+? WHERE id=? AND (agent_id=? OR agent_id IS NULL)")
               ->execute([$it['qty'], $it['product_id'], $a['id']]);
+            restock_size_stock($pdo, (int)$it['product_id'],
+              norm_size($it['size'] ?? null), (float)$it['qty']);
           }
         }
         if ($o['party_id']) party_due_delta($pdo, (int)$o['party_id'], $a['id'], -money($o['due']));
@@ -1408,6 +1603,7 @@ try {
     $items = $in['items'] ?? null;
     if (!is_array($items) || !$items) {
       $items = [['product_id'=>$in['product_id'] ?? null,'qty'=>$in['qty'] ?? 1,
+                 'size'=>$in['size'] ?? null,
                  'rate'=>$in['rate'] ?? $in['price'] ?? null,'name'=>$in['product_name'] ?? $in['name'] ?? null]];
     }
     $pdo->beginTransaction();
@@ -1445,6 +1641,24 @@ try {
         if ($rate === null) $rate = money($type === 'sale' ? $p['price'] : $p['cost_price']);
       }
       if ($rate === null) fail('rate required for return item');
+      // Size: explicit in item, else derived from the order/purchase item
+      // when that product was sold/bought in exactly one size. Several
+      // sizes on the bill + no size sent = ambiguous, ask for the size.
+      $size = norm_size($it['size'] ?? null);
+      if ($size === null && $pid > 0 && (($type === 'sale' && $order) || ($type === 'purchase' && $purchase))) {
+        $billTable = $type === 'sale' ? 'order_items' : 'purchase_items';
+        $billCol = $type === 'sale' ? 'order_id' : 'purchase_id';
+        $billId = $type === 'sale' ? $orderId : $purchaseId;
+        $q = $pdo->prepare("SELECT DISTINCT size FROM $billTable
+          WHERE $billCol=? AND product_id=? AND size IS NOT NULL AND size<>''");
+        $q->execute([$billId, $pid]);
+        $billSizes = array_map(fn($r) => norm_size($r['size']), $q->fetchAll());
+        if (count($billSizes) === 1) $size = $billSizes[0];
+        elseif (count($billSizes) > 1) {
+          fail('Size select korun / Please select size for return: '
+            .($pname ?? $pid).' ('.implode(',', $billSizes).')');
+        }
+      }
       // Cannot return more than sold/purchased (minus earlier returns).
       if ($type === 'sale' && $order && $pid > 0) {
         $q = $pdo->prepare("SELECT COALESCE(SUM(qty),0) FROM order_items WHERE order_id=? AND product_id=?");
@@ -1462,23 +1676,48 @@ try {
         $q->execute([$a['id'], $purchaseId, $pid]); $already = (float)$q->fetchColumn();
         if ($qty > $bought - $already) fail('Return qty more than purchased qty: '.($pname ?? $pid));
       }
+      // Per-size cap too, when the size is known and the bill recorded it.
+      if ($size !== null && $pid > 0 && (($type === 'sale' && $order) || ($type === 'purchase' && $purchase))) {
+        $billTable = $type === 'sale' ? 'order_items' : 'purchase_items';
+        $billCol = $type === 'sale' ? 'order_id' : 'purchase_id';
+        $billId = $type === 'sale' ? $orderId : $purchaseId;
+        $q = $pdo->prepare("SELECT COALESCE(SUM(qty),0) FROM $billTable
+          WHERE $billCol=? AND product_id=? AND size=?");
+        $q->execute([$billId, $pid, $size]); $billQty = (float)$q->fetchColumn();
+        if ($billQty > 0) {
+          $q = $pdo->prepare("SELECT COALESCE(SUM(qty),0) FROM product_returns
+            WHERE agent_id=? AND type=? AND $billCol=? AND product_id=? AND size=?");
+          $q->execute([$a['id'], $type, $billId, $pid, $size]);
+          if ($qty > $billQty - (float)$q->fetchColumn()) {
+            fail('Return qty more than '.($type === 'sale' ? 'sold' : 'purchased')
+              .' qty for size '.$size.': '.($pname ?? $pid));
+          }
+        }
+      }
       $amount = money($qty * money($rate)); $totalReturn += $amount;
       // Restock: sale return adds back, purchase return takes out.
+      // Size row moves with it when the product is size-tracked.
       if ($p) {
         if ($type === 'sale') {
           $pdo->prepare("UPDATE products SET stock=stock+? WHERE id=? AND (agent_id=? OR agent_id IS NULL)")
             ->execute([$qty, $pid, $a['id']]);
+          restock_size_stock($pdo, $pid, $size, $qty);
         } else {
           $pdo->prepare("UPDATE products SET stock=GREATEST(stock-?,0) WHERE id=? AND (agent_id=? OR agent_id IS NULL)")
             ->execute([$qty, $pid, $a['id']]);
+          if ($size !== null) {
+            $pdo->prepare("UPDATE product_size_stock SET stock=GREATEST(stock-?,0)
+              WHERE product_id=? AND size=?")->execute([$qty, $pid, $size]);
+            sync_product_size_display($pdo, $pid);
+          }
         }
       }
       $pdo->prepare("INSERT INTO product_returns(agent_id,type,order_id,purchase_id,party_id,
-                       product_id,product_name,qty,rate,amount,refund_amount,adjustment_mode,
+                       product_id,product_name,size,qty,rate,amount,refund_amount,adjustment_mode,
                        account_id,account_type,reason,note,entry_date)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)")
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)")
         ->execute([$a['id'], $type, $orderId, $purchaseId, $partyId,
-                   $pid ?: null, $pname, $qty, money($rate), $amount, $mode,
+                   $pid ?: null, $pname, $size, $qty, money($rate), $amount, $mode,
                    $accId, $accType, alias_str($in, ['reason']),
                    trim((string)($in['note'] ?? '')) ?: null, $date]);
       $returnIds[] = (int)$pdo->lastInsertId();

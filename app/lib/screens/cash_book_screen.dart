@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 import 'invoice_voucher_screen.dart';
 
@@ -125,24 +126,27 @@ class _CashBookScreenState extends State<CashBookScreen> {
     }
   }
 
-  void _exportPdf(List<LedgerTransaction> list, double totalIn, double totalOut) {
+  Future<void> _export(List<LedgerTransaction> list, double totalIn,
+      double totalOut, {required bool isExcel}) async {
     final dateText = _dateRange == null
         ? 'সব তারিখ'
         : '${_fmtShortDate(_dateRange!.start)} - ${_fmtShortDate(_dateRange!.end)}';
-    final buf = StringBuffer();
-    buf.writeln('দৈনিক লেনদেন রিপোর্ট (${PartnerFinanceService.activeOutletName})');
-    buf.writeln('ক্যাটাগরি: $_categoryFilter • তারিখ: $dateText');
-    buf.writeln('মোট এন্ট্রি: ${PartnerFinanceService.toBn(list.length)}টি');
-    buf.writeln('মোট প্রাপ্তি (+): ${PartnerFinanceService.formatTaka(totalIn)}');
-    buf.writeln('মোট প্রদান (-): ${PartnerFinanceService.formatTaka(totalOut)}');
-    Clipboard.setData(ClipboardData(text: buf.toString()));
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('রিপোর্ট টেক্সট কপি হয়েছে — PDF-এর API এখনো আসেনি (API pending)'),
-        backgroundColor: PartnerTheme.primaryEmerald,
-      ),
-    );
+    try {
+      await ReportExport.shareTransactions(
+        isExcel: isExcel,
+        title: 'দৈনিক লেনদেন রিপোর্ট (${PartnerFinanceService.activeOutletName})',
+        subtitle: 'ক্যাটাগরি: $_categoryFilter • তারিখ: $dateText • মোট এন্ট্রি: ${list.length}টি',
+        list: list,
+        totalIn: totalIn,
+        totalOut: totalOut,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('ফাইল তৈরি করা যায়নি: $e'),
+        backgroundColor: PartnerTheme.dangerRose,
+      ));
+    }
   }
 
   void _openTransactionVoucher(LedgerTransaction t) {
@@ -222,18 +226,27 @@ class _CashBookScreenState extends State<CashBookScreen> {
       appBar: AppBar(
         title: const Text('দৈনিক লেনদেন', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: TextButton.icon(
-              onPressed: () => _exportPdf(transactions, totalCashIn, totalCashOut),
-              icon: const Icon(Icons.picture_as_pdf_outlined, size: 17, color: PartnerTheme.dangerRose),
-              label: const Text('PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: PartnerTheme.dangerRose)),
-              style: TextButton.styleFrom(
-                backgroundColor: PartnerTheme.dangerRose.withValues(alpha: 0.1),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          PopupMenuButton<bool>(
+            tooltip: 'ডাউনলোড',
+            icon: const Icon(Icons.download_rounded),
+            onSelected: (isExcel) =>
+                _export(transactions, totalCashIn, totalCashOut, isExcel: isExcel),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: false,
+                child: ListTile(
+                  leading: Icon(Icons.picture_as_pdf_outlined, color: PartnerTheme.dangerRose),
+                  title: Text('PDF ডাউনলোড'),
+                ),
               ),
-            ),
+              PopupMenuItem(
+                value: true,
+                child: ListTile(
+                  leading: Icon(Icons.table_chart_outlined, color: PartnerTheme.primaryEmerald),
+                  title: Text('Excel ডাউনলোড'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

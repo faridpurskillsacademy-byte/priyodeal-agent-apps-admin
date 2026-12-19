@@ -22,6 +22,7 @@ class AuthAccount {
     this.shopName = '',
     this.address = '',
     this.status = '',
+    this.accountType = 'business',
     this.businessCategoryId,
     this.businessCategory,
     this.photoUrl = '',
@@ -34,9 +35,16 @@ class AuthAccount {
   final String shopName;
   final String address;
   final String status;
+
+  /// 'personal' (personal accounting only) or 'business'.
+  /// Accounts created before this field existed default to business.
+  final String accountType;
   final int? businessCategoryId;
   final BusinessCategory? businessCategory;
   final String photoUrl;
+
+  bool get isPersonal => accountType == 'personal';
+  bool get isBusiness => !isPersonal;
 
   /// Feature keys enabled for this account's business category.
   Set<String> get features => businessCategory?.features ?? const {};
@@ -59,6 +67,11 @@ class AuthAccount {
       shopName: apiStr(json, ['shop_name', 'shopName', 'shop']),
       address: apiStr(json, ['address']),
       status: apiStr(json, ['status']),
+      accountType:
+          apiStr(json, ['account_type', 'accountType']).toLowerCase() ==
+              'personal'
+          ? 'personal'
+          : 'business',
       businessCategoryId:
           BusinessCategory.parseCategoryId(json['business_category_id']) ??
           category?.id,
@@ -76,6 +89,11 @@ class AuthService {
 
   /// Last profile fetched from the API (for profile screen / outlet name).
   static AuthAccount? get cachedAccount => _cached;
+
+  /// True when the signed-in account is personal (accounting only).
+  /// Unknown / not-yet-loaded accounts are treated as business so
+  /// existing users never lose modules.
+  static bool get isPersonalAccount => _cached?.isPersonal ?? false;
 
   static Future<void> initLanguage() async {
     final prefs = await SharedPreferences.getInstance();
@@ -116,21 +134,26 @@ class AuthService {
 
   /// Register -> account stays PENDING until admin approval.
   /// Returns the server message to show the user.
+  /// Personal accounts send no business category / shop name.
   static Future<String> register({
     required String name,
     required String phone,
     required String email,
     required String password,
-    required int businessCategoryId,
+    String accountType = 'business',
+    int? businessCategoryId,
     String shopName = '',
   }) async {
+    final personal = accountType == 'personal';
     final res = await ApiService.post('register', {
       'name': name.trim(),
       'mobile': normalizePhone(phone),
       'email': email.trim().toLowerCase(),
       'password': password,
-      'shop_name': shopName.trim(),
-      'business_category_id': businessCategoryId,
+      'account_type': personal ? 'personal' : 'business',
+      if (!personal) 'shop_name': shopName.trim(),
+      if (!personal && businessCategoryId != null)
+        'business_category_id': businessCategoryId,
     }, auth: false);
     return ApiService.messageOf(res) ??
         'Registration received. Your account is pending admin approval.';
@@ -204,13 +227,15 @@ class AuthService {
     required String address,
     int? businessCategoryId,
   }) async {
+    final personal = isPersonalAccount;
     await ApiService.post('profile/update', {
       'name': name.trim(),
       'mobile': normalizePhone(phone),
       'email': email.trim().toLowerCase(),
-      'shop_name': shopName.trim(),
+      'account_type': personal ? 'personal' : 'business',
+      if (!personal) 'shop_name': shopName.trim(),
       'address': address.trim(),
-      'business_category_id': ?businessCategoryId,
+      if (!personal) 'business_category_id': ?businessCategoryId,
     });
     final fresh = await currentAccount();
     if (fresh == null) throw ApiException('Profile reload failed.');
@@ -293,6 +318,15 @@ class AuthStrings {
   String get passwordMismatch =>
       bn ? 'পাসওয়ার্ড মেলেনি' : 'Passwords do not match';
 
+  String get accountType => bn ? 'অ্যাকাউন্টের ধরন' : 'Account type';
+  String get personalAccount => bn ? 'ব্যক্তিগত' : 'Personal';
+  String get businessAccount =>
+      bn ? 'ব্যবসায় / প্রতিষ্ঠান' : 'Business / Organization';
+  String get personalAccountHint =>
+      bn ? 'শুধু ব্যক্তিগত হিসাব-নিকাশের জন্য' : 'For personal accounting only';
+  String get businessAccountHint => bn
+      ? 'দোকান বা প্রতিষ্ঠানের হিসাবের জন্য'
+      : 'For shop or organization accounts';
   String get shopName => bn ? 'দোকানের নাম' : 'Shop name';
   String get businessCategory => bn ? 'ব্যবসার ক্যাটাগরি' : 'Business category';
   String get businessCategoryRequired =>

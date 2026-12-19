@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import 'pos_checkout_screen.dart';
 import 'invoice_voucher_screen.dart';
 import '../widgets/product_image_thumb.dart';
+import '../widgets/size_stock.dart';
 
 class PosTabScreen extends StatefulWidget {
   final VoidCallback onSaleCompleted;
@@ -38,7 +39,8 @@ class _PosTabScreenState extends State<PosTabScreen> {
 
   double get _cartSubtotal {
     double sum = 0;
-    _cart.forEach((id, qty) {
+    _cart.forEach((key, qty) {
+      final id = key.split('|').first;
       final idx = PartnerFinanceService.products.indexWhere((p) => p.id == id);
       if (idx != -1) {
         sum += PartnerFinanceService.products[idx].sellPrice * qty;
@@ -47,21 +49,57 @@ class _PosTabScreenState extends State<PosTabScreen> {
     return sum;
   }
 
-  void _adjustCart(BusinessProduct p, int delta) {
-    final cur = _cart[p.id] ?? 0;
-    final maxAllowed = p.stock.floor();
+  // Cart key: product id, or 'productId|SIZE' for garments so the
+  // same product in different sizes stays on separate cart lines.
+  String _cartKey(BusinessProduct p, String? size) =>
+      size == null ? p.id : '${p.id}|$size';
+
+  int _cartQtyOf(BusinessProduct p, String size) =>
+      _cart[_cartKey(p, size)] ?? 0;
+
+  int _cartQtyTotal(BusinessProduct p) => _cart.entries
+      .where((e) => e.key == p.id || e.key.startsWith('${p.id}|'))
+      .fold(0, (sum, e) => sum + e.value);
+
+  Future<void> _adjustCart(BusinessProduct p, int delta, {String? size}) async {
+    // Garments with size-wise stock: a size must be chosen first.
+    if (p.hasSizeStock && size == null) {
+      if (delta < 0) {
+        final inCart = p.orderedSizes.where((s) => _cartQtyOf(p, s) > 0).toList();
+        if (inCart.isEmpty) return;
+        if (inCart.length == 1) {
+          await _adjustCart(p, delta, size: inCart.first);
+          return;
+        }
+      }
+      final picked = await showSizePickerDialog(
+        context,
+        p,
+        cartQtyOf: (s) => _cartQtyOf(p, s),
+      );
+      if (picked == null || !mounted) return;
+      await _adjustCart(p, delta, size: picked);
+      return;
+    }
+    final key = _cartKey(p, size);
+    final cur = _cart[key] ?? 0;
+    final maxAllowed = size != null
+        ? (p.sizeStock[size] ?? 0).floor()
+        : p.stock.floor();
     if (cur + delta > maxAllowed) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${p.name}-এর স্টক মাত্র ${PartnerFinanceService.toBn(p.stock)} ${p.unit}!')),
+        SnackBar(content: Text(size != null
+            ? '${p.name} ($size)-এর স্টক মাত্র ${PartnerFinanceService.toBn(p.sizeStock[size] ?? 0)} ${p.unit}!'
+            : '${p.name}-এর স্টক মাত্র ${PartnerFinanceService.toBn(p.stock)} ${p.unit}!')),
       );
       return;
     }
     setState(() {
       final next = (cur + delta).clamp(0, maxAllowed);
       if (next <= 0) {
-        _cart.remove(p.id);
+        _cart.remove(key);
       } else {
-        _cart[p.id] = next;
+        _cart[key] = next;
       }
     });
   }
@@ -445,7 +483,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                 itemCount: filtered.length,
                 itemBuilder: (_, i) {
                   final p = filtered[i];
-                  final qty = _cart[p.id] ?? 0;
+                  final qty = _cartQtyTotal(p);
                   final out = p.stock <= 0;
                   final badgeCol = _badgeColors[i % _badgeColors.length];
                   final imgPath = (p.imageAsset != null && p.imageAsset!.isNotEmpty)

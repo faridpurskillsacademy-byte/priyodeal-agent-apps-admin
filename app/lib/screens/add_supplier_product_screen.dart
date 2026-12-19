@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/size_stock.dart';
 
 /// Full interactive page for adding a new product (used in both Supplier Purchase & Inventory).
 /// Matches the clean 2-column card design with Product Photo, Searchable Category Picker (+ Add New),
@@ -42,6 +43,8 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   final _expiryCtrl = TextEditingController();
   final _batchCtrl = TextEditingController();
   final _sizeCtrl = TextEditingController();
+  // Garments size-wise quantities (M / L / XL / XXL).
+  final _sizeStockCtrls = sizeStockControllers(const {});
   final _colorCtrl = TextEditingController();
   final _brandCtrl = TextEditingController();
   final _shadeCtrl = TextEditingController();
@@ -149,6 +152,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
     _expiryCtrl.dispose();
     _batchCtrl.dispose();
     _sizeCtrl.dispose();
+    disposeSizeStockControllers(_sizeStockCtrls);
     _colorCtrl.dispose();
     _brandCtrl.dispose();
     _shadeCtrl.dispose();
@@ -818,6 +822,11 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
     if (!_formKey.currentState!.validate()) return;
     final n = _nameCtrl.text.trim();
     final q = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
+    // Garments: size-wise quantities win; total stock = sum of sizes.
+    final sizeStock = _hasFeature(['size'])
+        ? sizeStockFromControllers(_sizeStockCtrls)
+        : const <String, double>{};
+    final sizeTotal = sizeStock.values.fold(0.0, (sum, v) => sum + v);
     final b = double.tryParse(_buyCtrl.text.trim()) ?? 0;
     final s = double.tryParse(_sellCtrl.text.trim()) ?? 0;
     final alertQty = double.tryParse(_alertStockCtrl.text.trim()) ?? 5;
@@ -833,7 +842,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
       'outlet': _selectedOutlet,
       'buyPrice': b,
       'sellPrice': s > 0 ? s : (b * 1.15).roundToDouble(),
-      'qty': q > 0 ? q : 1.0,
+      'qty': sizeTotal > 0 ? sizeTotal : (q > 0 ? q : 1.0),
       'minAlertStock': alertQty,
       'allowDecimal': _allowDecimal,
       if (_enableDeliveryCharge)
@@ -850,6 +859,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         if (_batchCtrl.text.trim().isNotEmpty)
           'batch_no': _batchCtrl.text.trim(),
         if (_sizeCtrl.text.trim().isNotEmpty) 'size': _sizeCtrl.text.trim(),
+        if (sizeTotal > 0) 'size_stock': sizeStock,
         if (_colorCtrl.text.trim().isNotEmpty) 'color': _colorCtrl.text.trim(),
         if (_brandCtrl.text.trim().isNotEmpty) 'brand': _brandCtrl.text.trim(),
         if (_shadeCtrl.text.trim().isNotEmpty) 'shade': _shadeCtrl.text.trim(),
@@ -1293,8 +1303,27 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         ),
                       if (_hasFeature(['batch', 'batch_no']))
                         _extraField(_batchCtrl, 'ব্যাচ নম্বর', softFill),
-                      if (_hasFeature(['size']))
+                      if (_hasFeature(['size'])) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: SizeStockFields(
+                            controllers: _sizeStockCtrls,
+                            fillColor: softFill,
+                            onChanged: () {
+                              // Stock field shows the auto total.
+                              final total = sizeStockFromControllers(
+                                _sizeStockCtrls,
+                              ).values.fold(0.0, (sum, v) => sum + v);
+                              setState(() {
+                                if (total > 0) {
+                                  _qtyCtrl.text = total.toStringAsFixed(0);
+                                }
+                              });
+                            },
+                          ),
+                        ),
                         _extraField(_sizeCtrl, 'সাইজ', softFill),
+                      ],
                       if (_hasFeature(['color']))
                         _extraField(_colorCtrl, 'রঙ', softFill),
                       if (_hasFeature(['shade']))

@@ -85,8 +85,10 @@ class AllModulesScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'PriyoDeal Merchant ERP',
+                      Text(
+                        AuthService.isPersonalAccount
+                            ? 'PriyoDeal'
+                            : 'PriyoDeal Merchant ERP',
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
@@ -94,7 +96,9 @@ class AllModulesScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '${PartnerFinanceService.activeOutletName} • সব ১৮+ মডিউল',
+                        AuthService.isPersonalAccount
+                            ? 'ব্যক্তিগত হিসাব-নিকাশ'
+                            : '${PartnerFinanceService.activeOutletName} • সব ১৮+ মডিউল',
                         style: const TextStyle(
                           color: Color(0xFFE0E7FF),
                           fontSize: 11,
@@ -279,6 +283,28 @@ class AllModulesScreen extends StatelessWidget {
     );
   }
 
+  /// Personal account: only personal-accounting modules. Business:
+  /// existing business-category feature gating, unchanged.
+  static const _personalFeatures = <String>{
+    'ledger',
+    'expense',
+    'cash_close',
+    'reports',
+    'accounts',
+    'cashbook',
+    'sync',
+  };
+
+  bool _isVisible(_ModItem m) {
+    if (AuthService.isPersonalAccount) {
+      return _personalFeatures.contains(m.feature);
+    }
+    final features = AuthService.cachedAccount?.features ?? const <String>{};
+    return BusinessCategoryService.isTileVisible(features, [
+      if (m.feature != null) m.feature!,
+    ]);
+  }
+
   Widget _section(
     String title,
     Color muted,
@@ -286,14 +312,7 @@ class AllModulesScreen extends StatelessWidget {
     Color border,
     List<_ModItem> items,
   ) {
-    final features = AuthService.cachedAccount?.features ?? const <String>{};
-    final visible = items
-        .where(
-          (m) => BusinessCategoryService.isTileVisible(features, [
-            if (m.feature != null) m.feature!,
-          ]),
-        )
-        .toList();
+    final visible = items.where(_isVisible).toList();
     if (visible.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,15 +335,7 @@ class AllModulesScreen extends StatelessWidget {
   }
 
   Widget _moduleGrid(Color bg, Color border, List<_ModItem> allItems) {
-    // Minimal feature gating from the account's business category.
-    final features = AuthService.cachedAccount?.features ?? const <String>{};
-    final items = allItems
-        .where(
-          (m) => BusinessCategoryService.isTileVisible(features, [
-            if (m.feature != null) m.feature!,
-          ]),
-        )
-        .toList();
+    final items = allItems.where(_isVisible).toList();
     if (items.isEmpty) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.all(10),
