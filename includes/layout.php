@@ -1,29 +1,48 @@
 <?php
 require_once __DIR__ . '/auth.php';
+function pd_sidebar(string $page): void {
+  $a = admin(); if (!$a) return;
+  $groups = [
+    'Dashboard' => [['dashboard','index.php?page=dashboard','Overview'],['super-dashboard','super-admin.php?tab=dashboard','Super Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
+    'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['agents','index.php?page=agents','Agents / Service Providers'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
+    'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Categories'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
+    'Booking Management' => [['super-bookings','super-admin.php?tab=bookings','All Bookings'],['super-property','super-admin.php?tab=property','Property'],['super-tour','super-admin.php?tab=tour','Tour & Travel']],
+    'Referral & Affiliate' => [['super-referral','super-admin.php?tab=referral','Referral / Commission']],
+    'Accounting & Finance' => [['cashbook','index.php?page=cashbook','Cashbook'],['accounts','accounts.php','Accounts'],['parties','parties.php','Due / Receivable'],['purchases','purchases.php','Purchases'],['super-accounting','super-admin.php?tab=accounting','Ledger / VAT / Tax']],
+    'Payment & Delivery' => [['super-payments','super-admin.php?tab=payments','Payments / Settlement'],['super-delivery','super-admin.php?tab=delivery','Delivery / Tracking']],
+    'Marketing' => [['super-marketing','super-admin.php?tab=marketing','Banners / Coupons / Campaign']],
+    'Customer Support' => [['super-support','super-admin.php?tab=support','Tickets / Complaints']],
+    'Management' => [['staff','staff.php','Employees / Staff'],['super-employees','super-admin.php?tab=employees','Attendance / Salary / Branch'],['super-roles','super-admin.php?tab=roles','Roles & Permissions'],['super-reports','super-admin.php?tab=reports','Reports & Analytics']],
+    'System Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-website','super-admin.php?tab=website','Pages / SEO / Policy'],['super-security','super-admin.php?tab=security','Security / Backup / Logs'],['activity-log','activity-log.php','Activity Logs']],
+  ];
+  $curTab = $_GET['tab'] ?? '';
+  echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN<small>Super Admin Panel</small></span></div>';
+  echo '<nav class="side-nav">';
+  foreach ($groups as $g => $links) {
+    echo '<div class="side-group">'.e($g).'</div>';
+    foreach ($links as [$key,$href,$label]) {
+      $on = ($page === $key) || ($page === 'super-admin' && str_contains($href, 'tab='.$curTab) && $curTab !== '');
+      echo '<a class="side-link'.($on?' on':'').'" href="'.e($href).'">'.e($label).'</a>';
+    }
+  }
+  echo '</nav><div class="side-foot">'.e($a['name']).'<br><a href="logout.php">লগআউট</a></div></aside>';
+  echo '<div class="side-overlay" id="pdOverlay"></div>';
+}
 function head(string $title, string $page=''): void {
   $a = admin();
-  $items=['dashboard'=>'ড্যাশবোর্ড','agents'=>'এজেন্ট','products'=>'পণ্য','orders'=>'অর্ডার','cashbook'=>'ক্যাশবুক','reports'=>'রিপোর্ট','settings'=>'সেটিংস'];
-  // Standalone admin pages (own .php files), shown after the index.php sections.
-  $pages=[
-    'product-categories'=>['product-categories.php','পণ্যের ক্যাটাগরি'],
-    'purchases'=>['purchases.php','ক্রয়'],
-    'parties'=>['parties.php','দেনা-পাওনা'],
-    'returns'=>['returns.php','রিটার্ন'],
-    'accounts'=>['accounts.php','অ্যাকাউন্ট'],
-    'staff'=>['staff.php','স্টাফ'],
-    'activity-log'=>['activity-log.php','অ্যাক্টিভিটি লগ'],
-  ];
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css"></head><body>';
-  echo '<header class="top"><div class="brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PriyoDeal Admin<br><small>Agent Apps • MySQL Live</small></span></div>';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=super1"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
-    echo '<nav class="nav">';
-    foreach($items as $k=>$v) echo '<a class="'.($page===$k?'on':'').'" href="index.php?page='.$k.'">'.$v.'</a>';
-    foreach($pages as $k=>$v) echo '<a class="'.($page===$k?'on':'').'" href="'.$v[0].'">'.$v[1].'</a>';
-    echo '<a class="'.($page==='business-categories'?'on':'').'" href="business-categories.php">ব্যবসার ধরন</a>';
-    echo '<a href="logout.php">লগআউট ('.e($a['name']).')</a></nav>';
+    pd_sidebar($page);
+    echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
+       . '<div class="brand"><span>PriyoDeal Admin<br><small>Agent Apps • MySQL Live • APK Sync</small></span></div>'
+       . '<a class="top-logout" href="logout.php">লগআউট ('.e($a['name']).')</a></header>';
+    echo '<script>(function(){var b=document.body;try{if(localStorage.getItem("pdSide")==="hide"&&innerWidth>900)b.classList.add("side-hide")}catch(e){}'
+       . 'function t(){if(innerWidth<=900){b.classList.toggle("side-open")}else{b.classList.toggle("side-hide");try{localStorage.setItem("pdSide",b.classList.contains("side-hide")?"hide":"open")}catch(e){}}}'
+       . 'document.getElementById("pdToggle").addEventListener("click",t);'
+       . 'document.getElementById("pdOverlay").addEventListener("click",function(){b.classList.remove("side-open")});})();</script>';
   }
-  echo '</header><main class="wrap">';
+  echo '<main class="wrap">';
 }
 function foot(): void { echo '</main><footer>PriyoDeal • Shop • Book • Save More<br>Developed by Md. Rabby Islam</footer></body></html>'; }
 function flash(): void { if(!empty($_SESSION['ok'])){echo '<p class="ok">'.e($_SESSION['ok']).'</p>';unset($_SESSION['ok']);} if(!empty($_SESSION['err'])){echo '<p class="err">'.e($_SESSION['err']).'</p>';unset($_SESSION['err']);} }

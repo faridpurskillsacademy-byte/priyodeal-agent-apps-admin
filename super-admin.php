@@ -1,0 +1,506 @@
+<?php
+/* PriyoDeal Super Admin — doc-er 21 section live.
+   Same MySQL as APK API: admin-e change -> APK-te, APK order -> admin-e. */
+require_once __DIR__.'/includes/layout.php';
+require_once __DIR__.'/includes/super.php';
+$a = require_admin();
+$pdo = db();
+pd_super_schema($pdo);
+$tab = $_GET['tab'] ?? 'dashboard';
+$mod = $_GET['mod'] ?? '';
+$modules = pd_modules();
+$q = function (string $sql, array $p = []) use ($pdo) {
+  try { $st = $pdo->prepare($sql); $st->execute($p); return $st->fetchColumn(); }
+  catch (Throwable $ex) { return 0; }
+};
+$rows = function (string $sql, array $p = []) use ($pdo) {
+  try { $st = $pdo->prepare($sql); $st->execute($p); return $st->fetchAll(); }
+  catch (Throwable $ex) { return []; }
+};
+$cards = function (array $list): void {
+  echo '<div class="grid">';
+  foreach ($list as $c) echo '<div class="card"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div>';
+  echo '</div>';
+};
+$modLinks = function (array $keys) use ($modules, $tab): void {
+  echo '<p class="tabs">';
+  foreach ($keys as $k) if (isset($modules[$k]))
+    echo '<a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($k).'">'.e($modules[$k]['title']).'</a>';
+  echo '</p>';
+};
+
+/* ---------- POST actions ---------- */
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+  csrf_check(); $act = $_POST['action'] ?? '';
+  try {
+    if ($act === 'crud_save' && isset($modules[$_POST['mod'] ?? ''])) {
+      $m = $modules[$_POST['mod']]; $id = (int)($_POST['id'] ?? 0); $data = [];
+      foreach ($m['fields'] as $f => $def) {
+        $v = trim((string)($_POST[$f] ?? ''));
+        if ($def[1] === 'number') $data[$f] = $v === '' ? null : (float)$v;
+        elseif ($def[1] === 'datetime') $data[$f] = $v === '' ? null : str_replace('T',' ',$v).(strlen($v)===16?':00':'');
+        else $data[$f] = $v === '' ? null : $v;
+      }
+      // NOT NULL title-ish fields: keep empty string instead of null.
+      foreach (['title','name','code','subject','question','slug','account_name','entry_date'] as $req)
+        if (array_key_exists($req,$data) && $data[$req] === null) $data[$req] = $req==='entry_date' ? date('Y-m-d') : '';
+      $fields = array_keys($data);
+      if ($id) {
+        $set = implode(',', array_map(fn($f)=>"`$f`=?", $fields));
+        $pdo->prepare("UPDATE `{$m['table']}` SET $set WHERE id=?")->execute([...array_values($data),$id]);
+      } else {
+        $marks = implode(',', array_fill(0,count($fields),'?'));
+        $pdo->prepare("INSERT INTO `{$m['table']}`(`".implode('`,`',$fields)."`) VALUES($marks)")->execute(array_values($data));
+      }
+      log_activity('admin',(int)$a['id'],'super_crud_save',$_POST['mod'].':'.($id?:'new'));
+      $_SESSION['ok'] = $m['title'].' সেভ হয়েছে (MySQL — APK sync হবে)।';
+    } elseif ($act === 'crud_delete' && isset($modules[$_POST['mod'] ?? ''])) {
+      $m = $modules[$_POST['mod']];
+      $pdo->prepare("DELETE FROM `{$m['table']}` WHERE id=?")->execute([(int)$_POST['id']]);
+      log_activity('admin',(int)$a['id'],'super_crud_delete',$_POST['mod'].':'.$_POST['id']);
+      $_SESSION['ok'] = 'মুছে গেছে।';
+    } elseif ($act === 'agent_status') {
+      $s = in_array($_POST['status'] ?? '', ['pending','active','blocked'], true) ? $_POST['status'] : 'pending';
+      $pdo->prepare("UPDATE agents SET status=? WHERE id=?")->execute([$s,(int)$_POST['id']]);
+      if (pd_has_col($pdo,'agents','kyc_status') && isset($_POST['kyc']))
+        $pdo->prepare("UPDATE agents SET kyc_status=? WHERE id=?")->execute([$_POST['kyc'],(int)$_POST['id']]);
+      log_activity('admin',(int)$a['id'],'super_agent_status',$_POST['id'].':'.$s);
+      $_SESSION['ok'] = 'ইউজার/মার্চেন্ট আপডেট হয়েছে।';
+    } elseif ($act === 'order_status') {
+      $s = in_array($_POST['status'] ?? '', ['pending','confirmed','processing','ready','shipped','delivered','cancelled','returned','exchanged','refunded'], true) ? $_POST['status'] : 'pending';
+      $pdo->prepare("UPDATE orders SET status=? WHERE id=?")->execute([$s,(int)$_POST['id']]);
+      log_activity('admin',(int)$a['id'],'super_order_status',$_POST['id'].':'.$s);
+      $_SESSION['ok'] = 'অর্ডার স্ট্যাটাস আপডেট হয়েছে।';
+    } elseif ($act === 'product_featured') {
+      $pdo->prepare("UPDATE products SET featured=1-featured WHERE id=?")->execute([(int)$_POST['id']]);
+      $_SESSION['ok'] = 'Featured আপডেট হয়েছে।';
+    } elseif ($act === 'settings_save') {
+      $st = $pdo->prepare("INSERT INTO settings(skey,svalue) VALUES(?,?) ON DUPLICATE KEY UPDATE svalue=VALUES(svalue)");
+      foreach ($_POST as $k => $v) if (str_starts_with($k,'set_')) $st->execute([substr($k,4), trim((string)$v)]);
+      log_activity('admin',(int)$a['id'],'super_settings','');
+      $_SESSION['ok'] = 'সেটিংস সেভ হয়েছে।';
+    } elseif ($act === 'referral_generate') {
+      // 3-level referral tree from agents.referred_by + commission on approved orders.
+      $created = 0;
+      $agents = $rows("SELECT id,referred_by FROM agents WHERE referred_by IS NOT NULL AND referred_by>0");
+      $parent = []; foreach ($rows("SELECT id,referred_by FROM agents") as $r) $parent[(int)$r['id']] = (int)($r['referred_by'] ?? 0);
+      $ins = $pdo->prepare("INSERT IGNORE INTO referrals(agent_id,referred_agent_id,level,code) VALUES(?,?,?,?)");
+      foreach ($agents as $r) {
+        $cur = (int)$r['referred_by']; $child = (int)$r['id'];
+        for ($lvl = 1; $lvl <= 3 && $cur > 0; $lvl++) {
+          $ins->execute([$cur,$child,$lvl,'REF'.$cur]); $created += $ins->rowCount();
+          $cur = $parent[$cur] ?? 0;
+        }
+      }
+      $_SESSION['ok'] = "Referral tree তৈরি: নতুন $created টি Level 1/2/3 সম্পর্ক।";
+    } elseif ($act === 'commission_generate') {
+      $set = []; foreach ($rows("SELECT * FROM settings") as $r) $set[$r['skey']] = $r['svalue'];
+      $rates = [1=>(float)($set['referral_level1_percent'] ?? 5),2=>(float)($set['referral_level2_percent'] ?? 3),3=>(float)($set['referral_level3_percent'] ?? 2)];
+      $made = 0;
+      foreach ($rows("SELECT o.id,o.agent_id,o.total FROM orders o WHERE o.status IN ('confirmed','delivered') AND o.agent_id IS NOT NULL") as $o) {
+        foreach ($rows("SELECT agent_id,level FROM referrals WHERE referred_agent_id=?", [(int)$o['agent_id']]) as $ref) {
+          $amt = round((float)$o['total'] * ($rates[(int)$ref['level']] ?? 0) / 100, 2);
+          if ($amt <= 0) continue;
+          $exists = $q("SELECT COUNT(*) FROM commissions WHERE agent_id=? AND source_type='order' AND source_id=? AND level=?",
+            [(int)$ref['agent_id'],(int)$o['id'],(int)$ref['level']]);
+          if (!$exists) {
+            $pdo->prepare("INSERT INTO commissions(agent_id,source_type,source_id,level,amount,status) VALUES(?,'order',?,?,?,'pending')")
+              ->execute([(int)$ref['agent_id'],(int)$o['id'],(int)$ref['level'],$amt]);
+            $made++;
+          }
+        }
+      }
+      $_SESSION['ok'] = "Commission তৈরি: $made টি pending (approve করলে payable)।";
+    } elseif ($act === 'auto_accounting') {
+      // Auto ledger from orders + cashbook (idempotent by ref).
+      $made = 0;
+      foreach ($rows("SELECT id,total,created_at FROM orders WHERE status<>'cancelled'") as $o) {
+        if (!$q("SELECT COUNT(*) FROM ledger_entries WHERE ref_type='order' AND ref_id=?", [(int)$o['id']])) {
+          $pdo->prepare("INSERT INTO ledger_entries(entry_date,account_name,voucher_type,debit,credit,ref_type,ref_id,note) VALUES(?, 'Sales','receipt',0,?,'order',?,?)")
+            ->execute([substr((string)$o['created_at'],0,10),(float)$o['total'],(int)$o['id'],'Auto: order #'.$o['id']]);
+          $made++;
+        }
+      }
+      foreach ($rows("SELECT id,type,category,amount,entry_date FROM cashbook") as $c) {
+        if (!$q("SELECT COUNT(*) FROM ledger_entries WHERE ref_type='cashbook' AND ref_id=?", [(int)$c['id']])) {
+          $pdo->prepare("INSERT INTO ledger_entries(entry_date,account_name,voucher_type,debit,credit,ref_type,ref_id,note) VALUES(?,?,?,?,?,'cashbook',?,?)")
+            ->execute([$c['entry_date'],$c['category'] ?: 'Cashbook',$c['type']==='income'?'receipt':'payment',
+              $c['type']==='expense'?(float)$c['amount']:0,$c['type']==='income'?(float)$c['amount']:0,
+              (int)$c['id'],'Auto: cashbook #'.$c['id']]);
+          $made++;
+        }
+      }
+      $_SESSION['ok'] = "Auto Accounting: $made টি ledger entry তৈরি।";
+    }
+  } catch (Throwable $ex) { $_SESSION['err'] = $ex->getMessage(); }
+  $back = 'super-admin.php?tab='.urlencode($tab).($mod ? '&mod='.urlencode($mod) : '');
+  header('Location: '.$back); exit;
+}
+
+/* ---------- Generic CRUD renderer ---------- */
+function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
+  $edit = null;
+  if (!empty($_GET['edit'])) {
+    $st = $pdo->prepare("SELECT * FROM `{$m['table']}` WHERE id=?");
+    $st->execute([(int)$_GET['edit']]); $edit = $st->fetch() ?: null;
+  }
+  echo '<h2>'.e($m['title']).'</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
+  echo '<form class="card" method="post">'.csrf_field()
+     . '<input type="hidden" name="action" value="crud_save"><input type="hidden" name="mod" value="'.e($key).'">'
+     . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'"><h3>'.($edit ? 'Edit' : 'নতুন যোগ করুন').'</h3>';
+  foreach ($m['fields'] as $f => $def) {
+    $v = $edit[$f] ?? '';
+    echo '<label>'.e($def[0]);
+    if ($def[1] === 'select') {
+      echo '<select name="'.e($f).'">';
+      foreach ($def[2] as $o) echo '<option'.((string)$v === (string)$o ? ' selected' : '').'>'.e($o).'</option>';
+      echo '</select>';
+    } elseif ($def[1] === 'textarea') echo '<textarea name="'.e($f).'">'.e($v).'</textarea>';
+    elseif ($def[1] === 'datetime') echo '<input type="datetime-local" name="'.e($f).'" value="'.e($v ? substr(str_replace(' ','T',(string)$v),0,16) : '').'">';
+    elseif ($def[1] === 'date') echo '<input type="date" name="'.e($f).'" value="'.e($v).'">';
+    elseif ($def[1] === 'number') echo '<input type="number" step="0.01" name="'.e($f).'" value="'.e($v).'">';
+    else echo '<input name="'.e($f).'" value="'.e($v).'">';
+    echo '</label>';
+  }
+  echo '<button class="btn">সেভ করুন</button>';
+  if ($edit) echo ' <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">বাতিল</a>';
+  echo '</form>';
+  $search = trim($_GET['q'] ?? '');
+  echo '<div><form method="get"><input type="hidden" name="tab" value="'.e($tab).'"><input type="hidden" name="mod" value="'.e($key).'">'
+     . '<input name="q" placeholder="Search..." value="'.e($search).'"></form><div class="tbl"><table><tr><th>#</th>';
+  $cols = array_slice(array_keys($m['fields']), 0, 6);
+  foreach ($cols as $c) echo '<th>'.e($m['fields'][$c][0]).'</th>';
+  echo '<th>তারিখ</th><th></th></tr>';
+  try {
+    $list = $pdo->query("SELECT * FROM `{$m['table']}` ORDER BY id DESC LIMIT 300")->fetchAll();
+  } catch (Throwable $ex) { $list = []; }
+  foreach ($list as $r) {
+    if ($search !== '' && stripos(json_encode($r, JSON_UNESCAPED_UNICODE), $search) === false) continue;
+    echo '<tr><td>'.e($r['id']).'</td>';
+    foreach ($cols as $c) echo '<td>'.e(is_string($r[$c] ?? null) ? mb_strimwidth((string)$r[$c],0,60,'…') : ($r[$c] ?? '—')).'</td>';
+    echo '<td>'.e($r['created_at'] ?? ($r['updated_at'] ?? '')).'</td><td>'
+       . '<a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'&edit='.e($r['id']).'">Edit</a> '
+       . '<form method="post" style="display:inline" onsubmit="return confirm(\'সত্যিই মুছবেন?\')">'.csrf_field()
+       . '<input type="hidden" name="action" value="crud_delete"><input type="hidden" name="mod" value="'.e($key).'">'
+       . '<input type="hidden" name="id" value="'.e($r['id']).'"><button class="btn ghost">Delete</button></form></td></tr>';
+  }
+  if (!$list) echo '<tr><td colspan="9">কোনো রেকর্ড নেই — বামে ফর্ম থেকে যোগ করুন।</td></tr>';
+  echo '</table></div></div></div>';
+}
+
+head('Super Admin', 'super-admin'); flash();
+$tabs = ['dashboard'=>'১. Dashboard','users'=>'২. User','merchants'=>'৩. Merchant','products'=>'৪. Product',
+  'orders'=>'৫. Order','bookings'=>'৬. Booking','property'=>'৭. Property','tour'=>'৮. Tour & Travel',
+  'referral'=>'৯. Referral','accounting'=>'১০. Accounting','payments'=>'১১. Payment','delivery'=>'১২. Delivery',
+  'marketing'=>'১৩. Marketing','support'=>'১৪. Support','website'=>'১৫. Website & App','employees'=>'১৬. Employee',
+  'reports'=>'১৭. Reports','security'=>'১৮. Security','roles'=>'১৯. Role & Permission',
+  'features'=>'২০. Special Features','phases'=>'২১. Phases'];
+echo '<h1>Super Admin <span class="orange">• PriyoDeal</span></h1><p class="tabs">';
+foreach ($tabs as $k => $v)
+  echo '<a class="btn '.($tab === $k ? '' : 'ghost').'" href="super-admin.php?tab='.$k.'">'.e($v).'</a>';
+echo '</p>';
+
+if ($mod && isset($modules[$mod])) { pd_crud($pdo, $mod, $modules[$mod], $tab); foot(); exit; }
+
+$sales = (float)$q("SELECT COALESCE(SUM(total),0) FROM orders WHERE status<>'cancelled'");
+$expense = (float)$q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense'");
+
+if ($tab === 'dashboard') {
+  $cards([
+    ['মোট গ্রাহক (Party)', $q("SELECT COUNT(*) FROM parties WHERE type='customer'")],
+    ['মোট মার্চেন্ট', $q("SELECT COUNT(*) FROM agents WHERE account_type='business'")],
+    ['মোট ইউজার', $q("SELECT COUNT(*) FROM agents")],
+    ['মোট পণ্য', $q("SELECT COUNT(*) FROM products WHERE status='active'")],
+    ['মোট সার্ভিস/বুকিং', $q("SELECT COUNT(*) FROM bookings")],
+    ['মোট অর্ডার', $q("SELECT COUNT(*) FROM orders")],
+    ['আজকের অর্ডার', $q("SELECT COUNT(*) FROM orders WHERE DATE(created_at)=CURDATE()")],
+    ['আজকের বুকিং', $q("SELECT COUNT(*) FROM bookings WHERE DATE(created_at)=CURDATE()")],
+    ['মোট বিক্রয়', taka($sales)],
+    ['মোট কমিশন আয় (approved)', taka($q("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='approved'"))],
+    ['Referral আয় (pending)', taka($q("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='pending'"))],
+    ['মোট খরচ', taka($expense)],
+    ['মোট লাভ (বিক্রি−খরচ)', taka($sales - $expense)],
+    ['পেমেন্ট পেন্ডিং (বাকি)', taka($q("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'"))],
+    ['রিফান্ড পেন্ডিং', taka($q("SELECT COALESCE(SUM(refund_amount),0) FROM product_returns"))],
+    ['নতুন মার্চেন্ট আবেদন', $q("SELECT COUNT(*) FROM agents WHERE status='pending'")],
+    ['নতুন গ্রাহক (৭ দিন)', $q("SELECT COUNT(*) FROM parties WHERE created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")],
+    ['Blocked ইউজার', $q("SELECT COUNT(*) FROM agents WHERE status='blocked'")],
+    ['Low / Out of Stock', $q("SELECT COUNT(*) FROM products WHERE stock<=5 AND stock>0 AND status='active'").' / '.$q("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
+    ['Support Ticket Open', $q("SELECT COUNT(*) FROM support_tickets WHERE status='open'")],
+  ]);
+  echo '<div class="card" style="margin-top:14px"><h2>বিক্রয় ও আয়ের গ্রাফ (শেষ ৩০ দিন)</h2>';
+  $daily = $rows("SELECT DATE(created_at) d, SUM(total) s FROM orders WHERE created_at>=DATE_SUB(CURDATE(),INTERVAL 30 DAY) AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d");
+  $max = 1; foreach ($daily as $r) $max = max($max, (float)$r['s']);
+  if (!$daily) echo '<p class="muted">এখনো বিক্রির ডেটা নেই — APK থেকে অর্ডার এলে এখানে দেখাবে।</p>';
+  foreach ($daily as $r) {
+    $w = max(2, (int)round((float)$r['s'] / $max * 100));
+    echo '<p style="margin:4px 0"><small>'.e($r['d']).'</small> <span style="display:inline-block;height:14px;width:'.$w.'%;min-width:8px;background:#0047AB;border-radius:4px;vertical-align:middle"></span> '.taka($r['s']).'</p>';
+  }
+  echo '</div>';
+} elseif ($tab === 'users' || $tab === 'merchants') {
+  $type = $tab === 'merchants' ? 'business' : ($_GET['type'] ?? '');
+  $status = $_GET['status'] ?? ''; $search = trim($_GET['q'] ?? '');
+  echo '<h2>'.($tab === 'merchants' ? 'Merchant Management' : 'User Management').'</h2>';
+  $modLinks(['kyc_documents']);
+  echo '<form method="get"><input type="hidden" name="tab" value="'.e($tab).'">'
+     . '<input name="q" placeholder="নাম/মোবাইল/ইমেইল/দোকান" value="'.e($search).'"> <select name="status"><option value="">সব স্ট্যাটাস</option>';
+  foreach (['pending','active','blocked'] as $s) echo '<option'.($status === $s ? ' selected' : '').'>'.$s.'</option>';
+  echo '</select> ';
+  if ($tab === 'users') {
+    echo '<select name="type"><option value="">সব টাইপ</option>';
+    foreach (['business'=>'Merchant','personal'=>'Customer/Personal'] as $k => $v)
+      echo '<option value="'.$k.'"'.($type === $k ? ' selected' : '').'>'.$v.'</option>';
+    echo '</select> ';
+  }
+  echo '<button class="btn">Filter</button></form>';
+  $where = ['1=1']; $p = [];
+  if ($type) { $where[] = 'a.account_type=?'; $p[] = $type; }
+  if ($status) { $where[] = 'a.status=?'; $p[] = $status; }
+  if ($search) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ?)';
+                 array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
+  $list = $rows("SELECT a.*, bc.name_bn bc_name,
+      (SELECT COUNT(*) FROM products pr WHERE pr.agent_id=a.id) pc,
+      (SELECT COUNT(*) FROM orders o WHERE o.agent_id=a.id) oc,
+      (SELECT COALESCE(SUM(total),0) FROM orders o WHERE o.agent_id=a.id AND o.status<>'cancelled') sales,
+      (SELECT COALESCE(SUM(due),0) FROM orders o WHERE o.agent_id=a.id AND o.status<>'cancelled') due,
+      (SELECT COALESCE(SUM(amount),0) FROM commissions c WHERE c.agent_id=a.id AND c.status='approved') comm
+    FROM agents a LEFT JOIN business_categories bc ON bc.id=a.business_category_id
+    WHERE ".implode(' AND ', $where)." ORDER BY a.id DESC LIMIT 300", $p);
+  echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল/ইমেইল</th><th>দোকান/ক্যাটাগরি</th><th>পণ্য/অর্ডার</th><th>বিক্রি/বাকি/কমিশন</th><th>KYC/স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
+  foreach ($list as $r) {
+    echo '<tr><td><b>'.e($r['name']).'</b><br><small class="muted">#'.e($r['id']).' • '.e($r['account_type']).' • '.e($r['created_at']).'</small></td>'
+       . '<td>'.e($r['mobile']).'<br>'.e($r['email']).'</td>'
+       . '<td>'.e($r['shop_name']).'<br><span class="badge">'.e($r['bc_name'] ?? '—').'</span></td>'
+       . '<td>'.e($r['pc']).' / '.e($r['oc']).'</td>'
+       . '<td>'.taka($r['sales']).'<br><small>বাকি '.taka($r['due']).' • কমিশন '.taka($r['comm']).'</small></td>'
+       . '<td><span class="badge">KYC: '.e($r['kyc_status'] ?? 'pending').'</span> <span class="badge">'.e($r['status']).'</span></td><td>'
+       . '<a class="btn ghost" href="agent-detail.php?id='.e($r['id']).'">Profile</a> ';
+    foreach (['active'=>'Approve','blocked'=>'Block/Suspend','pending'=>'Pending'] as $s => $label)
+      echo '<form method="post" style="display:inline">'.csrf_field()
+         . '<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'">'
+         . '<input type="hidden" name="status" value="'.$s.'"><button class="btn ghost">'.$label.'</button></form> ';
+    echo '<form method="post" style="display:inline">'.csrf_field()
+       . '<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'">'
+       . '<input type="hidden" name="status" value="'.e($r['status']).'"><input type="hidden" name="kyc" value="verified">'
+       . '<button class="btn ghost">KYC Verify</button></form>';
+    echo '</td></tr>';
+  }
+  if (!$list) echo '<tr><td colspan="7">কোনো রেকর্ড নেই।</td></tr>';
+  echo '</table></div><p class="muted">Login History / User Activity: <a href="activity-log.php">Activity Log</a>। '
+     . 'নতুন ইউজার APK রেজিস্ট্রেশন থেকে আসে; Password Reset OTP API দিয়ে হয়।</p>';
+} elseif ($tab === 'products') {
+  echo '<h2>Product Management</h2><p class="tabs"><a class="btn" href="index.php?page=products">Add / Edit Product</a>'
+     . '<a class="btn ghost" href="product-categories.php">Category / Subcategory</a>'
+     . '<a class="btn ghost" href="business-categories.php">Shop Category</a></p>';
+  $modLinks(['product_reviews','coupons']);
+  $cards([
+    ['মোট পণ্য', $q("SELECT COUNT(*) FROM products")],
+    ['Low Stock (≤5)', $q("SELECT COUNT(*) FROM products WHERE stock<=5 AND stock>0 AND status='active'")],
+    ['Out of Stock', $q("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
+    ['Brand সংখ্যা', $q("SELECT COUNT(DISTINCT brand) FROM products WHERE brand IS NOT NULL AND brand<>''")],
+    ['Featured পণ্য', $q("SELECT COUNT(*) FROM products WHERE featured=1")],
+    ['Review Pending', $q("SELECT COUNT(*) FROM product_reviews WHERE status='pending'")],
+  ]);
+  echo '<div class="card" style="margin-top:14px"><h2>Best Selling</h2><div class="tbl"><table><tr><th>পণ্য</th><th>বিক্রি (qty)</th><th>আয়</th></tr>';
+  foreach ($rows("SELECT product_name, SUM(qty) qty, SUM(subtotal) amt FROM order_items GROUP BY product_name ORDER BY qty DESC LIMIT 20") as $r)
+    echo '<tr><td>'.e($r['product_name']).'</td><td>'.e($r['qty']).'</td><td>'.taka($r['amt']).'</td></tr>';
+  echo '</table></div></div><div class="card" style="margin-top:14px"><h2>সব পণ্য — Featured / Stock</h2>';
+  foreach ($rows("SELECT p.*, a.name agent_name FROM products p LEFT JOIN agents a ON a.id=p.agent_id ORDER BY p.id DESC LIMIT 100") as $r) {
+    echo '<p>'.e($r['name']).' — '.taka($r['price']).' • স্টক <b class="orange">'.e($r['stock']).'</b> ('.e($r['agent_name'] ?? 'Global').') '
+       . '<form method="post" style="display:inline">'.csrf_field()
+       . '<input type="hidden" name="action" value="product_featured"><input type="hidden" name="id" value="'.e($r['id']).'">'
+       . '<button class="btn ghost">'.(!empty($r['featured']) ? 'Featured ✓' : 'Featured করুন').'</button></form></p>';
+  }
+  echo '<p class="muted">Variations: size stock (product_size_stock) APK থেকে; Attributes: brand/size/color/weight/barcode পণ্য ফর্মে।</p></div>';
+} elseif ($tab === 'orders') {
+  $status = $_GET['status'] ?? '';
+  echo '<h2>Order Management</h2><p class="tabs">';
+  foreach ([''=>'All','pending'=>'New','confirmed'=>'Confirmed','processing'=>'Processing','ready'=>'Ready','shipped'=>'Shipped','delivered'=>'Delivered','cancelled'=>'Cancelled','returned'=>'Return','exchanged'=>'Exchange','refunded'=>'Refund'] as $k => $v)
+    echo '<a class="btn '.($status === $k ? '' : 'ghost').'" href="super-admin.php?tab=orders&status='.$k.'">'.$v.' ('.e($k ? $q("SELECT COUNT(*) FROM orders WHERE status=?",[$k]) : $q("SELECT COUNT(*) FROM orders")).')</a>';
+  echo '<a class="btn ghost" href="returns.php">Return / Refund বিস্তারিত</a></p>';
+  $list = $status
+    ? $rows("SELECT o.*, a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE o.status=? ORDER BY o.id DESC LIMIT 200", [$status])
+    : $rows("SELECT o.*, a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 200");
+  echo '<div class="tbl"><table><tr><th>#</th><th>মার্চেন্ট/কাস্টমার</th><th>মোট/বাকি</th><th>পেমেন্ট</th><th>স্ট্যাটাস</th><th>তারিখ</th><th></th></tr>';
+  foreach ($list as $r) {
+    echo '<tr><td>'.e($r['id']).'</td><td>'.e($r['agent'] ?? $r['customer_name']).'<br>'.e($r['customer_mobile']).'</td>'
+       . '<td>'.taka($r['total']).'<br><small>বাকি '.taka($r['due']).'</small></td><td>'.e($r['payment_method']).'</td>'
+       . '<td><form method="post">'.csrf_field().'<input type="hidden" name="action" value="order_status">'
+       . '<input type="hidden" name="id" value="'.e($r['id']).'"><select name="status" onchange="this.form.submit()">';
+    foreach (['pending','confirmed','processing','ready','shipped','delivered','cancelled','returned','exchanged','refunded'] as $s)
+      echo '<option'.($r['status'] === $s ? ' selected' : '').'>'.$s.'</option>';
+    echo '</select></form></td><td>'.e($r['created_at']).'</td>'
+       . '<td><a class="btn ghost" href="order-detail.php?id='.e($r['id']).'">Invoice</a></td></tr>';
+  }
+  if (!$list) echo '<tr><td colspan="7">অর্ডার নেই।</td></tr>';
+  echo '</table></div><p class="muted">Tracking: Delivery ট্যাবে assignment + tracking code।</p>';
+} elseif ($tab === 'bookings') {
+  echo '<h2>Booking Management</h2>';
+  $cards([['মোট বুকিং',$q("SELECT COUNT(*) FROM bookings")],['আজকের বুকিং',$q("SELECT COUNT(*) FROM bookings WHERE DATE(created_at)=CURDATE()")],
+    ['Pending',$q("SELECT COUNT(*) FROM bookings WHERE status='pending'")],['Confirmed',$q("SELECT COUNT(*) FROM bookings WHERE status='confirmed'")],
+    ['বুকিং আয়',taka($q("SELECT COALESCE(SUM(paid),0) FROM bookings"))],['বুকিং কমিশন',taka($q("SELECT COALESCE(SUM(commission),0) FROM bookings"))]]);
+  echo '<p class="tabs">';
+  foreach (['doctor'=>'Doctor Appointment','hotel'=>'Hotel','tour'=>'Tour & Travel','vehicle'=>'Vehicle','property'=>'House/Property','event'=>'Event','service'=>'Service'] as $k=>$v)
+    echo '<span class="badge">'.e($v).': '.e($q("SELECT COUNT(*) FROM bookings WHERE type=?",[$k])).'</span> ';
+  echo '</p>'; $modLinks(['bookings']);
+  echo '<p class="muted">Available Slots: slot_at দিয়ে schedule; Confirmation/Cancellation/Refund স্ট্যাটাস বদলেই হবে।</p>';
+} elseif ($tab === 'property') {
+  echo '<h2>PriyoDeal Property Management</h2>';
+  $cards([['মোট Property',$q("SELECT COUNT(*) FROM properties")],['Approved',$q("SELECT COUNT(*) FROM properties WHERE status='approved'")],
+    ['Booked',$q("SELECT COUNT(*) FROM properties WHERE status='booked'")],['Pending Approval',$q("SELECT COUNT(*) FROM properties WHERE status='pending'")]]);
+  $modLinks(['properties','bookings']);
+} elseif ($tab === 'tour') {
+  echo '<h2>Tour & Travel Management</h2>';
+  $cards([['Tour Package',$q("SELECT COUNT(*) FROM tour_packages")],['মোট Seat',$q("SELECT COALESCE(SUM(seats_total),0) FROM tour_packages")],
+    ['Booked Seat',$q("SELECT COALESCE(SUM(seats_booked),0) FROM tour_packages")],
+    ['Available Seat',(int)$q("SELECT COALESCE(SUM(seats_total-seats_booked),0) FROM tour_packages")]]);
+  $modLinks(['tour_packages','bookings']);
+} elseif ($tab === 'referral') {
+  echo '<h2>Referral & Affiliate Management</h2>';
+  $cards([['Referral সম্পর্ক',$q("SELECT COUNT(*) FROM referrals")],
+    ['Level 1',$q("SELECT COUNT(*) FROM referrals WHERE level=1")],
+    ['Level 2',$q("SELECT COUNT(*) FROM referrals WHERE level=2")],
+    ['Level 3',$q("SELECT COUNT(*) FROM referrals WHERE level=3")],
+    ['Commission Pending',taka($q("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='pending'"))],
+    ['Commission Approved',taka($q("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='approved'"))],
+    ['Withdrawal Pending',$q("SELECT COUNT(*) FROM withdrawals WHERE status='pending'")]]);
+  echo '<p class="tabs">'
+     . '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="referral_generate"><button class="btn">Referral Tree তৈরি করুন</button></form> '
+     . '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="commission_generate"><button class="btn blue">Order থেকে Commission তৈরি</button></form></p>';
+  $modLinks(['referrals','commissions','withdrawals']);
+  echo '<div class="card"><h3>Fraud Detection</h3><p>একই মোবাইল/ইমেইল ডুপ্লিকেট: <b>'.e($q("SELECT COUNT(*) FROM (SELECT mobile FROM agents GROUP BY mobile HAVING COUNT(*)>1) x")).'</b> • '
+     . 'নিজেকে refer করা: <b>'.e($q("SELECT COUNT(*) FROM agents WHERE referred_by=id")).'</b></p></div>';
+} elseif ($tab === 'accounting') {
+  echo '<h2>Accounting & Finance</h2>';
+  $cards([['মোট বিক্রি',taka($sales)],['মোট খরচ',taka($expense)],['লাভ (P&L)',taka($sales-$expense)],
+    ['Receivable (বাকি)',taka($q("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'"))],
+    ['Payable (ক্রয় বাকি)',taka($q("SELECT COALESCE(SUM(due),0) FROM purchases"))],
+    ['Ledger Debit',taka($q("SELECT COALESCE(SUM(debit),0) FROM ledger_entries"))],
+    ['Ledger Credit',taka($q("SELECT COALESCE(SUM(credit),0) FROM ledger_entries"))],
+    ['VAT',taka($q("SELECT COALESCE(SUM(vat),0) FROM ledger_entries"))],
+    ['Tax/TDS/VDS',taka($q("SELECT COALESCE(SUM(tax),0) FROM ledger_entries"))]]);
+  echo '<p class="tabs"><a class="btn" href="index.php?page=cashbook">Cash Book</a>'
+     . '<a class="btn ghost" href="accounts.php">Cash/Bank/Mobile Banking Accounts</a>'
+     . '<a class="btn ghost" href="parties.php">Receivable/Payable</a>'
+     . '<a class="btn ghost" href="purchases.php">Purchase Accounting</a>'
+     . '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="auto_accounting"><button class="btn blue">Auto Accounting চালান</button></form></p>';
+  $modLinks(['ledger_entries']);
+  echo '<div class="card"><h3>Balance Sheet / Cash Flow (সারসংক্ষেপ)</h3>'
+     . '<p>সম্পদ (বাকি+স্টক মূল্য): '.taka((float)$q("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'") + (float)$q("SELECT COALESCE(SUM(stock*cost_price),0) FROM products"))
+     . '<br>দায় (ক্রয় বাকি): '.taka($q("SELECT COALESCE(SUM(due),0) FROM purchases"))
+     . '<br>Cash Flow (আয়−ব্যয়): '.taka((float)$q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='income'") - $expense).'</p></div>';
+} elseif ($tab === 'payments') {
+  echo '<h2>Payment Management</h2>';
+  $cards([['Transaction',$q("SELECT COUNT(*) FROM payment_transactions")],
+    ['Verified',taka($q("SELECT COALESCE(SUM(amount),0) FROM payment_transactions WHERE status='verified'"))],
+    ['Pending Verification',$q("SELECT COUNT(*) FROM payment_transactions WHERE status='pending'")],
+    ['Failed',$q("SELECT COUNT(*) FROM payment_transactions WHERE status='failed'")],
+    ['Refund',taka($q("SELECT COALESCE(SUM(amount),0) FROM payment_transactions WHERE type='refund'"))],
+    ['Withdrawal Pending',$q("SELECT COUNT(*) FROM withdrawals WHERE status='pending'")]]);
+  echo '<p class="tabs">'; foreach (['bkash','nagad','rocket','bank','cod'] as $m)
+    echo '<span class="badge">'.strtoupper($m).': '.taka($q("SELECT COALESCE(SUM(amount),0) FROM payment_transactions WHERE method=?",[$m])).'</span> ';
+  echo '</p>'; $modLinks(['payment_transactions','withdrawals']);
+} elseif ($tab === 'delivery') {
+  echo '<h2>Delivery Management</h2>';
+  $cards([['Delivery Partner',$q("SELECT COUNT(*) FROM delivery_partners WHERE status='active'")],
+    ['Assignment',$q("SELECT COUNT(*) FROM delivery_assignments")],
+    ['On The Way',$q("SELECT COUNT(*) FROM delivery_assignments WHERE status='on_the_way'")],
+    ['Delivered',$q("SELECT COUNT(*) FROM delivery_assignments WHERE status='delivered'")],
+    ['Delivery আয়',taka($q("SELECT COALESCE(SUM(charge),0) FROM delivery_assignments"))]]);
+  $modLinks(['delivery_partners','delivery_assignments']);
+} elseif ($tab === 'marketing') {
+  echo '<h2>Marketing Management</h2>';
+  $cards([['Banner/Slider',$q("SELECT COUNT(*) FROM banners WHERE status='active'")],
+    ['Coupon Active',$q("SELECT COUNT(*) FROM coupons WHERE status='active'")],
+    ['Campaign',$q("SELECT COUNT(*) FROM campaigns")],
+    ['Featured পণ্য',$q("SELECT COUNT(*) FROM products WHERE featured=1")]]);
+  $modLinks(['banners','coupons','campaigns']);
+  echo '<p class="muted">Flash Sale/Discount: Coupon + পণ্যের discount_price; Homepage Section: Banner placement=home।</p>';
+} elseif ($tab === 'support') {
+  echo '<h2>Customer Support Management</h2>';
+  $cards([['Open Ticket',$q("SELECT COUNT(*) FROM support_tickets WHERE status='open'")],
+    ['Complaint',$q("SELECT COUNT(*) FROM support_tickets WHERE type='complaint'")],
+    ['Refund Complaint',$q("SELECT COUNT(*) FROM support_tickets WHERE type='refund'")],
+    ['Dispute',$q("SELECT COUNT(*) FROM support_tickets WHERE type='dispute'")],
+    ['Feedback',$q("SELECT COUNT(*) FROM support_tickets WHERE type='feedback'")]]);
+  $modLinks(['support_tickets','faqs']);
+} elseif ($tab === 'website') {
+  $set = []; foreach ($rows("SELECT * FROM settings") as $r) $set[$r['skey']] = $r['svalue'];
+  echo '<h2>Website & App Management</h2>';
+  $modLinks(['cms_pages','faqs','banners']);
+  echo '<form class="card" method="post">'.csrf_field().'<input type="hidden" name="action" value="settings_save"><h3>Settings</h3>';
+  foreach (['site_name'=>'Site Name','support_whatsapp'=>'Support WhatsApp','support_email'=>'Support Email',
+    'seo_title'=>'SEO Title','seo_description'=>'SEO Description','app_version'=>'App Version',
+    'maintenance_mode'=>'Maintenance Mode (0/1)','merchant_commission_percent'=>'Merchant Commission %',
+    'referral_level1_percent'=>'Referral Level 1 %','referral_level2_percent'=>'Referral Level 2 %',
+    'referral_level3_percent'=>'Referral Level 3 %','vat_percent'=>'VAT %','tax_percent'=>'Tax %'] as $k=>$label)
+    echo '<label>'.e($label).'<input name="set_'.e($k).'" value="'.e($set[$k] ?? '').'"></label>';
+  echo '<button class="btn">সেভ করুন</button><p class="muted">Menu/Homepage: বাম sidebar + Banner; এই settings API দিয়ে APK পড়ে।</p></form>';
+} elseif ($tab === 'employees') {
+  echo '<h2>Employee & Role Management</h2>';
+  $cards([['Employee/Staff',$q("SELECT COUNT(*) FROM staff")],['Branch',$q("SELECT COUNT(*) FROM branches WHERE status='active'")],
+    ['আজ Present',$q("SELECT COUNT(*) FROM attendance WHERE entry_date=CURDATE() AND status='present'")],
+    ['Salary Pending',taka($q("SELECT COALESCE(SUM(amount),0) FROM salary_payments WHERE status='pending'"))]]);
+  echo '<p class="tabs"><a class="btn" href="staff.php">Employee List / Add</a><a class="btn ghost" href="activity-log.php">Employee Activity / Login History</a></p>';
+  $modLinks(['branches','attendance','salary_payments','admin_roles']);
+} elseif ($tab === 'reports') {
+  echo '<h2>Reports & Analytics</h2>';
+  foreach ([['আজ',"DATE(created_at)=CURDATE()"],['সপ্তাহ',"created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)"],
+            ['মাস',"created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)"],['বছর',"created_at>=DATE_SUB(NOW(),INTERVAL 365 DAY)"]] as [$label,$cond]) {
+    echo '<div class="card" style="margin-bottom:12px"><h3>'.e($label).' Report</h3><p>'
+       . 'অর্ডার: <b>'.e($q("SELECT COUNT(*) FROM orders WHERE $cond")).'</b> • বিক্রি: <b>'.taka($q("SELECT COALESCE(SUM(total),0) FROM orders WHERE $cond AND status<>'cancelled'")).'</b>'
+       . ' • বুকিং: <b>'.e($q("SELECT COUNT(*) FROM bookings WHERE $cond")).'</b>'
+       . ' • নতুন ইউজার: <b>'.e($q("SELECT COUNT(*) FROM agents WHERE $cond")).'</b>'
+       . ' • কমিশন: <b>'.taka($q("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE $cond")).'</b></p></div>';
+  }
+  echo '<p class="tabs"><a class="btn" href="index.php?page=reports">Daily Sales Report</a>'
+     . '<a class="btn ghost" href="purchases.php">Purchase Report</a><a class="btn ghost" href="parties.php">Customer/Merchant Due</a></p>';
+  echo '<div class="card"><h3>Top Merchant</h3>';
+  foreach ($rows("SELECT a.name, SUM(o.total) s, COUNT(o.id) c FROM orders o JOIN agents a ON a.id=o.agent_id WHERE o.status<>'cancelled' GROUP BY a.id ORDER BY s DESC LIMIT 10") as $r)
+    echo '<p>'.e($r['name']).' — '.taka($r['s']).' ('.e($r['c']).' অর্ডার)</p>';
+  echo '</div>';
+} elseif ($tab === 'security') {
+  echo '<h2>Security & System Settings</h2>';
+  $cards([['Admin User',$q("SELECT COUNT(*) FROM admins")],['API Token Active',$q("SELECT COUNT(*) FROM api_tokens")],
+    ['Activity Log',$q("SELECT COUNT(*) FROM activity_log")],['Blocked User',$q("SELECT COUNT(*) FROM agents WHERE status='blocked'")]]);
+  echo '<div class="card"><h3>চালু আছে</h3><p>✅ Admin Login (session + CSRF)<br>✅ API Token (agent-wise, APK)<br>'
+     . '✅ Audit/Activity Log — <a href="activity-log.php">দেখুন</a><br>✅ Password Reset OTP (API)<br>'
+     . '✅ SMS/Email/Payment API settings Website ট্যাবে<br>'
+     . '⚠️ 2FA / IP Whitelist / Database Backup: সার্ভার (Hostinger) থেকে — admin থেকে চালু করা যাবে না, honest partial।</p></div>';
+  echo '<div class="card" style="margin-top:12px"><h3>সাম্প্রতিক Login/Activity</h3>';
+  foreach ($rows("SELECT * FROM activity_log ORDER BY id DESC LIMIT 20") as $r)
+    echo '<p><small>'.e($r['created_at']).'</small> '.e($r['actor_type']).' #'.e($r['actor_id']).' — '.e($r['action']).' '.e($r['details']).' <small class="muted">'.e($r['ip']).'</small></p>';
+  echo '</div>';
+} elseif ($tab === 'roles') {
+  echo '<h2>Admin User Role & Permission</h2>';
+  $modLinks(['admin_roles']);
+  echo '<div class="tbl"><table><tr><th>Role</th><th>দায়িত্ব</th><th>Permissions</th></tr>';
+  foreach ($rows("SELECT * FROM admin_roles ORDER BY id") as $r)
+    echo '<tr><td><b>'.e($r['label']).'</b><br><small>'.e($r['name']).'</small></td><td>'.e($r['label']).'</td><td>'.e($r['permissions']).'</td></tr>';
+  echo '</table></div><p class="muted">Multi-Level Approval: Withdrawal/Refund আগে pending, তারপর approve — Payment ট্যাবে। '
+     . 'বর্তমান admin: '.e($a['name']).' ('.e($a['role'] ?? 'admin').')।</p>';
+} elseif ($tab === 'features') {
+  echo '<h2>বিশেষ গুরুত্বপূর্ণ ফিচার — Live Status</h2><div class="card">';
+  $feat = [
+    ['Central Dashboard','dashboard'],['Multi-Service Management','bookings'],
+    ['Multi-Merchant Accounting','accounting'],['Three-Level Referral','referral'],
+    ['Auto Accounting','accounting'],['Multi-Level Approval','payments'],
+    ['Fraud Detection','referral'],['Audit Trail','security'],
+    ['Multi-Branch Management','employees'],['Mobile Responsive (sidebar hide/open)','dashboard']];
+  foreach ($feat as $i => $f)
+    echo '<p>'.($i+1).'. <b>'.e($f[0]).'</b> — ✅ <a href="super-admin.php?tab='.e($f[1]).'">খুলুন</a></p>';
+  echo '</div>';
+} elseif ($tab === 'phases') {
+  echo '<h2>ডেভেলপমেন্টের ধাপ — সব Live</h2><div class="tbl"><table><tr><th>ধাপ</th><th>কাজ</th><th>Status</th></tr>';
+  foreach ([['Phase 1','Dashboard, User, Merchant, Product, Order','dashboard'],
+    ['Phase 2','Booking, Property, Tour & Travel','bookings'],
+    ['Phase 3','Payment, Delivery, Referral','payments'],
+    ['Phase 4','Accounting, VAT, Tax, Reports','accounting'],
+    ['Phase 5','Marketing, Support, Employee','marketing'],
+    ['Phase 6','Security, API, Automation, Analytics','security']] as $p)
+    echo '<tr><td>'.e($p[0]).'</td><td>'.e($p[1]).'</td><td>✅ <a href="super-admin.php?tab='.e($p[2]).'">Live</a></td></tr>';
+  echo '</table></div><p class="muted">APK sync: একই MySQL + API (https://priyodeal.smrabby.com/api/) — admin data APK-te, APK data admin-e।</p>';
+} else {
+  echo '<div class="card">Tab পাওয়া যায়নি।</div>';
+}
+foot();

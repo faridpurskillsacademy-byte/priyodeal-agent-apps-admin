@@ -1898,6 +1898,67 @@ try {
     out(['ok'=>true,'invoice_settings'=>$merged] + $merged);
   }
 
+
+  /* ---------------- Super Admin sync (admin <-> APK, same MySQL) ---------------- */
+  if (in_array($route, ['banners','coupons','faqs','pages','properties','tour-packages','bookings','bookings/create','referrals/me','commissions/me','support','support/create','reviews','reviews/create'], true)) {
+    require_once dirname(__DIR__).'/includes/super.php';
+    pd_super_schema($pdo);
+    $pub = ['banners'=>"SELECT * FROM banners WHERE status='active' ORDER BY `sort`,id",
+            'coupons'=>"SELECT * FROM coupons WHERE status='active' ORDER BY id DESC",
+            'faqs'=>"SELECT * FROM faqs WHERE status='active' ORDER BY `sort`,id",
+            'pages'=>"SELECT * FROM cms_pages WHERE status='published' ORDER BY id",
+            'properties'=>"SELECT * FROM properties WHERE status='approved' ORDER BY id DESC",
+            'tour-packages'=>"SELECT * FROM tour_packages WHERE status='active' ORDER BY id DESC"];
+    if (isset($pub[$route]) && $method === 'GET') out(['ok'=>true,'items'=>$pdo->query($pub[$route])->fetchAll()]);
+    if ($route === 'bookings' && $method === 'GET') {
+      $a = agent_auth();
+      $st = $pdo->prepare("SELECT * FROM bookings WHERE agent_id=? ORDER BY id DESC LIMIT 200");
+      $st->execute([$a['id']]); out(['ok'=>true,'items'=>$st->fetchAll()]);
+    }
+    if (($route === 'bookings' || $route === 'bookings/create') && $method === 'POST') {
+      $a = agent_auth();
+      $type = in_array($in['type'] ?? '', ['doctor','hotel','tour','vehicle','property','event','service'], true) ? $in['type'] : 'service';
+      $pdo->prepare("INSERT INTO bookings(type,agent_id,customer_name,customer_mobile,title,slot_at,total,paid,note) VALUES(?,?,?,?,?,?,?,?,?)")
+        ->execute([$type,$a['id'],alias_str($in,['customer_name','name']),alias_str($in,['customer_mobile','mobile']),
+          alias_str($in,['title']),alias_str($in,['slot_at','date']),money($in['total'] ?? 0),money($in['paid'] ?? 0),alias_str($in,['note'])]);
+      out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Booking created'], 201);
+    }
+    if ($route === 'referrals/me' && $method === 'GET') {
+      $a = agent_auth();
+      $st = $pdo->prepare("SELECT r.*, ag.name referred_name FROM referrals r LEFT JOIN agents ag ON ag.id=r.referred_agent_id WHERE r.agent_id=? ORDER BY r.level,r.id DESC");
+      $st->execute([$a['id']]);
+      out(['ok'=>true,'referral_code'=>'REF'.$a['id'],'items'=>$st->fetchAll()]);
+    }
+    if ($route === 'commissions/me' && $method === 'GET') {
+      $a = agent_auth();
+      $st = $pdo->prepare("SELECT * FROM commissions WHERE agent_id=? ORDER BY id DESC LIMIT 200");
+      $st->execute([$a['id']]); out(['ok'=>true,'items'=>$st->fetchAll()]);
+    }
+    if ($route === 'support' && $method === 'GET') {
+      $a = agent_auth();
+      $st = $pdo->prepare("SELECT * FROM support_tickets WHERE agent_id=? ORDER BY id DESC LIMIT 200");
+      $st->execute([$a['id']]); out(['ok'=>true,'items'=>$st->fetchAll()]);
+    }
+    if (($route === 'support' || $route === 'support/create') && $method === 'POST') {
+      $a = agent_auth();
+      $subject = alias_str($in, ['subject','title']); if (!$subject) fail('subject required');
+      $pdo->prepare("INSERT INTO support_tickets(agent_id,customer_name,customer_mobile,subject,message,type) VALUES(?,?,?,?,?,?)")
+        ->execute([$a['id'],$a['name'] ?? null,$a['mobile'] ?? null,$subject,alias_str($in,['message']),
+          in_array($in['type'] ?? '', ['complaint','question','refund','dispute','merchant','feedback','other'], true) ? $in['type'] : 'other']);
+      out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Ticket created'], 201);
+    }
+    if ($route === 'reviews' && $method === 'GET') {
+      out(['ok'=>true,'items'=>$pdo->query("SELECT * FROM product_reviews WHERE status='approved' ORDER BY id DESC LIMIT 200")->fetchAll()]);
+    }
+    if (($route === 'reviews' || $route === 'reviews/create') && $method === 'POST') {
+      $a = agent_auth();
+      $pdo->prepare("INSERT INTO product_reviews(product_id,agent_id,customer_name,rating,review) VALUES(?,?,?,?,?)")
+        ->execute([(int)($in['product_id'] ?? 0) ?: null,$a['id'],alias_str($in,['customer_name','name']),
+          max(1,min(5,(int)($in['rating'] ?? 5))),alias_str($in,['review','message'])]);
+      out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Review submitted'], 201);
+    }
+  }
+
   out(['ok'=>false,'error'=>'Route not found','routes'=>[
     'health','business-categories','settings','register','login','profile','profile/update','logout',
     'forgot/request','forgot/verify','forgot/reset',
@@ -1908,6 +1969,7 @@ try {
     'cashbook','cashbook/update','cashbook/delete',
     'parties','parties/update','parties/delete','parties/payment','parties/credit',
     'returns','accounts','accounts/update','accounts/delete','invoice-settings',
+    'banners','coupons','faqs','pages','properties','tour-packages','bookings','referrals/me','commissions/me','support','reviews',
   ]], 404);
 } catch (ApiException $ex) {
   if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
