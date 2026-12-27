@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $pdo->prepare("INSERT INTO products(".implode(',',$fields).") VALUES($marks)")->execute(array_values($data));
       }
       log_activity('admin',(int)$a['id'],'product_save',$name);
-      $_SESSION['ok']='পণ্য সেভ হয়েছে (MySQL)।';
+      $_SESSION['ok']='পণ্য সেভ হয়েছে।';
     } elseif ($act==='product_delete') {
       // UI asks confirm (product + agent name); log who deleted what.
       $pid=(int)$_POST['id'];
@@ -111,7 +111,7 @@ if ($page==='dashboard') {
     ['Low / Out of Stock',$qs("SELECT COUNT(*) FROM products WHERE stock<=5 AND stock>0 AND status='active'").' / '.$qs("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
     ['Support Ticket Open',$qs("SELECT COUNT(*) FROM support_tickets WHERE status='open'")],
   ]);
-  echo '<h1>Dashboard <span class="orange">• Live MySQL</span></h1><div class="grid">';
+  echo '<h1>Dashboard</h1><div class="grid">';
   foreach($cards as $c) echo '<div class="card"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div>';
   echo '</div><div class="chart-grid">';
   $sales14=[]; foreach($pdo->query("SELECT DATE(created_at)d,SUM(total)s FROM orders WHERE created_at>=DATE_SUB(CURDATE(),INTERVAL 14 DAY) AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d")->fetchAll() as $r) $sales14[substr($r['d'],5)]=(float)$r['s'];
@@ -132,7 +132,7 @@ if ($page==='dashboard') {
   $rows=$pdo->query("SELECT o.*,a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 10")->fetchAll();
   echo '<div class="tbl"><table><tr><th>#</th><th>এজেন্ট/কাস্টমার</th><th>মোট</th><th>স্ট্যাটাস</th><th>তারিখ</th></tr>';
   foreach($rows as $r) echo '<tr><td><a href="order-detail.php?id='.e($r['id']).'">'.e($r['id']).'</a></td><td>'.e($r['agent']??$r['customer_name']).'</td><td>'.taka($r['total']).'</td><td><span class="badge">'.e($r['status']).'</span></td><td>'.e($r['created_at']).'</td></tr>';
-  if(!$rows) echo '<tr><td colspan="5">এখনো অর্ডার নেই — অ্যাপ থেকে অর্ডার এলে MySQL থেকে এখানে দেখাবে।</td></tr>';
+  if(!$rows) echo '<tr><td colspan="5">এখনো অর্ডার নেই — অ্যাপ থেকে অর্ডার এলে এখানে দেখাবে।</td></tr>';
   echo '</table></div></div>';
 } elseif ($page==='agents') {
   echo '<h1>এজেন্ট</h1>';

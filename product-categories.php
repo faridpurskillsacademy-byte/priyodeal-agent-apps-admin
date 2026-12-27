@@ -50,13 +50,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare("UPDATE categories SET $set WHERE id=?")
             ->execute([...array_values($data), $id]);
         log_activity('admin', (int)$a['id'], 'product_category_update', $name);
-        $_SESSION['ok'] = 'ক্যাটাগরি আপডেট হয়েছে (MySQL)।';
+        $_SESSION['ok'] = 'ক্যাটাগরি আপডেট হয়েছে।';
       } else {
         $marks = implode(',', array_fill(0, count($fields), '?'));
         $pdo->prepare("INSERT INTO categories(" . implode(',', $fields) . ") VALUES($marks)")
             ->execute(array_values($data));
         log_activity('admin', (int)$a['id'], 'product_category_create', $name);
-        $_SESSION['ok'] = 'নতুন ক্যাটাগরি যোগ হয়েছে (MySQL)।';
+        $_SESSION['ok'] = 'নতুন ক্যাটাগরি যোগ হয়েছে।';
       }
     } elseif ($act === 'cat_delete') {
       $id = (int)($_POST['id'] ?? 0);

@@ -6,6 +6,6 @@ return [
   'db_user' => 'YOUR_DB_USER',
   'db_pass' => 'YOUR_DB_PASSWORD',
   'db_charset' => 'utf8mb4',
-  'app_name' => 'PriyoDeal Agent Apps Admin',
+  'app_name' => 'PriyoDeal Admin',
   'timezone' => 'Asia/Dhaka',
 ];

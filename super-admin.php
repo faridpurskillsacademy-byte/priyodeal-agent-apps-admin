@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare("INSERT INTO `{$m['table']}`(`".implode('`,`',$fields)."`) VALUES($marks)")->execute(array_values($data));
       }
       log_activity('admin',(int)$a['id'],'super_crud_save',$_POST['mod'].':'.($id?:'new'));
-      $_SESSION['ok'] = $m['title'].' সেভ হয়েছে (MySQL — APK sync হবে)।';
+      $_SESSION['ok'] = $m['title'].' সেভ হয়েছে।';
     } elseif ($act === 'crud_delete' && isset($modules[$_POST['mod'] ?? ''])) {
       $m = $modules[$_POST['mod']];
       $pdo->prepare("DELETE FROM `{$m['table']}` WHERE id=?")->execute([(int)$_POST['id']]);
@@ -554,7 +554,7 @@ if ($tab === 'dashboard') {
     ['Phase 5','Marketing, Support, Employee','marketing'],
     ['Phase 6','Security, API, Automation, Analytics','security']] as $p)
     echo '<tr><td>'.e($p[0]).'</td><td>'.e($p[1]).'</td><td>✅ <a href="super-admin.php?tab='.e($p[2]).'">Live</a></td></tr>';
-  echo '</table></div><p class="muted">APK sync: একই MySQL + API (https://priyodeal.smrabby.com/api/) — admin data APK-te, APK data admin-e।</p>';
+  echo '</table></div>';
 } else {
   echo '<div class="card">Tab পাওয়া যায়নি।</div>';
 }

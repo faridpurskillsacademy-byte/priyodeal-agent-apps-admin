@@ -36,12 +36,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           SET name_bn=?,name_en=?,slug=?,icon=?,features=?,`sort`=?,status=? WHERE id=?")
           ->execute([...$vals, $id]);
         log_activity('admin', (int)$a['id'], 'business_category_update', $slug);
-        $_SESSION['ok'] = 'ব্যবসার ধরন আপডেট হয়েছে (MySQL)।';
+        $_SESSION['ok'] = 'ব্যবসার ধরন আপডেট হয়েছে।';
       } else {
         $pdo->prepare("INSERT INTO business_categories(name_bn,name_en,slug,icon,features,`sort`,status)
           VALUES(?,?,?,?,?,?,?)")->execute($vals);
         log_activity('admin', (int)$a['id'], 'business_category_create', $slug);
-        $_SESSION['ok'] = 'নতুন ব্যবসার ধরন যোগ হয়েছে (MySQL)।';
+        $_SESSION['ok'] = 'নতুন ব্যবসার ধরন যোগ হয়েছে।';
       }
     } elseif ($act === 'bc_delete') {
       $id = (int)($_POST['id'] ?? 0);

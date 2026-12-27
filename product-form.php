@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       $pdo->prepare("INSERT INTO products(".implode(',',$fields).") VALUES($marks)")->execute(array_values($data));
     }
     log_activity('admin',(int)$a['id'],'product_save',$name);
-    $_SESSION['ok']='পণ্য সেভ হয়েছে (MySQL)।';
+    $_SESSION['ok']='পণ্য সেভ হয়েছে।';
     header('Location: index.php?page=products'); exit;
   } catch (Throwable $ex) { $_SESSION['err']=$ex->getMessage(); header('Location: product-form.php'.($id?'?id='.$id:'')); exit; }
 }

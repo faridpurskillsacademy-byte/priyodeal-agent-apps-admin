@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <div class="login"><form class="card" method="post"><?=csrf_field()?>
 <img class="logo" src="assets/logo.jpg" alt="PriyoDeal">
 <h1 style="text-align:center;color:#0047AB">PriyoDeal Admin</h1>
-<p class="muted" style="text-align:center">সব ডেটা MySQL থেকে আসবে — ব্রাউজারে কোনো ডেটা থাকবে না।</p>
+
 <?php if($err):?><p class="err"><?=e($err)?></p><?php endif;?>
 <label>ইমেইল<input type="email" name="email" required autocomplete="username"></label>
 <label>পাসওয়ার্ড<input type="password" name="password" required autocomplete="current-password"></label>

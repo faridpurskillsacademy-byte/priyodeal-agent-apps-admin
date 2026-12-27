@@ -16,7 +16,7 @@ function pd_sidebar(string $page): void {
     'System Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-cms','super-admin.php?tab=website&mod=cms_pages','Pages / SEO / Policy'],['super-security','super-admin.php?tab=security','Security / Backup / Logs'],['activity-log','activity-log.php','Activity Logs']],
   ];
   $curTab = $_GET['tab'] ?? '';
-  echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN<small>Super Admin Panel</small></span></div>';
+  echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN</span></div>';
   echo '<nav class="side-nav">';
   foreach ($groups as $g => $links) {
     $groupOn = false;
@@ -40,7 +40,7 @@ function head(string $title, string $page=''): void {
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
-       . '<div class="brand"><span>PriyoDeal Admin<br><small>Agent Apps • MySQL Live • APK Sync</small></span></div>'
+       . '<div class="brand"><span>PriyoDeal Admin</span></div>'
        . '<a class="top-logout" href="logout.php">লগআউট ('.e($a['name']).')</a></header>';
     echo '<script>(function(){var b=document.body;try{if(localStorage.getItem("pdSide")==="hide"&&innerWidth>900)b.classList.add("side-hide")}catch(e){}'
        . 'function t(){if(innerWidth<=900){b.classList.toggle("side-open")}else{b.classList.toggle("side-hide");try{localStorage.setItem("pdSide",b.classList.contains("side-hide")?"hide":"open")}catch(e){}}}'
