@@ -50,7 +50,7 @@ function head(string $title, string $page=''): void {
   }
   echo '<main class="wrap">';
 }
-function foot(): void { echo "<script>(function(){document.querySelectorAll('select.pd-searchable,select[name$=\"_id\"]').forEach(function(sel){if(sel.dataset.pdSearch)return;sel.dataset.pdSearch=1;var inp=document.createElement('input');inp.type='search';inp.placeholder='Search...';inp.className='pd-select-search';sel.parentNode.insertBefore(inp,sel);inp.addEventListener('input',function(){var q=inp.value.toLowerCase();Array.prototype.forEach.call(sel.options,function(o){o.hidden=q!==''&&o.text.toLowerCase().indexOf(q)===-1&&o.value!==''});});});})();</script>"; echo '</main><footer>PriyoDeal | <?php echo date('Y'); ?></footer>'; echo "<script>(function(){
+function foot(): void { echo "<script>(function(){document.querySelectorAll('select.pd-searchable,select[name$=\"_id\"]').forEach(function(sel){if(sel.dataset.pdSearch)return;sel.dataset.pdSearch=1;var inp=document.createElement('input');inp.type='search';inp.placeholder='Search...';inp.className='pd-select-search';sel.parentNode.insertBefore(inp,sel);inp.addEventListener('input',function(){var q=inp.value.toLowerCase();Array.prototype.forEach.call(sel.options,function(o){o.hidden=q!==''&&o.text.toLowerCase().indexOf(q)===-1&&o.value!==''});});});})();</script>"; echo '</main><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>(function(){
 /* Dot (⋯) action menu: hide table Edit/Delete/all action buttons behind dot */
 document.querySelectorAll('table td').forEach(function(td){
   var btns=td.querySelectorAll('a.btn,button.btn');
