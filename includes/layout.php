@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=globalattr27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=dotimg27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -50,7 +50,68 @@ function head(string $title, string $page=''): void {
   }
   echo '<main class="wrap">';
 }
-function foot(): void { echo '</main><footer>PriyoDeal • Shop • Book • Save More<br>Developed by Md. Rabby Islam</footer></body></html>'; }
+function foot(): void { echo '</main><footer>PriyoDeal • Shop • Book • Save More<br>Developed by Md. Rabby Islam</footer>'; echo "<script>(function(){
+/* Dot (⋯) action menu: hide table Edit/Delete/all action buttons behind dot */
+document.querySelectorAll('table td').forEach(function(td){
+  var btns=td.querySelectorAll('a.btn,button.btn');
+  if(!btns.length) return;
+  if(td.querySelector('select,textarea,input:not([type=hidden])')) return;
+  var wrap=document.createElement('span'); wrap.className='pd-actions';
+  var dot=document.createElement('button'); dot.type='button'; dot.className='pd-dot'; dot.innerHTML='&#8943;';
+  dot.setAttribute('aria-label','Actions'); dot.setAttribute('aria-haspopup','true'); dot.setAttribute('aria-expanded','false');
+  var menu=document.createElement('span'); menu.className='pd-action-menu';
+  while(td.firstChild) menu.appendChild(td.firstChild);
+  wrap.appendChild(dot); wrap.appendChild(menu); td.appendChild(wrap); td.classList.add('pd-action-cell');
+  dot.addEventListener('click',function(ev){
+    ev.stopPropagation();
+    var open=wrap.classList.contains('open');
+    document.querySelectorAll('.pd-actions.open').forEach(function(o){o.classList.remove('open','up');o.querySelector('.pd-dot').setAttribute('aria-expanded','false')});
+    if(!open){
+      wrap.classList.add('open'); dot.setAttribute('aria-expanded','true');
+      var r=menu.getBoundingClientRect();
+      if(r.bottom>innerHeight-10) wrap.classList.add('up');
+    }
+  });
+  menu.addEventListener('click',function(ev){ ev.stopPropagation(); });
+});
+document.addEventListener('click',function(){
+  document.querySelectorAll('.pd-actions.open').forEach(function(o){o.classList.remove('open','up')});
+});
+document.addEventListener('keydown',function(ev){
+  if(ev.key==='Escape') document.querySelectorAll('.pd-actions.open').forEach(function(o){o.classList.remove('open','up')});
+});
+/* Image preview beside field + remove x at top corner (single + multiple) */
+document.querySelectorAll('.pd-img-field input[type=file]').forEach(function(inp){
+  inp.addEventListener('change',function(){
+    var label=inp.closest('label'); if(!label) return;
+    var flag=label.querySelector('.pd-img-remove-flag'); if(flag) flag.value='0';
+    if(inp.multiple){
+      var box=label.querySelector('.pd-img-previews'); if(!box) return;
+      Array.prototype.forEach.call(inp.files,function(f){
+        var sp=document.createElement('span'); sp.className='pd-img-preview pd-new';
+        sp.innerHTML='<img alt=\"\"><button type=\"button\" class=\"pd-img-remove\" title=\"Remove\">&times;</button>';
+        sp.querySelector('img').src=URL.createObjectURL(f); box.appendChild(sp);
+      });
+    }else if(inp.files[0]){
+      var prev=label.querySelector('.pd-img-preview'); if(!prev) return;
+      prev.querySelector('img').src=URL.createObjectURL(inp.files[0]); prev.style.display='';
+    }
+  });
+});
+document.addEventListener('click',function(ev){
+  var rm=ev.target.closest('.pd-img-remove'); if(!rm) return;
+  ev.preventDefault();
+  var prev=rm.closest('.pd-img-preview'), label=rm.closest('label');
+  var hidden=prev?prev.querySelector('input[type=hidden][data-url]'):null;
+  if(hidden){ hidden.value=hidden.getAttribute('data-url'); hidden.disabled=false; prev.style.display='none'; return; }
+  if(prev && prev.classList.contains('pd-new')){ prev.remove(); return; }
+  if(label){
+    var flag=label.querySelector('.pd-img-remove-flag'); if(flag) flag.value='1';
+    var inp=label.querySelector('input[type=file]'); if(inp) inp.value='';
+  }
+  if(prev) prev.style.display='none';
+});
+})();</script>"; echo '</body></html>'; }
 function flash(): void { if(!empty($_SESSION['ok'])){echo '<p class="ok">'.e($_SESSION['ok']).'</p>';unset($_SESSION['ok']);} if(!empty($_SESSION['err'])){echo '<p class="err">'.e($_SESSION['err']).'</p>';unset($_SESSION['err']);} }
 
 /* ---------- Defensive schema helpers ----------

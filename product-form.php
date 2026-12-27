@@ -4,6 +4,7 @@ require_once __DIR__.'/includes/business_categories.php';
 require_once __DIR__.'/includes/product_attributes.php';
 require_once __DIR__.'/includes/upload.php';
 $a=require_admin(); $pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo);
+if (!pd_has_col($pdo,'products','gallery_images')) { try{$pdo->exec("ALTER TABLE products ADD COLUMN gallery_images TEXT NULL");}catch(Throwable $ex){} }
 $id=(int)($_GET['id']??$_POST['id']??0);
 if ($_SERVER['REQUEST_METHOD']==='POST') {
   csrf_check();
@@ -20,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       } else $data['category_id']=null;
     }
     if (pd_has_col($pdo,'products','image_url')) { $ex=null; if($id){$st=$pdo->prepare("SELECT image_url FROM products WHERE id=?");$st->execute([$id]);$ex=$st->fetchColumn()?:null;} $data['image_url']=pd_handle_image_upload('image_file','products',$ex); }
+    if (pd_has_col($pdo,'products','gallery_images')) { $exG=[]; if($id){$st=$pdo->prepare("SELECT gallery_images FROM products WHERE id=?");$st->execute([$id]);$gj=$st->fetchColumn();$exG=$gj?(json_decode($gj,true)?:[]):[];} $data['gallery_images']=json_encode(pd_handle_images_upload('gallery_files','products-gallery',$exG)); }
     foreach (['batch_no','size','color','brand','shade','weight','barcode'] as $f)
       if (pd_has_col($pdo,'products',$f)) $data[$f]=trim($_POST[$f]??'')?:null;
     if (pd_has_col($pdo,'products','expiry_date')) {
@@ -63,6 +65,7 @@ if (in_array('category_id',$pCols,true) && pd_table_exists($pdo,'categories')) {
   echo '</select></label>';
 }
 if (in_array('image_url',$pCols,true)) pd_image_field('image_file','পণ্যের ছবি',$edit['image_url']??null);
+if (in_array('gallery_images',$pCols,true)) pd_images_field('gallery_files','পণ্যের গ্যালারি ছবি',!empty($edit['gallery_images'])?(json_decode($edit['gallery_images'],true)?:[]):[]);
 echo '<label>SKU<input name="sku" value="'.e($edit['sku']??'').'"></label><label>দাম ৳<input type="number" step="0.01" name="price" required value="'.e($edit['price']??'').'"></label>';
 echo '<label>কেনা দাম ৳<input type="number" step="0.01" name="cost_price" value="'.e($edit['cost_price']??'0').'"></label><label>স্টক<input type="number" name="stock" value="'.e($edit['stock']??'0').'"></label>';
 echo '<label>Unit (Global)<select name="unit">'; pd_attr_options($pdo,'unit',$edit['unit']??'pcs'); echo '</select></label>';
