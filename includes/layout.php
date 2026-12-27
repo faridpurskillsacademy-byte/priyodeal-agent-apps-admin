@@ -19,11 +19,16 @@ function pd_sidebar(string $page): void {
   echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN<small>Super Admin Panel</small></span></div>';
   echo '<nav class="side-nav">';
   foreach ($groups as $g => $links) {
-    echo '<div class="side-group">'.e($g).'</div>';
+    $groupOn = false;
+    foreach ($links as [$key,$href,$label]) {
+      if (($page === $key) || ($page === 'super-admin' && str_contains($href, 'tab='.$curTab) && $curTab !== '')) $groupOn = true;
+    }
+    echo '<details class="side-parent"'.($groupOn?' open':'').'><summary class="side-group'.($groupOn?' on':'').'">'.e($g).'<span class="chev">›</span></summary><div class="side-children">';
     foreach ($links as [$key,$href,$label]) {
       $on = ($page === $key) || ($page === 'super-admin' && str_contains($href, 'tab='.$curTab) && $curTab !== '');
       echo '<a class="side-link'.($on?' on':'').'" href="'.e($href).'">'.e($label).'</a>';
     }
+    echo '</div></details>';
   }
   echo '</nav><div class="side-foot">'.e($a['name']).'<br><a href="logout.php">লগআউট</a></div></aside>';
   echo '<div class="side-overlay" id="pdOverlay"></div>';
@@ -31,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=super1"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=pro2"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -40,7 +45,8 @@ function head(string $title, string $page=''): void {
     echo '<script>(function(){var b=document.body;try{if(localStorage.getItem("pdSide")==="hide"&&innerWidth>900)b.classList.add("side-hide")}catch(e){}'
        . 'function t(){if(innerWidth<=900){b.classList.toggle("side-open")}else{b.classList.toggle("side-hide");try{localStorage.setItem("pdSide",b.classList.contains("side-hide")?"hide":"open")}catch(e){}}}'
        . 'document.getElementById("pdToggle").addEventListener("click",t);'
-       . 'document.getElementById("pdOverlay").addEventListener("click",function(){b.classList.remove("side-open")});})();</script>';
+       . 'document.getElementById("pdOverlay").addEventListener("click",function(){b.classList.remove("side-open")});'
+       . 'var parents=document.querySelectorAll(".side-parent");parents.forEach(function(d){d.addEventListener("toggle",function(){if(d.open){parents.forEach(function(o){if(o!==d)o.open=false})}})});})();</script>';
   }
   echo '<main class="wrap">';
 }
