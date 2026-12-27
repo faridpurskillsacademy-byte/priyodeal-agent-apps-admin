@@ -161,7 +161,7 @@ main.wrap.pd-loading::after{content:"";position:fixed;top:76px;right:22px;width:
 .prod-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;line-height:1.35}
 .prod-name b{font-size:15px}
 .prod-bn{color:#5b6b82;font-size:13px;margin-top:1px}
-".prod-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.prod-meta{display:flex;flex-wrap:wrap;gap:8px 8px;margin-top:8px}
 .prod-meta .pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.45;word-break:break-word;border:1px solid transparent}
 .prod-meta .pill-category{background:#e8f0fe;color:#1a56db;border-color:#c7dbfc}
 .prod-meta .pill-size{background:#e6f7ec;color:#147a3d;border-color:#bfe8cd}
