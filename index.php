@@ -91,7 +91,27 @@ if ($page==='dashboard') {
     ['ক্যাশ আয়',taka($q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='income'"))],
     ['ক্যাশ ব্যয়',taka($q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense'"))],
   ];
-  echo '<h1>ড্যাশবোর্ড <span class="orange">• Live MySQL</span></h1><div class="grid">';
+  // Merged Super Dashboard stats (safe: missing table = 0)
+  $qs=function($sql)use($pdo){try{return $pdo->query($sql)->fetchColumn();}catch(Throwable $ex){return 0;}};
+  $salesAll=(float)$qs("SELECT COALESCE(SUM(total),0) FROM orders WHERE status<>'cancelled'");
+  $expenseAll=(float)$qs("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense'");
+  $cards=array_merge($cards,[
+    ['মোট গ্রাহক (Party)',$qs("SELECT COUNT(*) FROM parties WHERE type='customer'")],
+    ['মোট মার্চেন্ট',$qs("SELECT COUNT(*) FROM agents WHERE account_type='business'")],
+    ['মোট সার্ভিস/বুকিং',$qs("SELECT COUNT(*) FROM bookings")],
+    ['আজকের অর্ডার',$qs("SELECT COUNT(*) FROM orders WHERE DATE(created_at)=CURDATE()")],
+    ['আজকের বুকিং',$qs("SELECT COUNT(*) FROM bookings WHERE DATE(created_at)=CURDATE()")],
+    ['মোট কমিশন আয় (approved)',taka($qs("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='approved'"))],
+    ['Referral আয় (pending)',taka($qs("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='pending'"))],
+    ['মোট লাভ (বিক্রি−খরচ)',taka($salesAll-$expenseAll)],
+    ['পেমেন্ট পেন্ডিং (বাকি)',taka($qs("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'"))],
+    ['রিফান্ড পেন্ডিং',taka($qs("SELECT COALESCE(SUM(refund_amount),0) FROM product_returns"))],
+    ['নতুন গ্রাহক (৭ দিন)',$qs("SELECT COUNT(*) FROM parties WHERE created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")],
+    ['Blocked ইউজার',$qs("SELECT COUNT(*) FROM agents WHERE status='blocked'")],
+    ['Low / Out of Stock',$qs("SELECT COUNT(*) FROM products WHERE stock<=5 AND stock>0 AND status='active'").' / '.$qs("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
+    ['Support Ticket Open',$qs("SELECT COUNT(*) FROM support_tickets WHERE status='open'")],
+  ]);
+  echo '<h1>Dashboard <span class="orange">• Live MySQL</span></h1><div class="grid">';
   foreach($cards as $c) echo '<div class="card"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div>';
   echo '</div><div class="chart-grid">';
   $sales14=[]; foreach($pdo->query("SELECT DATE(created_at)d,SUM(total)s FROM orders WHERE created_at>=DATE_SUB(CURDATE(),INTERVAL 14 DAY) AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d")->fetchAll() as $r) $sales14[substr($r['d'],5)]=(float)$r['s'];
@@ -102,6 +122,12 @@ if ($page==='dashboard') {
   pd_chart_bars('পেমেন্ট মেথড অনুযায়ী অর্ডার',$byPay);
   $top=[]; try{ foreach($pdo->query("SELECT product_name,SUM(subtotal)s FROM order_items GROUP BY product_name ORDER BY s DESC LIMIT 8")->fetchAll() as $r) $top[$r['product_name']]=(float)$r['s']; }catch(Throwable $ex){}
   pd_chart_bars('Top পণ্য (বিক্রি)',$top,true);
+  $sales30=[]; try{foreach($pdo->query("SELECT DATE(created_at)d,SUM(total)s FROM orders WHERE created_at>=DATE_SUB(CURDATE(),INTERVAL 30 DAY) AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d")->fetchAll() as $r) $sales30[substr($r['d'],5)]=(float)$r['s'];}catch(Throwable $ex){}
+  pd_chart_bars('বিক্রয় ও আয়ের গ্রাফ (শেষ ৩০ দিন)',$sales30,true);
+  $byBook=[]; try{foreach($pdo->query("SELECT type,COUNT(*)c FROM bookings GROUP BY type ORDER BY c DESC")->fetchAll() as $r) $byBook[$r['type']]=(int)$r['c'];}catch(Throwable $ex){}
+  pd_chart_bars('বুকিং টাইপ অনুযায়ী',$byBook);
+  $byAgent=[]; foreach($pdo->query("SELECT account_type,COUNT(*)c FROM agents GROUP BY account_type")->fetchAll() as $r) $byAgent[$r['account_type']]=(int)$r['c'];
+  pd_chart_bars('ইউজার টাইপ অনুযায়ী',$byAgent);
   echo '</div><div class="card" style="margin-top:14px"><h2>সাম্প্রতিক অর্ডার</h2>';
   $rows=$pdo->query("SELECT o.*,a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 10")->fetchAll();
   echo '<div class="tbl"><table><tr><th>#</th><th>এজেন্ট/কাস্টমার</th><th>মোট</th><th>স্ট্যাটাস</th><th>তারিখ</th></tr>';

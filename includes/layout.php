@@ -3,7 +3,7 @@ require_once __DIR__ . '/auth.php';
 function pd_sidebar(string $page): void {
   $a = admin(); if (!$a) return;
   $groups = [
-    'Dashboard' => [['dashboard','index.php?page=dashboard','Overview'],['super-dashboard','super-admin.php?tab=dashboard','Super Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
+    'Dashboard' => [['dashboard','index.php?page=dashboard','Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
     'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['agents','index.php?page=agents','Agents / Service Providers'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
     'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Product Categories'],['product-sizes','product-attributes.php?type=size','Product Sizes'],['product-units','product-attributes.php?type=unit','Product Units'],['product-brands','product-attributes.php?type=brand','Product Brands'],['product-weights','product-attributes.php?type=weight','Product Weights'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
     'Booking Management' => [['super-bookings','super-admin.php?tab=bookings&mod=bookings','All Bookings'],['super-property','super-admin.php?tab=property&mod=properties','Property'],['super-tour','super-admin.php?tab=tour&mod=tour_packages','Tour & Travel']],

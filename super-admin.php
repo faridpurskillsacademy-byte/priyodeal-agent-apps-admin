@@ -8,6 +8,7 @@ $a = require_admin();
 $pdo = db();
 pd_super_schema($pdo);
 $tab = $_GET['tab'] ?? 'dashboard';
+if ($tab === 'dashboard' && empty($_GET['mod'])) { header('Location: index.php?page=dashboard'); exit; } // merged into single Dashboard
 $mod = $_GET['mod'] ?? '';
 $modules = pd_modules();
 $q = function (string $sql, array $p = []) use ($pdo) {
