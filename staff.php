@@ -39,7 +39,7 @@ $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=s.agent_id" : '';
 
 echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (নাম/মোবাইল/রোল)<input name="q" value="'.e($q).'"></label>';
-if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
+if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 if ($has('status')) {
   echo '<label>স্ট্যাটাস<select name="status"><option value="">সব</option>'
      . '<option value="active"'.($status === 'active' ? ' selected' : '').'>Active</option>'
@@ -66,7 +66,7 @@ if ($has('salary')) {
 echo '</div>';
 
 echo '<div class="tbl"><table><tr><th>নাম</th>'
-   . ($hasAgent ? '<th>এজেন্ট / দোকান</th>' : '')
+   . ($hasAgent ? '<th>মার্চেন্ট / দোকান</th>' : '')
    . '<th>মোবাইল</th>'
    . ($has('role') ? '<th>রোল</th>' : '')
    . ($permCol ? '<th>পারমিশন</th>' : '')

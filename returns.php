@@ -40,7 +40,7 @@ $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=r.agent_id" : '';
 
 echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন<input name="q" value="'.e($q).'"></label>';
-if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
+if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 if ($has('status')) echo '<label>স্ট্যাটাস<input name="status" value="'.e($status).'" placeholder="pending / approved / rejected"></label>';
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="returns.php">Clear</a></div></form>';
 
@@ -56,7 +56,7 @@ echo '<div class="grid" style="margin-bottom:14px">'
    . '</div>';
 
 echo '<div class="tbl"><table><tr><th>#</th><th>অর্ডার</th><th>পণ্য / কাস্টমার</th>'
-   . ($hasAgent ? '<th>এজেন্ট</th>' : '')
+   . ($hasAgent ? '<th>মার্চেন্ট</th>' : '')
    . '<th>পরিমাণ (qty)</th><th>রিফান্ড</th><th>কারণ</th><th>স্ট্যাটাস</th><th>তারিখ</th></tr>';
 foreach ($rows as $r) {
   $orderId = pd_first($r, ['order_id']);

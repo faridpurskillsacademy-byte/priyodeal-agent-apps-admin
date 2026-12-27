@@ -617,7 +617,17 @@ try {
                  trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null,
                  $acctType, $bcId]);
     $agentId = (int)$pdo->lastInsertId();
-    out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,
+    $merchantId = null;
+    if ($acctType === 'business') {
+      try {
+        $cols = $pdo->query("SHOW COLUMNS FROM agents LIKE 'merchant_id'")->fetchAll();
+        if (!$cols) $pdo->exec("ALTER TABLE agents ADD COLUMN merchant_id VARCHAR(20) NULL");
+        try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_merchant_id (merchant_id)"); } catch (Throwable $ex) {}
+        $merchantId = 'PD-M-' . str_pad((string)$agentId, 6, '0', STR_PAD_LEFT);
+        $pdo->prepare("UPDATE agents SET merchant_id=? WHERE id=?")->execute([$merchantId, $agentId]);
+      } catch (Throwable $ex) { $merchantId = null; }
+    }
+    out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,'merchant_id'=>$merchantId,
          'account_type'=>$acctType,
          'business_category_id'=>$bcId,
          'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);

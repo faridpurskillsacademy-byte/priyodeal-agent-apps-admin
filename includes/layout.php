@@ -4,7 +4,7 @@ function pd_sidebar(string $page): void {
   $a = admin(); if (!$a) return;
   $groups = [
     'Dashboard' => [['dashboard','index.php?page=dashboard','Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
-    'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['agents','index.php?page=agents','Agents / Service Providers'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
+    'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
     'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Product Categories'],['product-sizes','product-attributes.php?type=size','Product Sizes'],['product-units','product-attributes.php?type=unit','Product Units'],['product-brands','product-attributes.php?type=brand','Product Brands'],['product-weights','product-attributes.php?type=weight','Product Weights'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
     'Booking Management' => [['super-bookings','super-admin.php?tab=bookings&mod=bookings','All Bookings'],['super-property','super-admin.php?tab=property&mod=properties','Property'],['super-tour','super-admin.php?tab=tour&mod=tour_packages','Tour & Travel']],
     'Referral & Affiliate' => [['super-referral','super-admin.php?tab=referral&mod=referrals','Referral Users'],['super-commissions','super-admin.php?tab=referral&mod=commissions','Commissions'],['super-withdrawals','super-admin.php?tab=referral&mod=withdrawals','Withdrawals']],
@@ -161,12 +161,26 @@ function pd_not_migrated(string $title, string $table): void {
      . '<p class="muted">এই ফিচারের ডাটাবেজ টেবিল (<b>'.e($table).'</b>) এখনো তৈরি হয়নি / মাইগ্রেশন বাকি আছে। '
      . 'মাইগ্রেশন হয়ে গেলে এখানে ডেটা অটোমেটিক দেখাবে — নতুন করে কিছু করতে হবে না।</p></div>';
 }
-/** Agent <select> options for filter forms (value = agent id, 0 = all). */
+/** Unique merchant ID: PD-M-000001 (business accounts). Backfills existing, no data delete. */
+function pd_merchant_code(int $id): string { return 'PD-M-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT); }
+function pd_ensure_merchant_id(PDO $pdo): void {
+  static $done=false; if($done) return; $done=true;
+  if (!pd_table_exists($pdo,'agents')) return;
+  try {
+    if (!pd_has_col($pdo,'agents','merchant_id')) $pdo->exec("ALTER TABLE agents ADD COLUMN merchant_id VARCHAR(20) NULL");
+    try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_merchant_id (merchant_id)"); } catch (Throwable $ex) {}
+    $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PD-M-',LPAD(id,6,'0')) WHERE account_type='business' AND (merchant_id IS NULL OR merchant_id='')");
+  } catch (Throwable $ex) {}
+}
+/** Merchant <select> options for filter forms (value = merchant id, 0 = all). */
 function pd_agent_options(PDO $pdo, int $selected): void {
-  echo '<option value="0">সব এজেন্ট</option>';
+  echo '<option value="0">সব মার্চেন্ট</option>';
   if (!pd_table_exists($pdo, 'agents')) return;
-  foreach ($pdo->query("SELECT id,name,shop_name FROM agents ORDER BY name")->fetchAll() as $r) {
-    $label = $r['name'] . (!empty($r['shop_name']) ? ' ('.$r['shop_name'].')' : '');
+  pd_ensure_merchant_id($pdo);
+  $hasMid = pd_has_col($pdo,'agents','merchant_id');
+  $sql = "SELECT id,name,shop_name".($hasMid?",merchant_id":"")." FROM agents WHERE account_type='business' ORDER BY name";
+  foreach ($pdo->query($sql)->fetchAll() as $r) {
+    $label = (!empty($r['merchant_id']) ? $r['merchant_id'].' — ' : '') . $r['name'] . (!empty($r['shop_name']) ? ' ('.$r['shop_name'].')' : '');
     echo '<option value="'.e($r['id']).'"'.((int)$r['id'] === $selected ? ' selected' : '').'>'.e($label).'</option>';
   }
 }

@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Agents use it: soft delete only, so their category/features stay intact.
         $pdo->prepare("UPDATE business_categories SET status='inactive' WHERE id=?")->execute([$id]);
         log_activity('admin', (int)$a['id'], 'business_category_soft_delete', $row['slug']);
-        $_SESSION['ok'] = $used.' জন এজেন্ট এই ধরন ব্যবহার করছে — তাই মুছে না ফেলে Inactive করা হয়েছে। নতুন রেজিস্ট্রেশনে আর দেখাবে না।';
+        $_SESSION['ok'] = $used.' জন মার্চেন্ট এই ধরন ব্যবহার করছে — তাই মুছে না ফেলে Inactive করা হয়েছে। নতুন রেজিস্ট্রেশনে আর দেখাবে না।';
       } else {
         $pdo->prepare("DELETE FROM business_categories WHERE id=?")->execute([$id]);
         log_activity('admin', (int)$a['id'], 'business_category_delete', $row['slug']);
@@ -79,7 +79,7 @@ $editFeatures = $edit ? bc_decode_features($edit['features']) : bc_decode_featur
   json_encode(['pos','inventory','purchase','cashbook','staff','online_store','barcode','supplier','reports']));
 
 echo '<h1>ব্যবসার ধরন <span class="orange">• Business Categories</span></h1>';
-echo '<p class="muted">অ্যাপে রেজিস্ট্রেশনের সময় এজেন্ট এই তালিকা থেকে নিজের ব্যবসার ধরন বেছে নেয়। '
+echo '<p class="muted">অ্যাপে রেজিস্ট্রেশনের সময় মার্চেন্ট এই তালিকা থেকে নিজের ব্যবসার ধরন বেছে নেয়। '
    . 'কোন ধরনে কোন ফিচার (POS, স্টক, মেয়াদ ইত্যাদি) দেখাবে, তা এখান থেকে ঠিক করা যায়।</p>';
 echo '<p><a class="btn" href="business-categories.php?add=1">+ Add New Business Category</a></p>';
 $showForm = $edit || !empty($_GET['add']);
@@ -115,7 +115,7 @@ if(in_array($_GET['status']??'',['active','inactive'],true)){$where[]='bc.status
 $st=$pdo->prepare("SELECT bc.*, COUNT(a.id) agents_count FROM business_categories bc LEFT JOIN agents a ON a.business_category_id = bc.id WHERE ".implode(' AND ',$where)." GROUP BY bc.id ORDER BY bc.`sort` ASC, bc.id ASC");
 $st->execute($pp); $rows=$st->fetchAll();
 pd_result_count(count($rows));
-echo '<div class="tbl"><table><tr><th>ব্যবসার ধরন</th><th>ফিচার</th><th>এজেন্ট</th><th></th></tr>';
+echo '<div class="tbl"><table><tr><th>ব্যবসার ধরন</th><th>ফিচার</th><th>মার্চেন্ট</th><th></th></tr>';
 foreach ($rows as $r) {
   echo '<tr><td><b>'.e($r['icon']).' '.e($r['name_bn']).'</b><br>'.e($r['name_en'])
      . ' <small class="muted">'.e($r['slug']).'</small>'

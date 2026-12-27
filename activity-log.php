@@ -135,7 +135,7 @@ if (pd_table_exists($pdo, 'cashbook')) {
 usort($feed, function ($x, $y) { return strcmp($y['time'], $x['time']); });
 $feed = array_slice($feed, 0, 100);
 
-echo '<div class="tbl"><table><tr><th>ধরন</th><th>বিস্তারিত</th><th>এজেন্ট</th><th>সময়</th></tr>';
+echo '<div class="tbl"><table><tr><th>ধরন</th><th>বিস্তারিত</th><th>মার্চেন্ট</th><th>সময়</th></tr>';
 foreach ($feed as $f) {
   echo '<tr><td><span class="badge">'.e($f['kind']).'</span></td>'
      . '<td><a href="'.e($f['link']).'">'.e($f['text']).'</a></td>'

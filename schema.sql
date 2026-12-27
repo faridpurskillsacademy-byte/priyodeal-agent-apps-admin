@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS business_categories(
  INDEX idx_bc_status_sort(status, `sort`)) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS agents(
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ merchant_id VARCHAR(20) NULL UNIQUE,
  name VARCHAR(120) NOT NULL, mobile VARCHAR(30) NOT NULL UNIQUE, email VARCHAR(190) NULL UNIQUE,
  password_hash VARCHAR(255) NOT NULL, shop_name VARCHAR(190) NULL, address TEXT NULL,
  account_type ENUM('personal','business') NOT NULL DEFAULT 'business',

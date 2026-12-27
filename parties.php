@@ -23,7 +23,7 @@ if (!pd_table_exists($pdo, 'parties')) {
       . " WHERE o.due>0 AND o.status<>'cancelled'"
       . " GROUP BY o.customer_name, o.customer_mobile" . ($hasAgent ? ", ag.name" : "")
       . " ORDER BY due DESC LIMIT 100")->fetchAll();
-    echo '<div class="tbl"><table><tr><th>কাস্টমার</th>' . ($hasAgent ? '<th>এজেন্ট</th>' : '')
+    echo '<div class="tbl"><table><tr><th>কাস্টমার</th>' . ($hasAgent ? '<th>মার্চেন্ট</th>' : '')
        . '<th>অর্ডার</th><th>পাওনা</th></tr>';
     foreach ($rows as $r) {
       echo '<tr><td><b>'.pd_show($r, ['customer_name']).'</b><br><small class="muted">'
@@ -46,7 +46,7 @@ if (!pd_table_exists($pdo, 'parties')) {
       . " FROM purchases p" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : "")
       . " WHERE p.due>0 GROUP BY p.supplier_name" . ($hasAgent ? ", ag.name" : "")
       . " ORDER BY due DESC LIMIT 100")->fetchAll();
-    echo '<div class="tbl"><table><tr><th>সরবরাহকারী</th>' . ($hasAgent ? '<th>এজেন্ট</th>' : '')
+    echo '<div class="tbl"><table><tr><th>সরবরাহকারী</th>' . ($hasAgent ? '<th>মার্চেন্ট</th>' : '')
        . '<th>ক্রয়</th><th>দেনা</th></tr>';
     foreach ($rows as $r) {
       echo '<tr><td><b>'.pd_show($r, ['supplier_name']).'</b></td>'
@@ -89,7 +89,7 @@ $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : '';
 
 echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (নাম/মোবাইল)<input name="q" value="'.e($q).'"></label>';
-if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
+if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 if ($typeCol) {
   echo '<label>ধরন<select name="type"><option value="">সব</option>';
   foreach (['customer' => 'কাস্টমার (পাওনা)', 'supplier' => 'সরবরাহকারী (দেনা)'] as $v => $label) {
@@ -118,7 +118,7 @@ echo '<div class="grid" style="margin-bottom:14px">'
    . '</div>';
 
 echo '<div class="tbl"><table><tr><th>নাম</th><th>ধরন</th>'
-   . ($hasAgent ? '<th>এজেন্ট</th>' : '')
+   . ($hasAgent ? '<th>মার্চেন্ট</th>' : '')
    . '<th>মোবাইল</th><th>বাকি / ব্যালান্স</th><th>তারিখ</th></tr>';
 foreach ($rows as $r) {
   echo '<tr><td><b>'.pd_show($r, ['name', 'party_name']).'</b>'

@@ -6,7 +6,7 @@ require_once __DIR__.'/includes/super.php';
 require_once __DIR__.'/includes/upload.php';
 $a = require_admin();
 $pdo = db();
-pd_super_schema($pdo);
+pd_super_schema($pdo); pd_ensure_merchant_id($pdo);
 $tab = $_GET['tab'] ?? 'dashboard';
 if ($tab === 'dashboard' && empty($_GET['mod'])) { header('Location: index.php?page=dashboard'); exit; } // merged into single Dashboard
 $mod = $_GET['mod'] ?? '';
@@ -155,7 +155,7 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
       echo '<select name="'.e($f).'" class="pd-searchable"><option value="">— Select —</option>';
       try {
         $cols = pd_columns($pdo, $tbl);
-        $labelCols = array_values(array_intersect(['name','title','customer_name','shop_name','mobile','phone','code','subject'], $cols));
+        $labelCols = array_values(array_intersect(['merchant_id','name','title','customer_name','shop_name','mobile','phone','code','subject'], $cols));
         $sel = 'id' . ($labelCols ? ',' . implode(',', array_map(fn($c)=>"`$c`", $labelCols)) : '');
         foreach ($pdo->query("SELECT $sel FROM `$tbl` ORDER BY id DESC LIMIT 1000")->fetchAll() as $o) {
           $lab = '#'.$o['id']; foreach ($labelCols as $c) if (!empty($o[$c])) $lab .= ' — '.$o[$c];
@@ -285,7 +285,7 @@ if ($tab === 'dashboard') {
   echo '<h2>'.($tab === 'merchants' ? 'Merchant Management' : 'User Management').'</h2>';
   $modLinks(['kyc_documents']);
   echo '<form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'">'
-     . '<label>খুঁজুন<input type="search" name="q" placeholder="নাম/মোবাইল/ইমেইল/দোকান" value="'.e($search).'"></label><label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
+     . '<label>খুঁজুন<input type="search" name="q" placeholder="Merchant ID/নাম/মোবাইল/ইমেইল/দোকান" value="'.e($search).'"></label><label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
   foreach (['pending','active','blocked'] as $s) echo '<option'.($status === $s ? ' selected' : '').'>'.$s.'</option>';
   echo '</select></label>';
   if ($tab === 'users') {
@@ -298,8 +298,8 @@ if ($tab === 'dashboard') {
   $where = ['1=1']; $p = [];
   if ($type) { $where[] = 'a.account_type=?'; $p[] = $type; }
   if ($status) { $where[] = 'a.status=?'; $p[] = $status; }
-  if ($search) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ?)';
-                 array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
+  if ($search) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ?)';
+                 array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
   $list = $rows("SELECT a.*, bc.name_bn bc_name,
       (SELECT COUNT(*) FROM products pr WHERE pr.agent_id=a.id) pc,
       (SELECT COUNT(*) FROM orders o WHERE o.agent_id=a.id) oc,
@@ -348,7 +348,7 @@ if ($tab === 'dashboard') {
   foreach ($rows("SELECT product_name, SUM(qty) qty, SUM(subtotal) amt FROM order_items GROUP BY product_name ORDER BY qty DESC LIMIT 20") as $r)
     echo '<tr><td>'.e($r['product_name']).'</td><td>'.e($r['qty']).'</td><td>'.taka($r['amt']).'</td></tr>';
   echo '</table></div></div><div class="card" style="margin-top:14px"><h2>সব পণ্য — Featured / Stock</h2>';
-  pd_filter_form('super-admin.php',['tab'=>'products'],[['q','খুঁজুন (পণ্য/এজেন্ট)','search'],['stock','স্টক','select',[''=>'সব স্টক','low'=>'Low (≤5)','out'=>'Out of stock']]],'super-admin.php?tab=products');
+  pd_filter_form('super-admin.php',['tab'=>'products'],[['q','খুঁজুন (পণ্য/মার্চেন্ট)','search'],['stock','স্টক','select',[''=>'সব স্টক','low'=>'Low (≤5)','out'=>'Out of stock']]],'super-admin.php?tab=products');
   $pw=['1=1'];$pp=[];
   if(!empty($_GET['q'])){$pw[]='(p.name LIKE ? OR a.name LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']));}
   if(($_GET['stock']??'')==='low')$pw[]='p.stock<=5 AND p.stock>0';
@@ -518,7 +518,7 @@ if ($tab === 'dashboard') {
   echo '<h2>Security & System Settings</h2>';
   $cards([['Admin User',$q("SELECT COUNT(*) FROM admins")],['API Token Active',$q("SELECT COUNT(*) FROM api_tokens")],
     ['Activity Log',$q("SELECT COUNT(*) FROM activity_log")],['Blocked User',$q("SELECT COUNT(*) FROM agents WHERE status='blocked'")]]);
-  echo '<div class="card"><h3>চালু আছে</h3><p>✅ Admin Login (session + CSRF)<br>✅ API Token (agent-wise, APK)<br>'
+  echo '<div class="card"><h3>চালু আছে</h3><p>✅ Admin Login (session + CSRF)<br>✅ API Token (merchant-wise, APK)<br>'
      . '✅ Audit/Activity Log — <a href="activity-log.php">দেখুন</a><br>✅ Password Reset OTP (API)<br>'
      . '✅ SMS/Email/Payment API settings Website ট্যাবে<br>'
      . '⚠️ 2FA / IP Whitelist / Database Backup: সার্ভার (Hostinger) থেকে — admin থেকে চালু করা যাবে না, honest partial।</p></div>';

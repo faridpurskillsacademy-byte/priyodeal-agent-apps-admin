@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Admin: পণ্যের ক্যাটাগরি (product categories) CRUD.
-// agent_id NULL = global category (সব এজেন্ট দেখে); otherwise agent-scoped.
+// agent_id NULL = global category (সব মার্চেন্ট দেখে); otherwise agent-scoped.
 // Delete is soft (status=inactive) when products use the category.
 require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/upload.php';
@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($agentId > 0) {
           $st = $pdo->prepare("SELECT id FROM agents WHERE id=?");
           $st->execute([$agentId]);
-          if (!$st->fetch()) throw new RuntimeException('এজেন্ট পাওয়া যায়নি।');
+          if (!$st->fetch()) throw new RuntimeException('মার্চেন্ট পাওয়া যায়নি।');
           $data['agent_id'] = $agentId;
         } else {
           $data['agent_id'] = null; // global
@@ -97,7 +97,7 @@ $q = trim((string)($_GET['q'] ?? ''));
 $agentFilter = (int)($_GET['agent_id'] ?? 0); // 0=all, -1=global only, >0=agent
 
 echo '<h1>পণ্যের ক্যাটাগরি <span class="orange">• Product Categories</span></h1>';
-echo '<p class="muted">Global ক্যাটাগরি সব এজেন্ট দেখতে পায়। কোনো এজেন্ট বেছে দিলে ক্যাটাগরিটি শুধু ওই এজেন্টের জন্য থাকবে।</p>';
+echo '<p class="muted">Global ক্যাটাগরি সব মার্চেন্ট দেখতে পায়। কোনো মার্চেন্ট বেছে দিলে ক্যাটাগরিটি শুধু ওই মার্চেন্টের জন্য থাকবে।</p>';
 echo '<p><a class="btn" href="product-categories.php?add=1">+ Add New Category</a></p>';
 $showForm = $edit || !empty($_GET['add']);
 if ($showForm) {
@@ -111,7 +111,7 @@ if ($has('name_bn')) {
   echo '<label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn'] ?? '').'" placeholder="কসমেটিকস"></label>';
 }
 if ($hasAgent) {
-  echo '<label>এজেন্ট (খালি = Global)<select name="agent_id"><option value="0">Global — সব এজেন্ট</option>';
+  echo '<label>মার্চেন্ট (খালি = Global)<select name="agent_id"><option value="0">Global — সব মার্চেন্ট</option>';
   $sel = (int)($edit['agent_id'] ?? 0);
   foreach ($pdo->query("SELECT id,name,shop_name FROM agents ORDER BY name")->fetchAll() as $ag) {
     echo '<option value="'.e($ag['id']).'"'.((int)$ag['id'] === $sel ? ' selected' : '').'>'
@@ -162,7 +162,7 @@ $st = $pdo->prepare("SELECT c.*"
   . $whereSql . " ORDER BY c.name ASC LIMIT 500");
 $st->execute($vals); $rows = $st->fetchAll();
 
-echo '<div class="tbl"><table><tr><th>ক্যাটাগরি</th><th>স্কোপ / এজেন্ট</th><th>পণ্য</th><th></th></tr>';
+echo '<div class="tbl"><table><tr><th>ক্যাটাগরি</th><th>স্কোপ / মার্চেন্ট</th><th>পণ্য</th><th></th></tr>';
 foreach ($rows as $r) {
   $confirm = 'Delete / Inactive করবেন? ক্যাটাগরি: ' . ($r['name_bn'] ?? $r['name']);
   echo '<tr><td>'.(!empty($r['image_url'])?'<img src="'.e($r['image_url']).'" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:6px">':'').'<b>'.e($r['name_bn'] ?? $r['name']).'</b><br>'.e($r['name'])

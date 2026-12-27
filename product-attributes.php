@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 }
 head('Product '.$def['label'].'s',$page); flash();
 echo '<h1>'.$def['bn'].' <span class="orange">• Product '.$def['label'].'s (Global)</span></h1>';
-echo '<p class="muted">Global list — সব এজেন্টের পণ্যে dropdown থেকে এই '.$def['label'].' বেছে নেওয়া যাবে। নাম বদলালে পণ্যেও আপডেট হবে।</p>';
+echo '<p class="muted">Global list — সব মার্চেন্টের পণ্যে dropdown থেকে এই '.$def['label'].' বেছে নেওয়া যাবে। নাম বদলালে পণ্যেও আপডেট হবে।</p>';
 $edit=null;
 if (!empty($_GET['edit'])) { $st=$pdo->prepare("SELECT * FROM `$t` WHERE id=?"); $st->execute([(int)$_GET['edit']]); $edit=$st->fetch()?:null; }
 echo '<p><a class="btn" href="product-attributes.php?type='.e($type).'&add=1">+ Add New '.e($def['label']).'</a></p>';

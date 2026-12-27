@@ -16,7 +16,7 @@ foreach (['accounts', 'agent_accounts', 'bank_accounts'] as $t) {
 
 if (!$table) {
   pd_not_migrated('অ্যাকাউন্ট', 'accounts');
-  echo '<h2 style="margin-top:18px">আপাতত হিসাব (ক্যাশবুক ব্যালান্স, এজেন্ট অনুযায়ী)</h2>';
+  echo '<h2 style="margin-top:18px">আপাতত হিসাব (ক্যাশবুক ব্যালান্স, মার্চেন্ট অনুযায়ী)</h2>';
   if (pd_table_exists($pdo, 'cashbook')) {
     $hasAgent = pd_has_col($pdo, 'cashbook', 'agent_id');
     $rows = $pdo->query("SELECT "
@@ -27,7 +27,7 @@ if (!$table) {
       . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=c.agent_id" : "")
       . ($hasAgent ? " GROUP BY c.agent_id, ag.name" : "")
       . " ORDER BY income DESC LIMIT 200")->fetchAll();
-    echo '<div class="tbl"><table><tr><th>এজেন্ট</th><th>আয়</th><th>ব্যয়</th><th>ব্যালান্স</th></tr>';
+    echo '<div class="tbl"><table><tr><th>মার্চেন্ট</th><th>আয়</th><th>ব্যয়</th><th>ব্যালান্স</th></tr>';
     $totBal = 0.0;
     foreach ($rows as $r) {
       $bal = (float)$r['income'] - (float)$r['expense']; $totBal += $bal;
@@ -69,7 +69,7 @@ $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=ac.agent_id" : '';
 
 echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (অ্যাকাউন্ট/ব্যাংক/ধরন)<input name="q" value="'.e($q).'"></label>';
-if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
+if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="accounts.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT ac.*" . ($hasAgent ? ", ag.name agent_name" : "")
@@ -84,7 +84,7 @@ echo '<div class="grid" style="margin-bottom:14px">'
    . '</div>';
 
 echo '<div class="tbl"><table><tr><th>অ্যাকাউন্ট</th><th>ধরন</th>'
-   . ($hasAgent ? '<th>এজেন্ট</th>' : '')
+   . ($hasAgent ? '<th>মার্চেন্ট</th>' : '')
    . '<th>নম্বর</th><th>ব্যালান্স</th>'
    . ($has('status') ? '<th>স্ট্যাটাস</th>' : '')
    . '<th>তারিখ</th></tr>';

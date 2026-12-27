@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
-// Admin: এজেন্ট বিস্তারিত (?id=) — sales (cancelled বাদে), due, counts, recent orders.
+// Admin: মার্চেন্ট বিস্তারিত (?id=) — sales (cancelled বাদে), due, counts, recent orders.
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 $id = (int)($_GET['id'] ?? 0);
-head('এজেন্ট বিস্তারিত', 'agents'); flash();
+head('মার্চেন্ট বিস্তারিত', 'super-merchants'); flash();
 
 if (!pd_table_exists($pdo, 'agents') || $id <= 0) {
-  echo '<div class="card">এজেন্ট পাওয়া যায়নি। <a href="index.php?page=agents">এজেন্ট তালিকায় ফিরুন</a></div>';
+  echo '<div class="card">মার্চেন্ট পাওয়া যায়নি। <a href="super-admin.php?tab=merchants">মার্চেন্ট তালিকায় ফিরুন</a></div>';
   foot(); exit;
 }
 $hasBc = pd_table_exists($pdo, 'business_categories') && pd_has_col($pdo, 'agents', 'business_category_id');
@@ -18,7 +18,7 @@ $sql = "SELECT ag.*" . ($hasBc ? ", bc.name_bn bc_name_bn, bc.name_en bc_name_en
      . " WHERE ag.id=?";
 $st = $pdo->prepare($sql); $st->execute([$id]); $ag = $st->fetch();
 if (!$ag) {
-  echo '<div class="card">এজেন্ট #'.e($id).' পাওয়া যায়নি। <a href="index.php?page=agents">এজেন্ট তালিকায় ফিরুন</a></div>';
+  echo '<div class="card">মার্চেন্ট #'.e($id).' পাওয়া যায়নি। <a href="super-admin.php?tab=merchants">মার্চেন্ট তালিকায় ফিরুন</a></div>';
   foot(); exit;
 }
 
@@ -46,8 +46,8 @@ $staffCount = $scalar('staff', "SELECT COUNT(*) FROM staff WHERE agent_id=?");
 $cashIn  = $scalar('cashbook', "SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE agent_id=? AND type='income'");
 $cashOut = $scalar('cashbook', "SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE agent_id=? AND type='expense'");
 
-echo '<p><a class="btn ghost" href="index.php?page=agents">← সব এজেন্ট</a></p>';
-echo '<div class="card"><h1 style="margin-top:0">'.e($ag['name'])
+echo '<p><a class="btn ghost" href="super-admin.php?tab=merchants">← সব মার্চেন্ট</a></p>';
+echo '<div class="card"><h1 style="margin-top:0">'.e($ag['name']).(!empty($ag['merchant_id'])?' <span class="badge">'.e($ag['merchant_id']).'</span>':'')
    . ' <span class="badge">'.pd_show($ag, ['status']).'</span></h1>'
    . '<p>দোকান: <b>'.pd_show($ag, ['shop_name']).'</b>'
    . ($hasBc && !empty($ag['bc_name_bn'])

@@ -35,9 +35,9 @@ if ($detailId > 0) {
   echo '<p><a class="btn ghost" href="purchases.php">← সব ক্রয়</a></p>';
   echo '<div class="card"><h2>ক্রয় #'.e($p['id']).'</h2>';
   echo '<p>সরবরাহকারী: <b>'.pd_show($p, ['supplier_name', 'supplier']).'</b>'
-     . ($hasAgent ? '<br>এজেন্ট: <b>'.e($p['agent_name'] ?? '—').'</b>'
+     . ($hasAgent ? '<br>মার্চেন্ট: <b>'.e($p['agent_name'] ?? '—').'</b>'
         . (!empty($p['agent_shop']) ? ' ('.e($p['agent_shop']).')' : '')
-        . (!empty($p['agent_id']) ? ' <a href="agent-detail.php?id='.e($p['agent_id']).'">এজেন্ট বিস্তারিত</a>' : '') : '')
+        . (!empty($p['agent_id']) ? ' <a href="agent-detail.php?id='.e($p['agent_id']).'">মার্চেন্ট বিস্তারিত</a>' : '') : '')
      . '<br>তারিখ: '.pd_show($p, ['created_at', 'purchase_date', 'date'])
      . (!empty($p['note']) ? '<br>নোট: '.e($p['note']) : '')
      . '</p>';
@@ -91,8 +91,8 @@ $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : '';
 
 echo '<form class="card filter-bar" method="get">';
-echo '<label>খুঁজুন (সরবরাহকারী/এজেন্ট/#)<input name="q" value="'.e($q).'"></label>';
-if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
+echo '<label>খুঁজুন (সরবরাহকারী/মার্চেন্ট/#)<input name="q" value="'.e($q).'"></label>';
+if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 pd_preset_field(); echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($from ?? '').'"></label>';
 echo '<label>তারিখ পর্যন্ত<input type="date" name="to" value="'.e($to ?? '').'"></label>';
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="purchases.php">Clear</a>'; pd_export_buttons('purchases'); echo '</div></form>';
@@ -113,7 +113,7 @@ $st = $pdo->prepare("SELECT p.*" . ($hasAgent ? ", ag.name agent_name" : "")
 $st->execute($vals); $rows = $st->fetchAll();
 
 echo '<div class="tbl"><table><tr><th>#</th><th>সরবরাহকারী</th>'
-   . ($hasAgent ? '<th>এজেন্ট</th>' : '')
+   . ($hasAgent ? '<th>মার্চেন্ট</th>' : '')
    . '<th>মোট / পরিশোধিত / বাকি</th><th>তারিখ</th><th></th></tr>';
 foreach ($rows as $r) {
   $total = (float)pd_first($r, ['total', 'grand_total'], 0);
