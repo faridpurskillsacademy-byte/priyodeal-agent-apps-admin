@@ -198,7 +198,7 @@ function pd_modules(): array {
     'landlord_name'=>['Landlord','text'],'landlord_mobile'=>['Landlord Mobile','text'],
     'tenant_name'=>['Tenant','text'],'address'=>['Address','textarea'],
     'rent'=>['Rent ৳','number'],'advance'=>['Advance ৳','number'],
-    'available_from'=>['Available From','date'],'image_url'=>['Image URL','text'],
+    'available_from'=>['Available From','date'],'image_url'=>['Image','image'],
     'status'=>$st(['pending','approved','booked','inactive']),'note'=>['Note','textarea']]],
   'tour_packages'=>['table'=>'tour_packages','title'=>'Tour & Travel','fields'=>[
     'title'=>['Package Title','text'],'destination'=>['Destination','text'],
@@ -206,7 +206,7 @@ function pd_modules(): array {
     'guide'=>['Tour Guide','text'],'seats_total'=>['Total Seats','number'],
     'seats_booked'=>['Booked Seats','number'],'price'=>['Price ৳','number'],
     'commission'=>['Commission ৳','number'],'starts_at'=>['Tour Date','datetime'],
-    'image_url'=>['Image URL','text'],'status'=>$st(['active','inactive','full']),'note'=>['Note','textarea']]],
+    'image_url'=>['Image','image'],'status'=>$st(['active','inactive','full']),'note'=>['Note','textarea']]],
   'referrals'=>['table'=>'referrals','title'=>'Referral Users (Level 1/2/3)','fields'=>[
     'agent_id'=>['Referrer Agent ID','number'],'referred_agent_id'=>['Referred Agent ID','number'],
     'level'=>['Level','select',['1','2','3']],'code'=>['Referral Code','text']]],
@@ -231,7 +231,7 @@ function pd_modules(): array {
     'discount_value'=>['Discount Value','number'],'min_order'=>['Min Order ৳','number'],
     'starts_at'=>['Starts','datetime'],'ends_at'=>['Ends','datetime'],'status'=>$st(['active','inactive'])]],
   'banners'=>['table'=>'banners','title'=>'Banner / Slider','fields'=>[
-    'title'=>['Title','text'],'image_url'=>['Image URL','text'],'link_url'=>['Link URL','text'],
+    'title'=>['Title','text'],'image_url'=>['Image','image'],'link_url'=>['Link URL','text'],
     'placement'=>['Placement','select',['home','slider','offer','category']],
     'sort'=>['Sort','number'],'status'=>$st(['active','inactive'])]],
   'campaigns'=>['table'=>'campaigns','title'=>'Marketing Campaigns','fields'=>[
@@ -286,3 +286,4 @@ function pd_modules(): array {
     'permissions'=>['Permissions (comma)','textarea']]],
   ];
 }
+

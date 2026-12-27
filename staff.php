@@ -37,7 +37,7 @@ if ($q !== '') {
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=s.agent_id" : '';
 
-echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">';
+echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (নাম/মোবাইল/রোল)<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 if ($has('status')) {
@@ -45,7 +45,7 @@ if ($has('status')) {
      . '<option value="active"'.($status === 'active' ? ' selected' : '').'>Active</option>'
      . '<option value="inactive"'.($status === 'inactive' ? ' selected' : '').'>Inactive</option></select></label>';
 }
-echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="staff.php">রিসেট</a></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="staff.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT s.*" . ($hasAgent ? ", ag.name agent_name, ag.shop_name agent_shop" : "")
   . " FROM staff s$joinSql$whereSql ORDER BY "
@@ -105,3 +105,4 @@ if (!$rows) echo '<tr><td colspan="8">কোনো স্টাফ পাওয�
 echo '</table></div>';
 if (!$permCol) echo '<p class="muted">পারমিশন কলাম (permission/permissions) এখনো ডাটাবেজে নেই — মাইগ্রেশন হলে এখানে অটোমেটিক দেখাবে।</p>';
 foot();
+

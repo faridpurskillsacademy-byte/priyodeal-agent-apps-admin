@@ -5,7 +5,7 @@ function pd_sidebar(string $page): void {
   $groups = [
     'Dashboard' => [['dashboard','index.php?page=dashboard','Overview'],['super-dashboard','super-admin.php?tab=dashboard','Super Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
     'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['agents','index.php?page=agents','Agents / Service Providers'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
-    'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Categories'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
+    'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Product Categories'],['product-sizes','product-attributes.php?type=size','Product Sizes'],['product-units','product-attributes.php?type=unit','Product Units'],['product-brands','product-attributes.php?type=brand','Product Brands'],['product-weights','product-attributes.php?type=weight','Product Weights'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
     'Booking Management' => [['super-bookings','super-admin.php?tab=bookings','All Bookings'],['super-property','super-admin.php?tab=property','Property'],['super-tour','super-admin.php?tab=tour','Tour & Travel']],
     'Referral & Affiliate' => [['super-referral','super-admin.php?tab=referral','Referral / Commission']],
     'Accounting & Finance' => [['cashbook','index.php?page=cashbook','Cashbook'],['accounts','accounts.php','Accounts'],['parties','parties.php','Due / Receivable'],['purchases','purchases.php','Purchases'],['super-accounting','super-admin.php?tab=accounting','Ledger / VAT / Tax']],
@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=filter27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=globalattr27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -164,3 +164,4 @@ function pd_chart_bars(string $title, array $data, bool $money=false): void {
   }
   echo '</div>';
 }
+

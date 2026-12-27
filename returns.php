@@ -38,11 +38,11 @@ if ($q !== '') {
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=r.agent_id" : '';
 
-echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">';
+echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 if ($has('status')) echo '<label>স্ট্যাটাস<input name="status" value="'.e($status).'" placeholder="pending / approved / rejected"></label>';
-echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="returns.php">রিসেট</a></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="returns.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT r.*" . ($hasAgent ? ", ag.name agent_name" : "")
   . " FROM `$table` r$joinSql$whereSql ORDER BY r.id DESC LIMIT 300");
@@ -79,3 +79,4 @@ foreach ($rows as $r) {
 if (!$rows) echo '<tr><td colspan="9">কোনো রিটার্ন পাওয়া যায়নি।</td></tr>';
 echo '</table></div>';
 foot();
+

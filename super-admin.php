@@ -3,6 +3,7 @@
    Same MySQL as APK API: admin-e change -> APK-te, APK order -> admin-e. */
 require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/super.php';
+require_once __DIR__.'/includes/upload.php';
 $a = require_admin();
 $pdo = db();
 pd_super_schema($pdo);
@@ -37,7 +38,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $m = $modules[$_POST['mod']]; $id = (int)($_POST['id'] ?? 0); $data = [];
       foreach ($m['fields'] as $f => $def) {
         $v = trim((string)($_POST[$f] ?? ''));
-        if ($def[1] === 'number') $data[$f] = $v === '' ? null : (float)$v;
+        if ($def[1] === 'image') { $ex=null; if($id){$st=$pdo->prepare("SELECT `$f` FROM `{$m['table']}` WHERE id=?");$st->execute([$id]);$ex=$st->fetchColumn()?:null;} $data[$f]=pd_handle_image_upload($f.'_file',$_POST['mod'],$ex); }
+        elseif ($def[1] === 'number') $data[$f] = $v === '' ? null : (float)$v;
         elseif ($def[1] === 'datetime') $data[$f] = $v === '' ? null : str_replace('T',' ',$v).(strlen($v)===16?':00':'');
         else $data[$f] = $v === '' ? null : $v;
       }
@@ -145,7 +147,7 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
     $st->execute([(int)$_GET['edit']]); $edit = $st->fetch() ?: null;
   }
   echo '<h2>'.e($m['title']).'</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
-  echo '<form class="card" method="post">'.csrf_field()
+  echo '<form class="card" method="post" enctype="multipart/form-data">'.csrf_field()
      . '<input type="hidden" name="action" value="crud_save"><input type="hidden" name="mod" value="'.e($key).'">'
      . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'"><h3>'.($edit ? 'Edit' : 'নতুন যোগ করুন').'</h3>';
   foreach ($m['fields'] as $f => $def) {
@@ -155,7 +157,8 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
       echo '<select name="'.e($f).'">';
       foreach ($def[2] as $o) echo '<option'.((string)$v === (string)$o ? ' selected' : '').'>'.e($o).'</option>';
       echo '</select>';
-    } elseif ($def[1] === 'textarea') echo '<textarea name="'.e($f).'">'.e($v).'</textarea>';
+    } elseif ($def[1] === 'image') { echo '</label>'; pd_image_field($f.'_file',$def[0],$v?:null); echo '<label style="display:none">'; }
+    elseif ($def[1] === 'textarea') echo '<textarea name="'.e($f).'">'.e($v).'</textarea>';
     elseif ($def[1] === 'datetime') echo '<input type="datetime-local" name="'.e($f).'" value="'.e($v ? substr(str_replace(' ','T',(string)$v),0,16) : '').'">';
     elseif ($def[1] === 'date') echo '<input type="date" name="'.e($f).'" value="'.e($v).'">';
     elseif ($def[1] === 'number') echo '<input type="number" step="0.01" name="'.e($f).'" value="'.e($v).'">';
@@ -275,17 +278,17 @@ if ($tab === 'dashboard') {
   $status = $_GET['status'] ?? ''; $search = trim($_GET['q'] ?? '');
   echo '<h2>'.($tab === 'merchants' ? 'Merchant Management' : 'User Management').'</h2>';
   $modLinks(['kyc_documents']);
-  echo '<form method="get"><input type="hidden" name="tab" value="'.e($tab).'">'
-     . '<input name="q" placeholder="নাম/মোবাইল/ইমেইল/দোকান" value="'.e($search).'"> <select name="status"><option value="">সব স্ট্যাটাস</option>';
+  echo '<form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'">'
+     . '<label>খুঁজুন<input type="search" name="q" placeholder="নাম/মোবাইল/ইমেইল/দোকান" value="'.e($search).'"></label><label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
   foreach (['pending','active','blocked'] as $s) echo '<option'.($status === $s ? ' selected' : '').'>'.$s.'</option>';
-  echo '</select> ';
+  echo '</select></label>';
   if ($tab === 'users') {
-    echo '<select name="type"><option value="">সব টাইপ</option>';
+    echo '<label>টাইপ<select name="type"><option value="">সব টাইপ</option>';
     foreach (['business'=>'Merchant','personal'=>'Customer/Personal'] as $k => $v)
       echo '<option value="'.$k.'"'.($type === $k ? ' selected' : '').'>'.$v.'</option>';
-    echo '</select> ';
+    echo '</select></label>';
   }
-  echo '<button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab='.e($tab).'">Clear</a></form>';
+  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab='.e($tab).'">Clear</a></div></form>';
   $where = ['1=1']; $p = [];
   if ($type) { $where[] = 'a.account_type=?'; $p[] = $type; }
   if ($status) { $where[] = 'a.status=?'; $p[] = $status; }
@@ -474,7 +477,7 @@ if ($tab === 'dashboard') {
   $set = []; foreach ($rows("SELECT * FROM settings") as $r) $set[$r['skey']] = $r['svalue'];
   echo '<h2>Website & App Management</h2>';
   $modLinks(['cms_pages','faqs','banners']);
-  echo '<form class="card" method="post">'.csrf_field().'<input type="hidden" name="action" value="settings_save"><h3>Settings</h3>';
+  echo '<form class="card" method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="settings_save"><h3>Settings</h3>';
   foreach (['site_name'=>'Site Name','support_whatsapp'=>'Support WhatsApp','support_email'=>'Support Email',
     'seo_title'=>'SEO Title','seo_description'=>'SEO Description','app_version'=>'App Version',
     'maintenance_mode'=>'Maintenance Mode (0/1)','merchant_commission_percent'=>'Merchant Commission %',
@@ -550,3 +553,4 @@ if ($tab === 'dashboard') {
   echo '<div class="card">Tab পাওয়া যায়নি।</div>';
 }
 foot();
+

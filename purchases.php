@@ -91,12 +91,12 @@ if ($dateCol && $to)   { $where[] = "DATE($dateCol) <= ?"; $vals[] = $to; }
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : '';
 
-echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">';
+echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (সরবরাহকারী/এজেন্ট/#)<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($from ?? '').'"></label>';
 echo '<label>তারিখ পর্যন্ত<input type="date" name="to" value="'.e($to ?? '').'"></label>';
-echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="purchases.php">রিসেট</a></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="purchases.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT COUNT(*) c, COALESCE(SUM(p.total),0) total, COALESCE(SUM(p.paid),0) paid"
   . (pd_has_col($pdo, 'purchases', 'due') ? ", COALESCE(SUM(p.due),0) due" : ", 0 due")
@@ -134,3 +134,4 @@ foreach ($rows as $r) {
 if (!$rows) echo '<tr><td colspan="6">কোনো ক্রয় পাওয়া যায়নি।</td></tr>';
 echo '</table></div>';
 foot();
+

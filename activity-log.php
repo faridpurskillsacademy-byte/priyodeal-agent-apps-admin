@@ -29,14 +29,14 @@ if (pd_table_exists($pdo, 'activity_log')) {
   }
   $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
-  echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">';
+  echo '<form class="card filter-bar" method="get">';
   echo '<label>খুঁজুন (action/details)<input name="q" value="'.e($q).'"></label>';
   if ($has('actor_type')) {
     echo '<label>কে করেছে<select name="actor_type"><option value="">সবাই</option>'
        . '<option value="admin"'.($actorType === 'admin' ? ' selected' : '').'>Admin</option>'
        . '<option value="agent"'.($actorType === 'agent' ? ' selected' : '').'>Agent</option></select></label>';
   }
-  echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="activity-log.php">রিসেট</a></form>';
+  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="activity-log.php">Clear</a></div></form>';
 
   // Resolve actor names when possible (admins / agents tables).
   $nameSql = "NULL actor_name";
@@ -145,3 +145,4 @@ foreach ($feed as $f) {
 if (!$feed) echo '<tr><td colspan="4">এখনো কোনো অ্যাক্টিভিটি নেই।</td></tr>';
 echo '</table></div>';
 foot();
+

@@ -4,6 +4,7 @@ declare(strict_types=1);
 // agent_id NULL = global category (সব এজেন্ট দেখে); otherwise agent-scoped.
 // Delete is soft (status=inactive) when products use the category.
 require_once __DIR__.'/includes/layout.php';
+require_once __DIR__.'/includes/upload.php';
 $a = require_admin();
 $pdo = db();
 
@@ -13,6 +14,7 @@ if (!pd_table_exists($pdo, 'categories')) {
   pd_not_migrated('পণ্যের ক্যাটাগরি', 'categories');
   foot(); exit;
 }
+if (!pd_has_col($pdo,'categories','image_url')) { try{$pdo->exec("ALTER TABLE categories ADD COLUMN image_url VARCHAR(500) NULL");}catch(Throwable $ex){} }
 $cols = pd_columns($pdo, 'categories');
 $has = function (string $c) use ($cols): bool { return in_array($c, $cols, true); };
 $hasAgent = $has('agent_id');
@@ -27,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (!$name) throw new RuntimeException('ক্যাটাগরির নাম (EN) লাগবে।');
       $data = ['name' => $name];
       if ($has('name_bn')) $data['name_bn'] = trim((string)($_POST['name_bn'] ?? '')) ?: null;
+      if ($has('image_url')) { $exImg=null; if($id){$st=$pdo->prepare("SELECT image_url FROM categories WHERE id=?");$st->execute([$id]);$exImg=$st->fetchColumn()?:null;} $data['image_url']=pd_handle_image_upload('image_file','categories',$exImg); }
       if ($has('status')) {
         $data['status'] = ($_POST['status'] ?? 'active') === 'inactive' ? 'inactive' : 'active';
       }
@@ -98,11 +101,11 @@ echo '<p class="muted">Global ক্যাটাগরি সব এজেন্
 echo '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
 
 // --- Add / edit form ---
-echo '<form class="card" method="post">'.csrf_field()
+echo '<form class="card" method="post" enctype="multipart/form-data">'.csrf_field()
    . '<input type="hidden" name="action" value="cat_save">'
    . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'">'
    . '<h2>'.($edit ? 'ক্যাটাগরি এডিট' : 'নতুন ক্যাটাগরি').'</h2>';
-echo '<label>নাম (EN) *<input name="name" required value="'.e($edit['name'] ?? '').'" placeholder="Cosmetics"></label>';
+echo '<label>নাম (EN)<input name="name" required value="'.e($edit['name'] ?? '').'" placeholder="Cosmetics"></label>';
 if ($has('name_bn')) {
   echo '<label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn'] ?? '').'" placeholder="কসমেটিকস"></label>';
 }
@@ -119,6 +122,7 @@ if ($has('status')) {
   echo '<label>স্ট্যাটাস<select name="status"><option value="active">Active</option>'
      . '<option value="inactive"'.(($edit['status'] ?? '') === 'inactive' ? ' selected' : '').'>Inactive</option></select></label>';
 }
+if ($has('image_url')) pd_image_field('image_file','ক্যাটাগরির ছবি',$edit['image_url']??null);
 echo '<button class="btn">সেভ করুন</button> ';
 if ($edit) echo '<a class="btn ghost" href="product-categories.php">বাতিল</a>';
 echo '</form>';
@@ -137,7 +141,7 @@ $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $hasProducts = pd_table_exists($pdo, 'products') && pd_has_col($pdo, 'products', 'category_id');
 
 echo '<div>';
-echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">';
+echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) {
   echo '<label>স্কোপ<select name="agent_id">'
@@ -148,7 +152,7 @@ if ($hasAgent) {
   }
   echo '</select></label>';
 }
-echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="product-categories.php">রিসেট</a></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="product-categories.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT c.*"
   . ($hasAgent ? ", ag.name agent_name" : "")
@@ -161,7 +165,7 @@ $st->execute($vals); $rows = $st->fetchAll();
 echo '<div class="tbl"><table><tr><th>ক্যাটাগরি</th><th>স্কোপ / এজেন্ট</th><th>পণ্য</th><th></th></tr>';
 foreach ($rows as $r) {
   $confirm = 'Delete / Inactive করবেন? ক্যাটাগরি: ' . ($r['name_bn'] ?? $r['name']);
-  echo '<tr><td><b>'.e($r['name_bn'] ?? $r['name']).'</b><br>'.e($r['name'])
+  echo '<tr><td>'.(!empty($r['image_url'])?'<img src="'.e($r['image_url']).'" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:6px">':'').'<b>'.e($r['name_bn'] ?? $r['name']).'</b><br>'.e($r['name'])
      . ($has('status') ? '<br><span class="badge">'.e($r['status']).'</span>' : '')
      . '</td><td>';
   if ($hasAgent && !empty($r['agent_id'])) {
@@ -179,3 +183,4 @@ foreach ($rows as $r) {
 if (!$rows) echo '<tr><td colspan="4">কোনো ক্যাটাগরি পাওয়া যায়নি।</td></tr>';
 echo '</table></div></div></div>';
 foot();
+

@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/business_categories.php';
+require_once __DIR__.'/includes/product_attributes.php';
+require_once __DIR__.'/includes/upload.php';
 $a=require_admin(); $page=$_GET['page']??'dashboard';
-$pdo=db(); ensure_business_categories($pdo);
+$pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo);
 // POST actions
 if ($_SERVER['REQUEST_METHOD']==='POST') {
   csrf_check(); $act=$_POST['action']??'';
@@ -32,11 +34,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
           $data['category_id']=$cid;
         } else $data['category_id']=null;
       }
-      if (pd_has_col($pdo,'products','image_url')) {
-        $img=trim($_POST['image_url']??'');
-        if ($img!=='' && !preg_match('#^(https?://|/)#i',$img)) throw new RuntimeException('ছবির URL http:// বা https:// দিয়ে শুরু হতে হবে।');
-        $data['image_url']=$img?:null;
-      }
+      if (pd_has_col($pdo,'products','image_url')) { $ex=null; if(!empty($_POST['id'])){$st=$pdo->prepare("SELECT image_url FROM products WHERE id=?");$st->execute([(int)$_POST['id']]);$ex=$st->fetchColumn()?:null;} $data['image_url']=pd_handle_image_upload('image_file','products',$ex); }
       foreach (['batch_no','size','color','brand','shade','weight','barcode'] as $f) {
         if (pd_has_col($pdo,'products',$f)) $data[$f]=trim($_POST[$f]??'')?:null;
       }
@@ -150,6 +148,8 @@ if ($page==='dashboard') {
   if(($_GET['stock']??'')==='low')$listSql.=' AND p.stock<=5 AND p.stock>0';
   if(($_GET['stock']??'')==='out')$listSql.=' AND p.stock<=0';
   if(!empty($_GET['agent_id'])){$listSql.=' AND p.agent_id=?';$pp[]=(int)$_GET['agent_id'];}
+  if(!empty($_GET['category_id'])&&in_array('category_id',$pCols,true)){$listSql.=' AND p.category_id=?';$pp[]=(int)$_GET['category_id'];}
+  foreach(['brand','size','unit','weight'] as $af) if(!empty($_GET[$af])&&in_array($af,$pCols,true)){$listSql.=" AND p.$af=?";$pp[]=$_GET[$af];}
   $per=50;$pg=max(1,(int)($_GET['p']??1));$off=($pg-1)*$per;
   $listSql.=" ORDER BY p.id DESC LIMIT $per OFFSET $off";
   echo '<form class="card filter-bar" method="get"><input type="hidden" name="page" value="products">'
@@ -157,7 +157,11 @@ if ($page==='dashboard') {
     .'<label>স্ট্যাটাস<select name="status"><option value="">সব</option><option value="active"'.(($_GET['status']??'')==='active'?' selected':'').'>Active</option><option value="inactive"'.(($_GET['status']??'')==='inactive'?' selected':'').'>Inactive</option></select></label>'
     .'<label>স্টক<select name="stock"><option value="">সব স্টক</option><option value="low"'.(($_GET['stock']??'')==='low'?' selected':'').'>Low (≤5)</option><option value="out"'.(($_GET['stock']??'')==='out'?' selected':'').'>Out of stock</option></select></label>'
     .'<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo,(int)($_GET['agent_id']??0)); echo '</select></label>'
-    .'<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="index.php?page=products">Clear</a></div></form>';
+    .'<label>ক্যাটাগরি<select name="category_id"><option value="0">সব ক্যাটাগরি</option>';
+  if(pd_table_exists($pdo,'categories')) foreach($pdo->query("SELECT id,name FROM categories WHERE status='active' ORDER BY name")->fetchAll() as $c) echo '<option value="'.e($c['id']).'"'.((int)($_GET['category_id']??0)===(int)$c['id']?' selected':'').'>'.e($c['name']).'</option>';
+  echo '</select></label>';
+  foreach(['brand'=>'Brand','size'=>'Size','unit'=>'Unit','weight'=>'Weight'] as $af=>$al){ echo '<label>'.$al.'<select name="'.$af.'">'; pd_attr_options($pdo,$af,$_GET[$af]??null); echo '</select></label>'; }
+  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="index.php?page=products">Clear</a></div></form>';
   $st=$pdo->prepare($listSql);$st->execute($pp);$prodRows=$st->fetchAll(); pd_result_count(count($prodRows));
   echo '<div class="tbl"><table><tr><th>পণ্য</th><th>এজেন্ট</th><th>দাম</th><th>স্টক</th><th></th></tr>';
   foreach($prodRows as $r) {
@@ -177,7 +181,7 @@ if ($page==='dashboard') {
       .csrf_field().'<input type="hidden" name="action" value="product_delete"><input type="hidden" name="id" value="'.e($r['id']).'"><button class="btn ghost">Delete</button></form></td></tr>';
   }
   if(!$prodRows) echo '<tr><td colspan="5">কোনো পণ্য পাওয়া যায়নি।</td></tr>';
-  echo '</table></div>'; pd_pager(count($prodRows)===$per?$pg*$per+1:$pg*$per,$per,$pg,array_merge(['page'=>'products'],array_intersect_key($_GET,array_flip(['q','status','stock','agent_id']))));
+  echo '</table></div>'; pd_pager(count($prodRows)===$per?$pg*$per+1:$pg*$per,$per,$pg,array_merge(['page'=>'products'],array_intersect_key($_GET,array_flip(['q','status','stock','agent_id','category_id','brand','size','unit','weight']))));
 } elseif ($page==='orders') {
   echo '<h1>অর্ডার</h1>';
   pd_filter_form('index.php',['page'=>'orders'],[['q','খুঁজুন (#/কাস্টমার/মোবাইল/এজেন্ট)','search','Search...'],['status','স্ট্যাটাস','select',[''=>'সব স্ট্যাটাস','pending'=>'Pending','confirmed'=>'Confirmed','delivered'=>'Delivered','cancelled'=>'Cancelled']],['pay','পেমেন্ট','select',[''=>'সব পেমেন্ট','cash'=>'Cash','bkash'=>'bKash','nagad'=>'Nagad','rocket'=>'Rocket','bank'=>'Bank','cod'=>'COD']],['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=orders');
@@ -244,3 +248,4 @@ if ($page==='dashboard') {
   echo '<button class="btn">সেভ</button><p class="muted">এই WhatsApp/ইমেইল অ্যাপ API দিয়ে পড়ে (settings: support_whatsapp, support_email)।<br>API Base: <b>https://priyodeal.smrabby.com/api/</b></p></form>';
 } else { echo '<div class="card">Page not found.</div>'; }
 foot();
+

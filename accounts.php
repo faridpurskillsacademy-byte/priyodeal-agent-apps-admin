@@ -67,10 +67,10 @@ if ($q !== '') {
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=ac.agent_id" : '';
 
-echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">';
+echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (অ্যাকাউন্ট/ব্যাংক/ধরন)<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
-echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="accounts.php">রিসেট</a></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="accounts.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT ac.*" . ($hasAgent ? ", ag.name agent_name" : "")
   . " FROM `$table` ac$joinSql$whereSql ORDER BY ac.id DESC LIMIT 500");
@@ -104,3 +104,4 @@ foreach ($rows as $r) {
 if (!$rows) echo '<tr><td colspan="7">কোনো অ্যাকাউন্ট পাওয়া যায়নি।</td></tr>';
 echo '</table></div>';
 foot();
+

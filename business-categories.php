@@ -88,9 +88,9 @@ echo '<form class="card" method="post">'.csrf_field()
    . '<input type="hidden" name="action" value="bc_save">'
    . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'">'
    . '<h2>'.($edit ? 'ব্যবসার ধরন এডিট' : 'নতুন ব্যবসার ধরন').'</h2>';
-echo '<label>নাম (বাংলা) *<input name="name_bn" required value="'.e($edit['name_bn'] ?? '').'" placeholder="কসমেটিকস"></label>';
-echo '<label>নাম (EN) *<input name="name_en" required value="'.e($edit['name_en'] ?? '').'" placeholder="Cosmetics"></label>';
-echo '<label>Slug *<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value="'.e($edit['slug'] ?? '').'" placeholder="cosmetics"></label>';
+echo '<label>নাম (বাংলা)<input name="name_bn" required value="'.e($edit['name_bn'] ?? '').'" placeholder="কসমেটিকস"></label>';
+echo '<label>নাম (EN)<input name="name_en" required value="'.e($edit['name_en'] ?? '').'" placeholder="Cosmetics"></label>';
+echo '<label>Slug<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value="'.e($edit['slug'] ?? '').'" placeholder="cosmetics"></label>';
 echo '<label>Icon (emoji / text)<input name="icon" maxlength="64" value="'.e($edit['icon'] ?? '').'" placeholder="💄"></label>';
 echo '<label>ক্রম (Sort — ছোট সংখ্যা আগে)<input type="number" name="sort" value="'.e($edit['sort'] ?? '0').'"></label>';
 echo '<label>স্ট্যাটাস<select name="status"><option value="active">Active</option>'
@@ -131,3 +131,4 @@ foreach ($rows as $r) {
 if (!$rows) echo '<tr><td colspan="4">এখনো কোনো ব্যবসার ধরন নেই।</td></tr>';
 echo '</table></div></div></div>';
 foot();
+

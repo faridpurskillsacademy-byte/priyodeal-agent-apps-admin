@@ -87,7 +87,7 @@ if ($q !== '') {
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : '';
 
-echo '<form class="card" method="get" style="margin-bottom:14px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">';
+echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (নাম/মোবাইল)<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 if ($typeCol) {
@@ -97,7 +97,7 @@ if ($typeCol) {
   }
   echo '</select></label>';
 }
-echo '</div><button class="btn">ফিল্টার</button> <a class="btn ghost" href="parties.php">রিসেট</a></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="parties.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT p.*" . ($hasAgent ? ", ag.name agent_name" : "")
   . " FROM parties p$joinSql$whereSql ORDER BY p.id DESC LIMIT 500");
@@ -169,3 +169,4 @@ if (!$payTable) {
 }
 echo '</div>';
 foot();
+

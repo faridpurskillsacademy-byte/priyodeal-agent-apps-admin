@@ -188,3 +188,10 @@ INSERT IGNORE INTO business_categories(name_bn,name_en,slug,icon,features,`sort`
  ('ওষুধের দোকান','Pharmacy','pharmacy','💊','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "expiry", "batch"]',4,'active'),
  ('ইলেকট্রনিকস','Electronics','electronics','🔌','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports", "brand"]',5,'active'),
  ('সাধারণ/অন্যান্য','General','general','🏪','["pos", "inventory", "purchase", "cashbook", "staff", "online_store", "barcode", "supplier", "reports"]',6,'active');
+
+
+-- Global product attributes (Size/Unit/Brand/Weight)
+CREATE TABLE IF NOT EXISTS product_sizes(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,name VARCHAR(120) NOT NULL,name_bn VARCHAR(120) NULL,status ENUM('active','inactive') NOT NULL DEFAULT 'active',sort INT NOT NULL DEFAULT 0,image_url VARCHAR(500) NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY uq_name(name),INDEX idx_status_sort(status,sort)) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS product_units(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,name VARCHAR(120) NOT NULL,name_bn VARCHAR(120) NULL,status ENUM('active','inactive') NOT NULL DEFAULT 'active',sort INT NOT NULL DEFAULT 0,image_url VARCHAR(500) NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY uq_name(name),INDEX idx_status_sort(status,sort)) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS product_brands(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,name VARCHAR(120) NOT NULL,name_bn VARCHAR(120) NULL,status ENUM('active','inactive') NOT NULL DEFAULT 'active',sort INT NOT NULL DEFAULT 0,image_url VARCHAR(500) NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY uq_name(name),INDEX idx_status_sort(status,sort)) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS product_weights(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,name VARCHAR(120) NOT NULL,name_bn VARCHAR(120) NULL,status ENUM('active','inactive') NOT NULL DEFAULT 'active',sort INT NOT NULL DEFAULT 0,image_url VARCHAR(500) NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY uq_name(name),INDEX idx_status_sort(status,sort)) ENGINE=InnoDB;
