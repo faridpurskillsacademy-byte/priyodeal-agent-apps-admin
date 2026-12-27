@@ -6,6 +6,7 @@ require_once __DIR__.'/includes/super.php';
 require_once __DIR__.'/includes/upload.php';
 require_once __DIR__.'/includes/roles.php';
 require_once __DIR__.'/includes/p0.php';
+require_once __DIR__.'/includes/security.php';
 $a = require_admin();
 $pdo = db();
 pd_super_schema($pdo); pd_ensure_merchant_id($pdo); pd_ensure_role($pdo); pd_p0_schema($pdo);
@@ -79,6 +80,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       foreach ($_POST as $k => $v) if (str_starts_with($k,'set_')) $st->execute([substr($k,4), trim((string)$v)]);
       log_activity('admin',(int)$a['id'],'super_settings','');
       $_SESSION['ok'] = 'সেটিংস সেভ হয়েছে।';
+    } elseif ($act === 'product_status') {
+      $st2 = in_array($_POST['status'] ?? '', ['active','pending','inactive','blocked'], true) ? $_POST['status'] : 'pending';
+      $pdo->prepare("UPDATE products SET status=? WHERE id=?")->execute([$st2,(int)$_POST['id']]);
+      log_activity('admin',(int)$a['id'],'product_status',$_POST['id'].':'.$st2);
+      $_SESSION['ok'] = 'Product approval status update.';
+    } elseif ($act === 'totp_setup') {
+      $secret = pd_base32_encode(random_bytes(20));
+      $pdo->prepare("UPDATE admins SET totp_secret=?, totp_enabled=0 WHERE id=?")->execute([$secret,(int)$a['id']]);
+      $_SESSION['totp_secret_once'] = $secret;
+      $_SESSION['ok'] = '2FA secret toiri. Authenticator-e add kore code diye enable koro.';
+    } elseif ($act === 'totp_enable') {
+      $st2=$pdo->prepare("SELECT totp_secret FROM admins WHERE id=?"); $st2->execute([(int)$a['id']]);
+      if (pd_totp_verify((string)$st2->fetchColumn(), $_POST['totp'] ?? '')) {
+        $pdo->prepare("UPDATE admins SET totp_enabled=1 WHERE id=?")->execute([(int)$a['id']]);
+        unset($_SESSION['totp_secret_once']); $_SESSION['ok']='2FA chalu hoise.';
+      } else $_SESSION['err']='2FA code mile nai.';
+    } elseif ($act === 'totp_disable') {
+      $st2=$pdo->prepare("SELECT totp_secret FROM admins WHERE id=?"); $st2->execute([(int)$a['id']]);
+      if (pd_totp_verify((string)$st2->fetchColumn(), $_POST['totp'] ?? '')) {
+        $pdo->prepare("UPDATE admins SET totp_enabled=0, totp_secret=NULL WHERE id=?")->execute([(int)$a['id']]);
+        $_SESSION['ok']='2FA bondho hoise.';
+      } else $_SESSION['err']='2FA code mile nai.';
+    } elseif ($act === 'api_key_create') {
+      $plain = 'pd_'.bin2hex(random_bytes(24));
+      $pdo->prepare("INSERT INTO admin_api_keys(label,key_hash) VALUES(?,?)")
+        ->execute([trim($_POST['label'] ?? 'API Key') ?: 'API Key', hash('sha256',$plain)]);
+      $_SESSION['api_key_once'] = $plain;
+      log_activity('admin',(int)$a['id'],'api_key_create','');
+      $_SESSION['ok']='API key toiri, ekbar-i dekhabe.';
+    } elseif ($act === 'api_key_revoke') {
+      $pdo->prepare("UPDATE admin_api_keys SET status='revoked' WHERE id=?")->execute([(int)$_POST['id']]);
+      $_SESSION['ok']='API key revoke hoise.';
+    } elseif ($act === 'db_backup') {
+      $tables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
+      header('Content-Type: application/sql');
+      header('Content-Disposition: attachment; filename="priyodeal-backup-'.date('Ymd-His').'.sql"');
+      echo "-- PriyoDeal backup ".date('c')."\nSET FOREIGN_KEY_CHECKS=0;\n";
+      foreach ($tables as $t) {
+        $create = $pdo->query("SHOW CREATE TABLE `$t`")->fetch(PDO::FETCH_NUM);
+        echo "\nDROP TABLE IF EXISTS `$t`;\n".$create[1].";\n";
+        foreach ($pdo->query("SELECT * FROM `$t`") as $row) {
+          $vals = array_map(fn($v)=>$v===null?'NULL':$pdo->quote((string)$v), array_values($row));
+          echo "INSERT INTO `$t` VALUES(".implode(',',$vals).");\n";
+        }
+      }
+      log_activity('admin',(int)$a['id'],'db_backup','');
+      exit;
     } elseif ($act === 'referral_generate') {
       // 3-level referral tree from agents.referred_by + commission on approved orders.
       $created = 0;
@@ -342,7 +390,7 @@ if ($tab === 'dashboard') {
     ['Out of Stock', $q("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
     ['Brand সংখ্যা', $q("SELECT COUNT(DISTINCT brand) FROM products WHERE brand IS NOT NULL AND brand<>''")],
     ['Featured পণ্য', $q("SELECT COUNT(*) FROM products WHERE featured=1")],
-    ['Review Pending', $q("SELECT COUNT(*) FROM product_reviews WHERE status='pending'")],
+    ['Review Pending', $q("SELECT COUNT(*) FROM product_reviews WHERE status='pending'")],['Product Approval Pending', $q("SELECT COUNT(*) FROM products WHERE status='pending'")],
   ]);
   echo '<div class="card" style="margin-top:14px"><h2>Best Selling</h2><div class="tbl"><table><tr><th>পণ্য</th><th>বিক্রি (qty)</th><th>আয়</th></tr>';
   foreach ($rows("SELECT product_name, SUM(qty) qty, SUM(subtotal) amt FROM order_items GROUP BY product_name ORDER BY qty DESC LIMIT 20") as $r)
@@ -359,7 +407,12 @@ if ($tab === 'dashboard') {
     echo '<p>'.e($r['name']).' — '.taka($r['price']).' • স্টক <b class="orange">'.e($r['stock']).'</b> ('.e($r['agent_name'] ?? 'Global').') '
        . '<form method="post" style="display:inline">'.csrf_field()
        . '<input type="hidden" name="action" value="product_featured"><input type="hidden" name="id" value="'.e($r['id']).'">'
-       . '<button class="btn ghost">'.(!empty($r['featured']) ? 'Featured ✓' : 'Featured করুন').'</button></form></p>';
+       . '<button class="btn ghost">'.(!empty($r['featured']) ? 'Featured ✓' : 'Featured করুন').'</button></form> '
+       . '<span class="badge">'.e($r['status'] ?? '').'</span> '
+       . '<form method="post" style="display:inline">'.csrf_field()
+       . '<input type="hidden" name="action" value="product_status"><input type="hidden" name="id" value="'.e($r['id']).'">'
+       . '<button class="btn ghost" name="status" value="active">Approve</button> '
+       . '<button class="btn ghost" name="status" value="inactive">Reject/Hide</button></form></p>';
   }
   echo '<p class="muted">Variations: size stock (product_size_stock) APK থেকে; Attributes: brand/size/color/weight/barcode পণ্য ফর্মে।</p></div>';
 } elseif ($tab === 'orders') {
@@ -488,7 +541,7 @@ if ($tab === 'dashboard') {
     'seo_title'=>'SEO Title','seo_description'=>'SEO Description','app_version'=>'App Version',
     'maintenance_mode'=>'Maintenance Mode (0/1)','merchant_commission_percent'=>'Merchant Commission %',
     'referral_level1_percent'=>'Referral Level 1 %','referral_level2_percent'=>'Referral Level 2 %',
-    'referral_level3_percent'=>'Referral Level 3 %','vat_percent'=>'VAT %','tax_percent'=>'Tax %'] as $k=>$label)
+    'referral_level3_percent'=>'Referral Level 3 %','vat_percent'=>'VAT %','tax_percent'=>'Tax %','cod_enabled'=>'COD Enabled (0/1)','delivery_charge'=>'Delivery Charge ৳','homepage_sections'=>'Homepage Sections','sms_provider'=>'SMS Provider','email_provider'=>'Email Provider','payment_gateway'=>'Payment Gateway','password_min_length'=>'Password Min Length'] as $k=>$label)
     echo '<label>'.e($label).'<input name="set_'.e($k).'" value="'.e($set[$k] ?? '').'"></label>';
   echo '<button class="btn">সেভ করুন</button><p class="muted">Menu/Homepage: বাম sidebar + Banner; এই settings API দিয়ে APK পড়ে।</p></form>';
 } elseif ($tab === 'employees') {
@@ -521,7 +574,38 @@ if ($tab === 'dashboard') {
   echo '<div class="card"><h3>চালু আছে</h3><p>✅ Admin Login (session + CSRF)<br>✅ API Token (merchant-wise, APK)<br>'
      . '✅ Audit/Activity Log — <a href="activity-log.php">দেখুন</a><br>✅ Password Reset OTP (API)<br>'
      . '✅ SMS/Email/Payment API settings Website ট্যাবে<br>'
-     . '⚠️ 2FA / IP Whitelist / Database Backup: সার্ভার (Hostinger) থেকে — admin থেকে চালু করা যাবে না, honest partial।</p></div>';
+     . '✅ 2FA (TOTP), IP Whitelist, DB Backup, API Key — niche theke manage koro।</p></div>';
+  $me = $rows("SELECT totp_enabled FROM admins WHERE id=?", [(int)$a['id']])[0] ?? [];
+  echo '<div class="card" style="margin-top:12px"><h3>Two-Factor Authentication (2FA)</h3>';
+  if (!empty($_SESSION['totp_secret_once']))
+    echo '<p>Authenticator secret (ekbar-i): <code>'.e($_SESSION['totp_secret_once']).'</code><br>'
+       . '<small>otpauth://totp/PriyoDeal:'.e($a['email']).'?secret='.e($_SESSION['totp_secret_once']).'&issuer=PriyoDeal</small></p>';
+  echo '<p>Status: <b>'.(!empty($me['totp_enabled']) ? 'Chalu' : 'Bondho').'</b></p>'
+     . '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="totp_setup"><button class="btn ghost">Notun Secret</button></form> '
+     . '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="totp_enable">'
+     . '<input name="totp" placeholder="6-digit code" inputmode="numeric" required> <button class="btn">Enable</button></form> '
+     . '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="totp_disable">'
+     . '<input name="totp" placeholder="6-digit code" inputmode="numeric" required> <button class="btn ghost">Disable</button></form></div>';
+  $ipw = $q("SELECT svalue FROM settings WHERE skey='admin_ip_whitelist'");
+  echo '<div class="card" style="margin-top:12px"><h3>IP Whitelist + Backup + API Key</h3>'
+     . '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="settings_save">'
+     . '<label>Admin IP Whitelist (faka = sob IP, comma diye alada)<input name="set_admin_ip_whitelist" value="'.e($ipw).'"></label>'
+     . '<button class="btn">Save</button></form>'
+     . '<form method="post" style="margin-top:10px">'.csrf_field().'<input type="hidden" name="action" value="db_backup">'
+     . '<button class="btn blue">Database Backup Download (.sql)</button></form>';
+  if (!empty($_SESSION['api_key_once'])) { echo '<p>Notun API key (ekbar-i): <code>'.e($_SESSION['api_key_once']).'</code></p>'; unset($_SESSION['api_key_once']); }
+  echo '<form method="post" style="margin-top:10px">'.csrf_field().'<input type="hidden" name="action" value="api_key_create">'
+     . '<input name="label" placeholder="Key label" required> <button class="btn">API Key Toiri</button></form>';
+  foreach ($rows("SELECT id,label,status,created_at,last_used_at FROM admin_api_keys ORDER BY id DESC") as $k)
+    echo '<p>#'.e($k['id']).' '.e($k['label']).' — '.e($k['status']).' <small>'.e($k['created_at']).'</small> '
+       . ($k['status']==='active' ? '<form method="post" style="display:inline">'.csrf_field()
+         . '<input type="hidden" name="action" value="api_key_revoke"><input type="hidden" name="id" value="'.e($k['id']).'">'
+         . '<button class="btn ghost">Revoke</button></form>' : '').'</p>';
+  echo '</div>';
+  $errLog = __DIR__.'/error_log';
+  echo '<div class="card" style="margin-top:12px"><h3>Error Log (shesh 30 line)</h3><pre style="white-space:pre-wrap;font-size:12px">'
+     . e(is_readable($errLog) ? implode('', array_slice(file($errLog) ?: [], -30)) : 'error_log file nai / pora jay na.')
+     . '</pre></div>';
   echo '<div class="card" style="margin-top:12px"><h3>সাম্প্রতিক Login/Activity</h3>';
   foreach ($rows("SELECT * FROM activity_log ORDER BY id DESC LIMIT 20") as $r)
     echo '<p><small>'.e($r['created_at']).'</small> '.e($r['actor_type']).' #'.e($r['actor_id']).' — '.e($r['action']).' '.e($r['details']).' <small class="muted">'.e($r['ip']).'</small></p>';

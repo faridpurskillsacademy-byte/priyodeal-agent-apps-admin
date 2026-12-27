@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/security.php';
+require_once __DIR__ . '/includes/super.php';
 if (admin()) { header('Location: index.php'); exit; }
 $err='';
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -7,7 +9,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
   try {
     $st=db()->prepare("SELECT * FROM admins WHERE email=? AND status='active' LIMIT 1");
     $st->execute([trim($_POST['email']??'')]); $u=$st->fetch();
-    if ($u && password_verify($_POST['password']??'', $u['password_hash'])) {
+    pd_super_schema(db());
+    if ($u && !pd_ip_allowed(db())) { $err='Ei IP theke admin login allowed na.'; }
+    elseif ($u && password_verify($_POST['password']??'', $u['password_hash'])
+        && !empty($u['totp_enabled']) && !pd_totp_verify((string)($u['totp_secret']??''), $_POST['totp']??'')) {
+      $err='2FA code vul ba dewa hoyni.';
+    } elseif ($u && password_verify($_POST['password']??'', $u['password_hash'])) {
       session_regenerate_id(true);
       $_SESSION['admin']=['id'=>(int)$u['id'],'name'=>$u['name'],'email'=>$u['email'],'role'=>$u['role']];
       log_activity('admin',(int)$u['id'],'login'); header('Location: index.php'); exit;
@@ -23,5 +30,6 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <?php if($err):?><p class="err"><?=e($err)?></p><?php endif;?>
 <label>ইমেইল<input type="email" name="email" required autocomplete="username"></label>
 <label>পাসওয়ার্ড<input type="password" name="password" required autocomplete="current-password"></label>
+<label>2FA Code (chalu thakle)<input name="totp" inputmode="numeric" autocomplete="one-time-code"></label>
 <button class="btn" style="width:100%">লগইন করুন</button>
 </form></div></body></html>

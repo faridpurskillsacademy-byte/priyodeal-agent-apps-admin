@@ -131,6 +131,35 @@ function pd_super_schema(PDO $pdo): void {
     file_url VARCHAR(500) NULL,
     status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
     note TEXT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+  "CREATE TABLE IF NOT EXISTS doctors(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(160) NOT NULL, specialty VARCHAR(120) NULL, chamber VARCHAR(190) NULL,
+    mobile VARCHAR(30) NULL, fee DECIMAL(12,2) NOT NULL DEFAULT 0, slot_info VARCHAR(190) NULL,
+    status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+  "CREATE TABLE IF NOT EXISTS notifications(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(190) NOT NULL, message TEXT NULL,
+    channel ENUM('push','sms','email','in_app') NOT NULL DEFAULT 'push',
+    target ENUM('all','users','merchants','couriers') NOT NULL DEFAULT 'all',
+    status ENUM('draft','sent','inactive') NOT NULL DEFAULT 'draft',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+  "CREATE TABLE IF NOT EXISTS payment_methods(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(80) NOT NULL, provider VARCHAR(80) NULL, account_no VARCHAR(80) NULL,
+    instruction TEXT NULL, charge_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
+    status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+  "CREATE TABLE IF NOT EXISTS departments(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL, designation VARCHAR(120) NULL, note TEXT NULL,
+    status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+  "CREATE TABLE IF NOT EXISTS chart_accounts(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(30) NULL, name VARCHAR(160) NOT NULL,
+    type ENUM('asset','liability','income','expense','equity') NOT NULL DEFAULT 'income',
+    status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+  "CREATE TABLE IF NOT EXISTS admin_api_keys(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    label VARCHAR(120) NOT NULL, key_hash CHAR(64) NOT NULL, last_used_at DATETIME NULL,
+    status ENUM('active','revoked') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
   "CREATE TABLE IF NOT EXISTS admin_roles(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(80) NOT NULL UNIQUE, label VARCHAR(120) NOT NULL, permissions TEXT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
@@ -146,7 +175,7 @@ function pd_super_schema(PDO $pdo): void {
     ['agents','commission_rate',"DECIMAL(5,2) NOT NULL DEFAULT 0"],
     ['staff','department',"VARCHAR(80) NULL"],
     ['staff','designation',"VARCHAR(80) NULL"],
-    ['staff','branch_id',"INT UNSIGNED NULL"],
+    ['staff','branch_id',"INT UNSIGNED NULL"],['admins','totp_secret',"VARCHAR(64) NULL"],['admins','totp_enabled',"TINYINT(1) NOT NULL DEFAULT 0"],
   ];
   foreach ($cols as [$t,$c,$def]) {
     if (!pd_has_col($pdo,$t,$c)) { try { $pdo->exec("ALTER TABLE `$t` ADD COLUMN `$c` $def"); } catch (Throwable $ex) {} }
@@ -178,7 +207,7 @@ function pd_super_schema(PDO $pdo): void {
     foreach ([['referral_level1_percent','5'],['referral_level2_percent','3'],['referral_level3_percent','2'],
       ['merchant_commission_percent','10'],['vat_percent','0'],['tax_percent','0'],
       ['maintenance_mode','0'],['app_version','1.0.5'],['seo_title','PriyoDeal'],
-      ['seo_description','PriyoDeal - Shop, Book, Save More'],['fraud_alert','1']] as $s) $st->execute($s);
+      ['seo_description','PriyoDeal - Shop, Book, Save More'],['fraud_alert','1'],['cod_enabled','1'],['delivery_charge','60'],['homepage_sections','banner,featured,offers'],['sms_provider',''],['email_provider',''],['payment_gateway','manual'],['admin_ip_whitelist',''],['password_min_length','8']] as $s) $st->execute($s);
   } catch (Throwable $ex) {}
 }
 
@@ -283,6 +312,26 @@ function pd_modules(): array {
     'agent_id'=>['Merchant','fk','agents'],'doc_type'=>['Doc Type','select',['nid','trade_licence','passport','photo','other']],
     'doc_no'=>['Doc No','text'],'file_url'=>['File URL','text'],
     'status'=>$st(['pending','verified','rejected']),'note'=>['Note','textarea']]],
+  'doctors'=>['table'=>'doctors','title'=>'Healthcare / Doctors','fields'=>[
+    'name'=>['Doctor Name','text'],'specialty'=>['Specialty','text'],'chamber'=>['Chamber','text'],
+    'mobile'=>['Mobile','text'],'fee'=>['Visit Fee ৳','number'],'slot_info'=>['Slot / Schedule','text'],
+    'status'=>$st(['active','inactive'])]],
+  'notifications'=>['table'=>'notifications','title'=>'Notifications','fields'=>[
+    'title'=>['Title','text'],'message'=>['Message','textarea'],
+    'channel'=>['Channel','select',['push','sms','email','in_app']],
+    'target'=>['Target','select',['all','users','merchants','couriers']],
+    'status'=>$st(['draft','sent','inactive'])]],
+  'payment_methods'=>['table'=>'payment_methods','title'=>'Payment Gateway / Methods','fields'=>[
+    'name'=>['Method (bKash/Nagad/Rocket/Bank/COD)','text'],'provider'=>['Provider','text'],
+    'account_no'=>['Account / Merchant No','text'],'instruction'=>['Instruction','textarea'],
+    'charge_percent'=>['Charge %','number'],'status'=>$st(['active','inactive'])]],
+  'departments'=>['table'=>'departments','title'=>'Departments & Designations','fields'=>[
+    'name'=>['Department','text'],'designation'=>['Designation','text'],'note'=>['Note','textarea'],
+    'status'=>$st(['active','inactive'])]],
+  'chart_accounts'=>['table'=>'chart_accounts','title'=>'Chart of Accounts','fields'=>[
+    'code'=>['Code','text'],'name'=>['Account Name','text'],
+    'type'=>['Type','select',['asset','liability','income','expense','equity']],
+    'status'=>$st(['active','inactive'])]],
   'admin_roles'=>['table'=>'admin_roles','title'=>'Roles & Permissions','fields'=>[
     'name'=>['Role Key','text'],'label'=>['Label','text'],
     'permissions'=>['Permissions (comma)','textarea']]],
