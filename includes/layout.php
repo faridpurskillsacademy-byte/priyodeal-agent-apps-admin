@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=duration27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=searchdd27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -50,7 +50,58 @@ function head(string $title, string $page=''): void {
   }
   echo '<main class="wrap">';
 }
-function foot(): void { echo "<script>(function(){document.querySelectorAll('select.pd-searchable,select[name$=\"_id\"]').forEach(function(sel){if(sel.dataset.pdSearch)return;sel.dataset.pdSearch=1;var inp=document.createElement('input');inp.type='search';inp.placeholder='Search...';inp.className='pd-select-search';sel.parentNode.insertBefore(inp,sel);inp.addEventListener('input',function(){var q=inp.value.toLowerCase();Array.prototype.forEach.call(sel.options,function(o){o.hidden=q!==''&&o.text.toLowerCase().indexOf(q)===-1&&o.value!==''});});});})();</script>"; echo '</main><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>(function(){
+function foot(): void { echo <<<'PDSS'
+<script>
+/* Searchable dropdown: type inside the field, list filters live (no separate search box) */
+(function(){
+document.querySelectorAll('select.pd-searchable,select[name$="_id"]').forEach(function(sel){
+  if(sel.dataset.pdSearch||sel.multiple) return; sel.dataset.pdSearch=1;
+  var wrap=document.createElement('span'); wrap.className='pd-ss';
+  sel.parentNode.insertBefore(wrap,sel); wrap.appendChild(sel);
+  var inp=document.createElement('input'); inp.type='text'; inp.className='pd-ss-input';
+  inp.autocomplete='off'; inp.setAttribute('role','combobox'); inp.setAttribute('aria-expanded','false');
+  if(sel.required){inp.required=true; sel.required=false;}
+  var list=document.createElement('ul'); list.className='pd-ss-list'; list.setAttribute('role','listbox');
+  wrap.appendChild(inp); wrap.appendChild(list);
+  sel.classList.add('pd-ss-native'); sel.setAttribute('aria-hidden','true'); sel.tabIndex=-1;
+  function label(){var o=sel.options[sel.selectedIndex]; return o?o.text.trim():'';}
+  function show(){inp.value=label();}
+  function render(q){
+    list.innerHTML=''; q=(q||'').toLowerCase(); var n=0;
+    Array.prototype.forEach.call(sel.options,function(o){
+      if(q && o.text.toLowerCase().indexOf(q)===-1) return;
+      var li=document.createElement('li'); li.textContent=o.text; li.setAttribute('role','option');
+      if(o.value===sel.value) li.className='on';
+      li.addEventListener('mousedown',function(ev){ev.preventDefault(); pick(o);});
+      list.appendChild(li); n++;
+    });
+    if(!n){var li=document.createElement('li'); li.className='pd-ss-empty'; li.textContent='No result'; list.appendChild(li);}
+  }
+  function open(){document.querySelectorAll('.pd-ss.open').forEach(function(w){if(w!==wrap)w.classList.remove('open')});
+    wrap.classList.add('open'); inp.setAttribute('aria-expanded','true'); render(''); inp.select();}
+  function close(){wrap.classList.remove('open'); inp.setAttribute('aria-expanded','false'); show();}
+  function pick(o){sel.value=o.value; sel.dispatchEvent(new Event('change',{bubbles:true})); close();}
+  show();
+  inp.addEventListener('focus',open);
+  inp.addEventListener('click',function(){if(!wrap.classList.contains('open'))open();});
+  inp.addEventListener('input',function(){wrap.classList.add('open'); render(inp.value.trim());});
+  inp.addEventListener('blur',function(){setTimeout(close,120);});
+  inp.addEventListener('keydown',function(ev){
+    var items=list.querySelectorAll('li:not(.pd-ss-empty)'), cur=list.querySelector('li.cur'), idx=Array.prototype.indexOf.call(items,cur);
+    if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault(); if(!wrap.classList.contains('open')){open();return;}
+      idx=ev.key==='ArrowDown'?Math.min(idx+1,items.length-1):Math.max(idx-1,0);
+      items.forEach(function(x){x.classList.remove('cur')}); if(items[idx]){items[idx].classList.add('cur'); items[idx].scrollIntoView({block:'nearest'});}}
+    else if(ev.key==='Enter'){if(cur){ev.preventDefault(); cur.dispatchEvent(new Event('mousedown'));}}
+    else if(ev.key==='Escape'){close(); inp.blur();}
+  });
+  sel.addEventListener('change',show);
+});
+document.addEventListener('click',function(ev){
+  document.querySelectorAll('.pd-ss.open').forEach(function(w){if(!w.contains(ev.target))w.classList.remove('open')});
+});
+})();
+</script>
+PDSS; echo '</main><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>(function(){
 /* Dot (⋯) action menu: hide table Edit/Delete/all action buttons behind dot */
 document.querySelectorAll('table td').forEach(function(td){
   var btns=td.querySelectorAll('a.btn,button.btn');
