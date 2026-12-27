@@ -52,7 +52,7 @@ if ($edit && !empty($edit['agent_id'])) {
 }
 head($edit?'Edit Product':'Add New Product','products'); flash();
 echo '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h1 style="margin:0">'.($edit?'পণ্য এডিট':'Add New Product').'</h1><a class="btn ghost" href="index.php?page=products">← Products</a></div>';
-echo '<form class="card" method="post" style="margin-top:14px;max-width:820px">'.csrf_field().'<input type="hidden" name="id" value="'.e($edit['id']??'').'">';
+echo '<form class="card form-grid" method="post" style="margin-top:14px;width:100%">'.csrf_field().'<input type="hidden" name="id" value="'.e($edit['id']??'').'">';
 if ($edit) echo '<p class="muted">এজেন্ট: <b>'.e($editAgent).'</b> (এজেন্ট বদলানো যাবে না)</p>';
 echo '<label>নাম (EN)<input name="name" required value="'.e($edit['name']??'').'"></label><label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn']??'').'"></label>';
 if (in_array('category_id',$pCols,true) && pd_table_exists($pdo,'categories')) {
