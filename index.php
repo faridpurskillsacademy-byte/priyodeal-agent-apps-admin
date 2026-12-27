@@ -188,9 +188,9 @@ if ($page==='dashboard') {
     $confirm='সত্যিই মুছবেন? পণ্য: '.$r['name'].' | মার্চেন্ট: '.$agentName;
     $status = strtolower(trim((string)($r['status'] ?? '')));
     $meta = [];
-    if (!empty($r['category_name'])) $meta[] = $r['category_name_bn'] ?? $r['category_name'];
+    if (!empty($r['category_name'])) $meta[] = ['category', $r['category_name_bn'] ?? $r['category_name']];
     foreach ($extraLabels as $f=>$label)
-      if (in_array($f,$pCols,true) && !empty($r[$f])) $meta[] = $label.': '.$r[$f];
+      if (in_array($f,$pCols,true) && !empty($r[$f])) $meta[] = [$f, $label.': '.$r[$f]];
     echo '<tr><td><div class="prod-cell">';
     if (!empty($r['image_url']) && preg_match('#^(https?://|/)#i',$r['image_url']))
       echo '<img class="prod-thumb" src="'.e($r['image_url']).'" alt="" loading="lazy">';
@@ -200,7 +200,7 @@ if ($page==='dashboard') {
        . ($status !== '' ? '<span class="badge st-'.e(preg_replace('/[^a-z0-9_-]/','',$status)).'">'.e(ucfirst($status)).'</span>' : '')
        . '</div>';
     if (!empty($r['name_bn']) && $r['name_bn'] !== $r['name']) echo '<div class="prod-bn">'.e($r['name_bn']).'</div>';
-    if ($meta) echo '<div class="prod-meta">'.implode('<span class="sep">•</span>', array_map(fn($m)=>e($m), $meta)).'</div>';
+    if ($meta) { echo '<div class="prod-meta">'; foreach ($meta as [$mk,$mv]) echo '<span class="pill pill-'.e(preg_replace('/[^a-z0-9_-]/','',$mk)).'">'.e($mv).'</span>'; echo '</div>'; }
     echo '</div></div></td><td>'.(!empty($r['agent_id'])?'<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
       .'<td>'.taka($r['price']).'</td><td>'.e($r['stock']).' '.e($r['unit']).'</td>'
       .'<td><a class="btn ghost" href="product-form.php?id='.e($r['id']).'">Edit</a> '
