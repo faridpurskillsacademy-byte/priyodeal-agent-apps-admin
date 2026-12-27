@@ -234,3 +234,8 @@ body.side-hide .top,body.side-hide footer{left:0;margin-left:0}
  body.has-side footer{left:0;margin-left:0}
  .top-logout{display:inline-block;padding:7px 10px;font-size:13px}
 }
+
+/* Numbers normal weight (dashboard stats + table amounts/counts), headings unchanged */
+.stat{font-weight:400}
+table td{font-weight:400}
+.chart-row{font-weight:400}
