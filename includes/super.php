@@ -208,10 +208,10 @@ function pd_modules(): array {
     'commission'=>['Commission ৳','number'],'starts_at'=>['Tour Date','datetime'],
     'image_url'=>['Image','image'],'status'=>$st(['active','inactive','full']),'note'=>['Note','textarea']]],
   'referrals'=>['table'=>'referrals','title'=>'Referral Users (Level 1/2/3)','fields'=>[
-    'agent_id'=>['Referrer Merchant','fk','agents'],'referred_agent_id'=>['Referred Merchant','fk','agents'],
+    'agent_id'=>['Referrer User/Merchant','fk','agents'],'referred_agent_id'=>['Referred User/Merchant','fk','agents'],
     'level'=>['Level','select',['1','2','3']],'code'=>['Referral Code','text']]],
   'commissions'=>['table'=>'commissions','title'=>'Referral / Merchant Commission','fields'=>[
-    'agent_id'=>['Merchant','fk','agents'],'source_type'=>['Source (order/booking/sale)','text'],
+    'agent_id'=>['Merchant/User','fk','agents'],'source_type'=>['Source (order/booking/sale)','text'],
     'source_id'=>['Source ID','fk','orders'],'level'=>['Level','select',['1','2','3']],
     'amount'=>['Amount ৳','number'],'status'=>$st(['pending','approved','paid','rejected']),'note'=>['Note','textarea']]],
   'withdrawals'=>['table'=>'withdrawals','title'=>'Withdrawal Requests','fields'=>[
@@ -268,8 +268,10 @@ function pd_modules(): array {
     'vat'=>['VAT ৳','number'],'tax'=>['Tax/TDS/VDS ৳','number'],
     'ref_type'=>['Ref Type','text'],'ref_id'=>['Ref ID','fk','orders'],'note'=>['Note','textarea']]],
   'payment_transactions'=>['table'=>'payment_transactions','title'=>'Payment Transactions','fields'=>[
-    'agent_id'=>['Merchant','fk','agents'],'order_id'=>['Order ID','fk','orders'],
-    'method'=>['Method','select',['bkash','nagad','rocket','bank','cod','card','other']],
+    'agent_id'=>['Merchant/User','fk','agents'],'order_id'=>['Order ID','fk','orders'],
+    'payer_type'=>['Payer Type','select',['customer','merchant','courier','admin','supplier']],'payer_id'=>['Payer ID','number'],
+    'payee_type'=>['Payee Type','select',['customer','merchant','courier','admin','supplier']],'payee_id'=>['Payee ID','number'],
+    'courier_id'=>['Courier','fk','delivery_partners'],'method'=>['Method','select',['bkash','nagad','rocket','bank','cod','card','other']],
     'trx_id'=>['TrxID','text'],'amount'=>['Amount ৳','number'],
     'type'=>['Type','select',['customer_payment','merchant_payment','refund','settlement','withdrawal']],
     'status'=>$st(['pending','verified','failed','refunded']),'note'=>['Note','textarea']]],

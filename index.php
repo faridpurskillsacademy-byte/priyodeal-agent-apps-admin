@@ -3,8 +3,9 @@ require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/business_categories.php';
 require_once __DIR__.'/includes/product_attributes.php';
 require_once __DIR__.'/includes/upload.php';
+require_once __DIR__.'/includes/p0.php';
 $a=require_admin(); $page=$_GET['page']??'dashboard';
-$pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo); pd_ensure_merchant_id($pdo);
+$pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo); pd_ensure_merchant_id($pdo); pd_p0_schema($pdo);
 if ($page==='agents') { header('Location: super-admin.php?tab=merchants'); exit; } // Agent system removed, Merchant only
 // POST actions
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -66,7 +67,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     } elseif ($act==='order_status') {
       $pdo->prepare("UPDATE orders SET status=? WHERE id=?")->execute([$_POST['status'],(int)$_POST['id']]); $_SESSION['ok']='অর্ডার আপডেট হয়েছে।';
     } elseif ($act==='cash_add') {
-      $pdo->prepare("INSERT INTO cashbook(type,category,amount,note,entry_date) VALUES(?,?,?,?,?)")
+      $pdo->prepare(pd_has_col($pdo,'cashbook','scope')
+        ? "INSERT INTO cashbook(type,category,amount,note,entry_date,scope,agent_id) VALUES(?,?,?,?,?,'platform',NULL)"
+        : "INSERT INTO cashbook(type,category,amount,note,entry_date) VALUES(?,?,?,?,?)")
         ->execute([$_POST['type'],trim($_POST['category']??''),(float)$_POST['amount'],trim($_POST['note']??''),$_POST['entry_date']?:date('Y-m-d')]);
       $_SESSION['ok']='ক্যাশবুক এন্ট্রি সেভ হয়েছে।';
     } elseif ($act==='settings_save') {
@@ -87,24 +90,26 @@ if ($page==='dashboard') {
     ['Pending মার্চেন্ট',$q("SELECT COUNT(*) FROM agents WHERE account_type='business' AND status='pending'")],
     ['পণ্য',$q("SELECT COUNT(*) FROM products WHERE status='active'")],
     ['মোট অর্ডার',$q("SELECT COUNT(*) FROM orders")],
-    ['আজকের বিক্রি',taka($q("SELECT COALESCE(SUM(total),0) FROM orders WHERE DATE(created_at)=CURDATE()"))],
-    ['মোট বিক্রি',taka($q("SELECT COALESCE(SUM(total),0) FROM orders WHERE status<>'cancelled'"))],
-    ['ক্যাশ আয়',taka($q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='income'"))],
-    ['ক্যাশ ব্যয়',taka($q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense'"))],
+    ['আজকের Merchant বিক্রি (buyer)',taka($q("SELECT COALESCE(SUM(total),0) FROM orders WHERE DATE(created_at)=CURDATE()"))],
+    ['মোট Merchant বিক্রি (buyer)',taka($q("SELECT COALESCE(SUM(total),0) FROM orders WHERE status<>'cancelled'"))],
+    ['Platform ক্যাশ আয়',taka($q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='income' AND agent_id IS NULL"))],
+    ['Platform ক্যাশ ব্যয়',taka($q("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense' AND agent_id IS NULL"))],
   ];
   // Merged Super Dashboard stats (safe: missing table = 0)
   $qs=function($sql)use($pdo){try{return $pdo->query($sql)->fetchColumn();}catch(Throwable $ex){return 0;}};
   $salesAll=(float)$qs("SELECT COALESCE(SUM(total),0) FROM orders WHERE status<>'cancelled'");
-  $expenseAll=(float)$qs("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense'");
+  $expenseAll=(float)$qs("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='expense' AND agent_id IS NULL");
+  $platformIncome=(float)$qs("SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE type='income' AND agent_id IS NULL");
+  $commissionApproved=(float)$qs("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='approved'");
   $cards=array_merge($cards,[
-    ['মোট গ্রাহক (Party)',$qs("SELECT COUNT(*) FROM parties WHERE type='customer'")],
+    ['মোট Customer (User)',$qs("SELECT COUNT(*) FROM agents WHERE account_type='personal'")],
     ['মোট মার্চেন্ট',$qs("SELECT COUNT(*) FROM agents WHERE account_type='business'")],
     ['মোট সার্ভিস/বুকিং',$qs("SELECT COUNT(*) FROM bookings")],
     ['আজকের অর্ডার',$qs("SELECT COUNT(*) FROM orders WHERE DATE(created_at)=CURDATE()")],
     ['আজকের বুকিং',$qs("SELECT COUNT(*) FROM bookings WHERE DATE(created_at)=CURDATE()")],
     ['মোট কমিশন আয় (approved)',taka($qs("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='approved'"))],
     ['Referral আয় (pending)',taka($qs("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE status='pending'"))],
-    ['মোট লাভ (বিক্রি−খরচ)',taka($salesAll-$expenseAll)],
+    ['Platform লাভ (আয়+কমিশন−খরচ)',taka($platformIncome+$commissionApproved-$expenseAll)],
     ['পেমেন্ট পেন্ডিং (বাকি)',taka($qs("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'"))],
     ['রিফান্ড পেন্ডিং',taka($qs("SELECT COALESCE(SUM(refund_amount),0) FROM product_returns"))],
     ['নতুন গ্রাহক (৭ দিন)',$qs("SELECT COUNT(*) FROM parties WHERE created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")],
@@ -230,12 +235,12 @@ if ($page==='dashboard') {
   if(!$orderRows) echo '<tr><td colspan="7">কোনো অর্ডার পাওয়া যায়নি।</td></tr>';
   echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'orders'],array_intersect_key($_GET,array_flip(['q','status','pay','from','to','preset']))));
 } elseif ($page==='cashbook') {
-  echo '<h1>ক্যাশবুক</h1><p><a class="btn" href="index.php?page=cashbook&add=1">+ Add New Entry</a></p>';
+  echo '<h1>Platform ক্যাশবুক</h1><p class="muted">PriyoDeal-এর নিজের হিসাব। Merchant-এর দোকানের cashbook Merchant Profile tab-এ।</p><p><a class="btn" href="index.php?page=cashbook&add=1">+ Add New Entry</a></p>';
   if (!empty($_GET['add'])) {
   echo '<form class="card form-grid" method="post" style="width:100%">'.csrf_field().'<input type="hidden" name="action" value="cash_add"><h2 style="grid-column:1/-1;margin:0">নতুন এন্ট্রি</h2>';
   echo '<label>ধরন<select name="type"><option value="income">আয়</option><option value="expense">ব্যয়</option></select></label><label>ক্যাটাগরি<input name="category"></label><label>পরিমাণ ৳<input type="number" step="0.01" name="amount" required></label><label>তারিখ<input type="date" name="entry_date" value="'.date('Y-m-d').'"></label><label>নোট<textarea name="note"></textarea></label><button class="btn">সেভ</button> <a class="btn ghost" href="index.php?page=cashbook">বাতিল</a></form>'; }
   pd_filter_form('index.php',['page'=>'cashbook'],[['q','খুঁজুন (ক্যাটাগরি/নোট)','search'],['type','ধরন','select',[''=>'সব','income'=>'আয়','expense'=>'ব্যয়']],['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=cashbook');
-  $where=['1=1'];$pp=[];
+  $where=['agent_id IS NULL'];$pp=[];
   if(!empty($_GET['q'])){$where[]='(category LIKE ? OR note LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']));}
   if(in_array($_GET['type']??'',['income','expense'],true)){$where[]='type=?';$pp[]=$_GET['type'];}
   [$dFrom,$dTo]=pd_date_range(); if($dFrom){$where[]='entry_date>=?';$pp[]=$dFrom;} if($dTo){$where[]='entry_date<=?';$pp[]=$dTo;}

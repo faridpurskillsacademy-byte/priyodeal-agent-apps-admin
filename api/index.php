@@ -1227,6 +1227,13 @@ try {
         'total'=>money($ex['total']),'paid'=>money($ex['paid']),'due'=>money($ex['due']),'change'=>0.0]);
     }
     $custMobile = alias_str($in, ['customer_mobile','customer_phone','mobile','phone']);
+    // P0: app Customer (PD-) link alada, party_id merchant buyer record alada.
+    require_once dirname(__DIR__).'/includes/p0.php'; pd_p0_schema($pdo);
+    $custUserId = (int)($in['customer_user_id'] ?? 0) ?: null;
+    if (!$custUserId && $custMobile) {
+      $st=$pdo->prepare("SELECT id FROM agents WHERE account_type='personal' AND mobile=? LIMIT 1");
+      $st->execute([$custMobile]); $custUserId=(int)($st->fetchColumn()?:0)?:null;
+    }
     $pdo->beginTransaction();
     $party = resolve_party($pdo, $a['id'], $in, 'customer', $custMobile);
     $subtotal = 0.0; $lines = [];
@@ -1272,11 +1279,11 @@ try {
     $createdAt = null;
     $dateIn = alias_str($in, ['order_date','date','entry_date']);
     if ($dateIn) $createdAt = valid_date(substr($dateIn, 0, 10)).' '.date('H:i:s');
-    $pdo->prepare("INSERT INTO orders(agent_id,customer_name,customer_mobile,customer_address,party_id,
+    $pdo->prepare("INSERT INTO orders(agent_id,customer_user_id,customer_name,customer_mobile,customer_address,party_id,
                      subtotal,discount,delivery_charge,vat,total,paid,due,payment_method,
                      account_id,account_type,idempotency_key,status,note,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,NOW()))")
-      ->execute([$a['id'], alias_str($in, ['customer_name','customer']) ?? ($party['name'] ?? null),
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,NOW()))")
+      ->execute([$a['id'], $custUserId, alias_str($in, ['customer_name','customer']) ?? ($party['name'] ?? null),
                  $custMobile, alias_str($in, ['customer_address','address']),
                  $party ? (int)$party['id'] : null,
                  $subtotal, $discount, $delivery, $vat, $total, $paid, $due, $pm,
@@ -1925,6 +1932,7 @@ try {
   if (in_array($route, ['banners','coupons','faqs','pages','properties','tour-packages','bookings','bookings/create','referrals/me','commissions/me','support','support/create','reviews','reviews/create'], true)) {
     require_once dirname(__DIR__).'/includes/super.php';
     pd_super_schema($pdo);
+    require_once dirname(__DIR__).'/includes/p0.php'; pd_p0_schema($pdo);
     $pub = ['banners'=>"SELECT * FROM banners WHERE status='active' ORDER BY `sort`,id",
             'coupons'=>"SELECT * FROM coupons WHERE status='active' ORDER BY id DESC",
             'faqs'=>"SELECT * FROM faqs WHERE status='active' ORDER BY `sort`,id",
@@ -1940,8 +1948,8 @@ try {
     if (($route === 'bookings' || $route === 'bookings/create') && $method === 'POST') {
       $a = agent_auth();
       $type = in_array($in['type'] ?? '', ['doctor','hotel','tour','vehicle','property','event','service'], true) ? $in['type'] : 'service';
-      $pdo->prepare("INSERT INTO bookings(type,agent_id,customer_name,customer_mobile,title,slot_at,total,paid,note) VALUES(?,?,?,?,?,?,?,?,?)")
-        ->execute([$type,$a['id'],alias_str($in,['customer_name','name']),alias_str($in,['customer_mobile','mobile']),
+      $pdo->prepare("INSERT INTO bookings(type,agent_id,customer_user_id,customer_name,customer_mobile,title,slot_at,total,paid,note) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        ->execute([$type,$a['id'],(($a['account_type']??'')==='personal'?(int)$a['id']:null),alias_str($in,['customer_name','name']),alias_str($in,['customer_mobile','mobile']),
           alias_str($in,['title']),alias_str($in,['slot_at','date']),money($in['total'] ?? 0),money($in['paid'] ?? 0),alias_str($in,['note'])]);
       out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Booking created'], 201);
     }

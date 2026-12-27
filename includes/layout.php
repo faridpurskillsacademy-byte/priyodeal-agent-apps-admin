@@ -2,18 +2,22 @@
 require_once __DIR__ . '/auth.php';
 function pd_sidebar(string $page): void {
   $a = admin(); if (!$a) return;
+  // New PDF sidebar (somonnoy): Agent nai, Vendors/Sellers = Merchant.
   $groups = [
-    'Dashboard' => [['dashboard','index.php?page=dashboard','Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
-    'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
-    'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Product Categories'],['product-sizes','product-attributes.php?type=size','Product Sizes'],['product-units','product-attributes.php?type=unit','Product Units'],['product-brands','product-attributes.php?type=brand','Product Brands'],['product-weights','product-attributes.php?type=weight','Product Weights'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
-    'Booking Management' => [['super-bookings','super-admin.php?tab=bookings&mod=bookings','All Bookings'],['super-property','super-admin.php?tab=property&mod=properties','Property'],['super-tour','super-admin.php?tab=tour&mod=tour_packages','Tour & Travel']],
-    'Referral & Affiliate' => [['super-referral','super-admin.php?tab=referral&mod=referrals','Referral Users'],['super-commissions','super-admin.php?tab=referral&mod=commissions','Commissions'],['super-withdrawals','super-admin.php?tab=referral&mod=withdrawals','Withdrawals']],
-    'Accounting & Finance' => [['cashbook','index.php?page=cashbook','Cashbook'],['accounts','accounts.php','Accounts'],['parties','parties.php','Due / Receivable'],['suppliers','suppliers.php','Suppliers'],['purchases','purchases.php','Purchases'],['super-accounting','super-admin.php?tab=accounting','Ledger / VAT / Tax']],
-    'Payment & Delivery' => [['super-payments','super-admin.php?tab=payments&mod=payment_transactions','Payments / Settlement'],['super-delivery-partners','super-admin.php?tab=delivery&mod=delivery_partners','Delivery Partners'],['super-delivery','super-admin.php?tab=delivery&mod=delivery_assignments','Delivery / Tracking']],
-    'Marketing' => [['super-banners','super-admin.php?tab=marketing&mod=banners','Banners'],['super-coupons','super-admin.php?tab=marketing&mod=coupons','Coupons'],['super-campaigns','super-admin.php?tab=marketing&mod=campaigns','Campaigns'],['super-reviews','super-admin.php?tab=marketing&mod=product_reviews','Product Reviews']],
-    'Customer Support' => [['super-support','super-admin.php?tab=support&mod=support_tickets','Tickets / Complaints'],['super-faqs','super-admin.php?tab=support&mod=faqs','FAQs']],
-    'Management' => [['staff','staff.php','Employees / Staff'],['super-attendance','super-admin.php?tab=employees&mod=attendance','Attendance'],['super-salary','super-admin.php?tab=employees&mod=salary_payments','Salary'],['super-branches','super-admin.php?tab=employees&mod=branches','Branches'],['super-roles','super-admin.php?tab=roles&mod=admin_roles','Roles & Permissions'],['super-reports','super-admin.php?tab=reports','Reports & Analytics']],
-    'System Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-cms','super-admin.php?tab=website&mod=cms_pages','Pages / SEO / Policy'],['super-security','super-admin.php?tab=security','Security / Backup / Logs'],['activity-log','activity-log.php','Activity Logs']],
+    'Dashboard' => [['dashboard','index.php?page=dashboard','Dashboard'],['reports','index.php?page=reports','Analytics']],
+    'Orders' => [['orders','index.php?page=orders','All Orders'],['returns','returns.php','Returns / Refund'],['super-bookings','super-admin.php?tab=bookings&mod=bookings','Bookings']],
+    'Customers' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-kyc-users','super-admin.php?tab=users&mod=kyc_documents','Customer KYC']],
+    'Vendors / Sellers' => [['super-merchants','super-admin.php?tab=merchants','Vendors / Sellers (Merchant)'],['business-categories','business-categories.php','Shop Categories'],['suppliers','suppliers.php','Suppliers']],
+    'Products' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Product Categories'],['product-sizes','product-attributes.php?type=size','Product Sizes'],['product-units','product-attributes.php?type=unit','Product Units'],['product-brands','product-attributes.php?type=brand','Product Brands'],['product-weights','product-attributes.php?type=weight','Product Weights'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['super-reviews','super-admin.php?tab=marketing&mod=product_reviews','Product Reviews']],
+    'Delivery' => [['super-delivery-partners','super-admin.php?tab=delivery&mod=delivery_partners','Courier / Delivery Partners'],['super-delivery','super-admin.php?tab=delivery&mod=delivery_assignments','Delivery / Tracking'],['transactions-courier','transactions.php?tab=courier','Courier COD Transactions']],
+    'Payments & Finance' => [['transactions','transactions.php?tab=merchant','Transactions'],['super-payments','super-admin.php?tab=payments&mod=payment_transactions','Payment Records'],['cashbook','index.php?page=cashbook','Platform Cashbook'],['accounts','accounts.php','Accounts'],['parties','parties.php','Due / Receivable'],['purchases','purchases.php','Purchases'],['super-accounting','super-admin.php?tab=accounting','Ledger / VAT / Tax']],
+    'Offers & Coupons' => [['super-coupons','super-admin.php?tab=marketing&mod=coupons','Coupons'],['super-campaigns','super-admin.php?tab=marketing&mod=campaigns','Offers / Campaigns'],['super-banners','super-admin.php?tab=marketing&mod=banners','Banners']],
+    'Healthcare' => [['super-healthcare','super-admin.php?tab=bookings&mod=bookings','Doctor / Healthcare Booking'],['super-property','super-admin.php?tab=property&mod=properties','Property'],['super-tour','super-admin.php?tab=tour&mod=tour_packages','Tour & Travel']],
+    'Reports' => [['super-reports','super-admin.php?tab=reports','Reports & Analytics'],['activity-log','activity-log.php','Activity Logs']],
+    'Support' => [['super-support','super-admin.php?tab=support&mod=support_tickets','Tickets / Complaints'],['super-faqs','super-admin.php?tab=support&mod=faqs','FAQs']],
+    'Team / Referral' => [['staff','staff.php','Employees / Staff'],['super-attendance','super-admin.php?tab=employees&mod=attendance','Attendance'],['super-salary','super-admin.php?tab=employees&mod=salary_payments','Salary'],['super-branches','super-admin.php?tab=employees&mod=branches','Branches'],['super-referral','super-admin.php?tab=referral&mod=referrals','Referral Users'],['super-commissions','super-admin.php?tab=referral&mod=commissions','Commissions'],['super-withdrawals','super-admin.php?tab=referral&mod=withdrawals','Withdrawals']],
+    'Notifications' => [['super-notifications','super-admin.php?tab=marketing&mod=campaigns','Notifications / Campaigns']],
+    'Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-cms','super-admin.php?tab=website&mod=cms_pages','Pages / SEO / Policy'],['super-roles','super-admin.php?tab=roles&mod=admin_roles','Roles & Permissions'],['super-security','super-admin.php?tab=security','Security / Backup / Logs']],
   ];
   $curTab = $_GET['tab'] ?? ''; $curMod = $_GET['mod'] ?? '';
   $isOn = function($key,$href) use ($page,$curTab,$curMod) {
@@ -41,7 +45,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=numnormal27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=p0mix27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
