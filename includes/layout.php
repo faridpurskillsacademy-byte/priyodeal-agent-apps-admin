@@ -21,6 +21,7 @@ function pd_sidebar(string $page): void {
   ];
   $curTab = $_GET['tab'] ?? ''; $curMod = $_GET['mod'] ?? '';
   $isOn = function($key,$href) use ($page,$curTab,$curMod) {
+    if ($page === 'transactions') return $key === 'transactions' || ($key === 'transactions-courier' && ($_GET['tab'] ?? '') === 'courier');
     if ($page !== 'super-admin') return $page === $key;
     parse_str(parse_url($href, PHP_URL_QUERY) ?? '', $hq);
     return ($hq['tab'] ?? '') === $curTab && ($hq['mod'] ?? '') === $curMod;
