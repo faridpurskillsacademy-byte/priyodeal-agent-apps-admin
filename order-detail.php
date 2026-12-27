@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Admin: অর্ডার বিস্তারিত + print-friendly invoice view (?id=).
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 $id = (int)($_GET['id'] ?? 0);
 head('অর্ডার #'.$id, 'orders'); flash();
@@ -13,7 +13,7 @@ if (!pd_table_exists($pdo, 'orders') || $id <= 0) {
   foot(); exit;
 }
 $hasAgent = pd_has_col($pdo, 'orders', 'agent_id');
-$sql = "SELECT o.*" . ($hasAgent ? ", ag.name agent_name, ag.shop_name agent_shop, ag.mobile agent_mobile, ag.address agent_address" : "")
+$sql = "SELECT o.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, ag.shop_name agent_shop, ag.mobile agent_mobile, ag.address agent_address" : "")
      . " FROM orders o" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=o.agent_id" : "")
      . " WHERE o.id=?";
 $st = $pdo->prepare($sql); $st->execute([$id]); $o = $st->fetch();

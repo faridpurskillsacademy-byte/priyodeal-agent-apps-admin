@@ -47,7 +47,7 @@ $cashIn  = $scalar('cashbook', "SELECT COALESCE(SUM(amount),0) FROM cashbook WHE
 $cashOut = $scalar('cashbook', "SELECT COALESCE(SUM(amount),0) FROM cashbook WHERE agent_id=? AND type='expense'");
 
 echo '<p><a class="btn ghost" href="super-admin.php?tab=merchants">← সব মার্চেন্ট</a></p>';
-echo '<div class="card"><h1 style="margin-top:0">'.e($ag['name']).(!empty($ag['merchant_id'])?' <span class="badge">'.e($ag['merchant_id']).'</span>':'')
+echo '<div class="card"><h1 style="margin-top:0">'.e(pd_person_label($ag))
    . ' <span class="badge">'.pd_show($ag, ['status']).'</span></h1>'
    . '<p>দোকান: <b>'.pd_show($ag, ['shop_name']).'</b>'
    . ($hasBc && !empty($ag['bc_name_bn'])

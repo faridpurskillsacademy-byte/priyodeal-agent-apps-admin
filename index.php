@@ -130,7 +130,7 @@ if ($page==='dashboard') {
   $byAgent=[]; foreach($pdo->query("SELECT account_type,COUNT(*)c FROM agents GROUP BY account_type")->fetchAll() as $r) $byAgent[$r['account_type']]=(int)$r['c'];
   pd_chart_bars('ইউজার টাইপ অনুযায়ী',$byAgent);
   echo '</div><div class="card" style="margin-top:14px"><h2>সাম্প্রতিক অর্ডার</h2>';
-  $rows=$pdo->query("SELECT o.*,a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 10")->fetchAll();
+  $rows=$pdo->query("SELECT o.*,CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 10")->fetchAll();
   echo '<div class="tbl"><table><tr><th>#</th><th>মার্চেন্ট/কাস্টমার</th><th>মোট</th><th>স্ট্যাটাস</th><th>তারিখ</th></tr>';
   foreach($rows as $r) echo '<tr><td><a href="order-detail.php?id='.e($r['id']).'">'.e($r['id']).'</a></td><td>'.e($r['agent']??$r['customer_name']).'</td><td>'.taka($r['total']).'</td><td><span class="badge">'.e($r['status']).'</span></td><td>'.e($r['created_at']).'</td></tr>';
   if(!$rows) echo '<tr><td colspan="5">এখনো অর্ডার নেই — অ্যাপ থেকে অর্ডার এলে এখানে দেখাবে।</td></tr>';
@@ -139,7 +139,7 @@ if ($page==='dashboard') {
   echo '<h1>মার্চেন্ট</h1>';
   pd_filter_form('index.php',['page'=>'agents'],[['q','খুঁজুন (নাম/মোবাইল/ইমেইল/দোকান)','search','Search...'],['status','স্ট্যাটাস','select',[''=>'সব স্ট্যাটাস','pending'=>'Pending','active'=>'Active','blocked'=>'Blocked']],['type','টাইপ','select',[''=>'সব টাইপ','business'=>'Business','personal'=>'Personal']],['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=agents');
   $where=['1=1'];$pp=[];
-  if(!empty($_GET['q'])){$where[]='(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
+  if(!empty($_GET['q'])){$where[]='(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ? OR a.user_id LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
   if(in_array($_GET['status']??'',['pending','active','blocked'],true)){$where[]='a.status=?';$pp[]=$_GET['status'];}
   if(in_array($_GET['type']??'',['business','personal'],true)){$where[]='a.account_type=?';$pp[]=$_GET['type'];}
   [$dFrom,$dTo]=pd_date_range(); if($dFrom){$where[]='DATE(a.created_at)>=?';$pp[]=$dFrom;} if($dTo){$where[]='DATE(a.created_at)<=?';$pp[]=$dTo;}
@@ -150,7 +150,7 @@ if ($page==='dashboard') {
   pd_result_count(count($agentRows),$total);
   echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল / ইমেইল</th><th>দোকান</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
   foreach($agentRows as $r){
-    echo '<tr><td><b>'.e($r['name']).'</b><br><small class="muted">'.e($r['created_at']).'</small></td><td>'.e($r['mobile']).'<br>'.e($r['email']).'</td><td>'.e($r['shop_name']).'<br><span class="badge">'.e(trim(($r['bc_icon']??'').' '.($r['bc_name_bn']??'—'))).'</span></td><td><span class="badge">'.e($r['status']).'</span></td><td>';
+    echo '<tr><td><b>'.e(pd_person_label($r)).'</b><br><small class="muted">'.e($r['created_at']).'</small></td><td>'.e($r['mobile']).'<br>'.e($r['email']).'</td><td>'.e($r['shop_name']).'<br><span class="badge">'.e(trim(($r['bc_icon']??'').' '.($r['bc_name_bn']??'—'))).'</span></td><td><span class="badge">'.e($r['status']).'</span></td><td>';
     echo '<a class="btn ghost" href="agent-detail.php?id='.e($r['id']).'">বিস্তারিত</a> ';
     foreach(['active'=>'Approve','blocked'=>'Block','pending'=>'Pending'] as $s=>$label)
       echo '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'"><input type="hidden" name="status" value="'.$s.'"><button class="btn ghost">'.$label.'</button></form> ';
@@ -162,7 +162,7 @@ if ($page==='dashboard') {
   $extraLabels=['expiry_date'=>'মেয়াদ শেষ (Expiry)','batch_no'=>'Batch No','size'=>'Size','color'=>'Color','brand'=>'Brand','shade'=>'Shade','weight'=>'Weight','barcode'=>'Barcode'];
   echo '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h1 style="margin:0">পণ্য</h1><a class="btn" href="product-form.php">+ Add New Product</a></div>';
   $listSql="SELECT p.*"
-    .(in_array('agent_id',$pCols,true)?",a.name agent_name":",NULL agent_name")
+    .(in_array('agent_id',$pCols,true)?",a.name agent_name,a.merchant_id agent_merchant_id,a.user_id agent_user_id,a.account_type agent_account_type,a.id agent_pk":",NULL agent_name")
     .(in_array('category_id',$pCols,true)&&pd_table_exists($pdo,'categories')?",c.name category_name,".(pd_has_col($pdo,'categories','name_bn')?"c.name_bn":"NULL")." category_name_bn":",NULL category_name,NULL category_name_bn")
     ." FROM products p"
     .(in_array('agent_id',$pCols,true)?" LEFT JOIN agents a ON a.id=p.agent_id":"")
@@ -184,7 +184,7 @@ if ($page==='dashboard') {
   $st=$pdo->prepare($listSql);$st->execute($pp);$prodRows=$st->fetchAll(); pd_result_count(count($prodRows));
   echo '<div class="tbl"><table><tr><th>পণ্য</th><th>Merchant</th><th>দাম</th><th>স্টক</th><th></th></tr>';
   foreach($prodRows as $r) {
-    $agentName=$r['agent_name']??'Global';
+    $agentName=!empty($r['agent_name'])?pd_person_label(['id'=>$r['agent_pk']??($r['agent_id']??0),'name'=>$r['agent_name'],'merchant_id'=>$r['agent_merchant_id']??null,'user_id'=>$r['agent_user_id']??null,'account_type'=>$r['agent_account_type']??'business']):'Global';
     $confirm='সত্যিই মুছবেন? পণ্য: '.$r['name'].' | মার্চেন্ট: '.$agentName;
     echo '<tr><td>';
     if (!empty($r['image_url']) && preg_match('#^(https?://|/)#i',$r['image_url']))
@@ -212,7 +212,7 @@ if ($page==='dashboard') {
   $wSql=implode(' AND ',$where);
   $st=$pdo->prepare("SELECT COUNT(*) FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE $wSql");$st->execute($pp);$total=(int)$st->fetchColumn();
   $per=50;$pg=max(1,(int)($_GET['p']??1));$off=($pg-1)*$per;
-  $st=$pdo->prepare("SELECT o.*,a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE $wSql ORDER BY o.id DESC LIMIT $per OFFSET $off");$st->execute($pp);$orderRows=$st->fetchAll();
+  $st=$pdo->prepare("SELECT o.*,CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE $wSql ORDER BY o.id DESC LIMIT $per OFFSET $off");$st->execute($pp);$orderRows=$st->fetchAll();
   pd_result_count(count($orderRows),$total);
   echo '<div class="tbl"><table><tr><th>#</th><th>মার্চেন্ট/কাস্টমার</th><th>মোট / বাকি</th><th>পেমেন্ট</th><th>স্ট্যাটাস</th><th>তারিখ</th><th></th></tr>';
   foreach($orderRows as $r){

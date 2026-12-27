@@ -3,7 +3,7 @@ require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/business_categories.php';
 require_once __DIR__.'/includes/product_attributes.php';
 require_once __DIR__.'/includes/upload.php';
-$a=require_admin(); $pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo);
+$a=require_admin(); $pdo=db(); pd_ensure_merchant_id($pdo); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo);
 if (!pd_has_col($pdo,'products','gallery_images')) { try{$pdo->exec("ALTER TABLE products ADD COLUMN gallery_images TEXT NULL");}catch(Throwable $ex){} }
 $id=(int)($_GET['id']??$_POST['id']??0);
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -57,11 +57,11 @@ if ($edit) echo '<p class="muted">মার্চেন্ট: <b>'.e($editAgent
 echo '<label>নাম (EN)<input name="name" required value="'.e($edit['name']??'').'"></label><label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn']??'').'"></label>';
 if (in_array('category_id',$pCols,true) && pd_table_exists($pdo,'categories')) {
   echo '<label>ক্যাটাগরি<select name="category_id"><option value="0">— ক্যাটাগরি নেই —</option>';
-  $catSql="SELECT c.id,c.name,".(pd_has_col($pdo,'categories','name_bn')?"c.name_bn":"NULL name_bn").(pd_has_col($pdo,'categories','agent_id')?",a.name agent_name":"")." FROM categories c"
+  $catSql="SELECT c.id,c.name,".(pd_has_col($pdo,'categories','name_bn')?"c.name_bn":"NULL name_bn").(pd_has_col($pdo,'categories','agent_id')?",CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent_name":"")." FROM categories c"
     .(pd_has_col($pdo,'categories','agent_id')?" LEFT JOIN agents a ON a.id=c.agent_id":"")." ORDER BY c.name";
   foreach($pdo->query($catSql)->fetchAll() as $c)
     echo '<option value="'.e($c['id']).'"'.((int)($edit['category_id']??0)===(int)$c['id']?' selected':'').'>'
-      .e(($c['name_bn']??$c['name']).' / '.$c['name'].(!empty($c['agent_name'])?' ('.$c['agent_name'].')':' (Global)')).'</option>';
+      .e(($c['name_bn']??$c['name']).' / '.$c['name'].(!empty($c['agent_name'])?' — '.$c['agent_name']:' (Global)')).'</option>';
   echo '</select></label>';
 }
 if (in_array('image_url',$pCols,true)) pd_image_field('image_file','পণ্যের ছবি',$edit['image_url']??null);

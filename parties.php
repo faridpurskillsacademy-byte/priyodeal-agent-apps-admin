@@ -5,7 +5,7 @@ declare(strict_types=1);
 // from order dues (customers) and purchase dues (suppliers).
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 head('দেনা-পাওনা', 'parties'); flash();
 echo '<h1>দেনা-পাওনা <span class="orange">• Parties</span></h1>';
@@ -18,7 +18,7 @@ if (!pd_table_exists($pdo, 'parties')) {
   if (pd_table_exists($pdo, 'orders')) {
     $hasAgent = pd_has_col($pdo, 'orders', 'agent_id');
     $rows = $pdo->query("SELECT o.customer_name, o.customer_mobile, SUM(o.due) due, COUNT(*) orders"
-      . ($hasAgent ? ", ag.name agent_name" : "")
+      . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
       . " FROM orders o" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=o.agent_id" : "")
       . " WHERE o.due>0 AND o.status<>'cancelled'"
       . " GROUP BY o.customer_name, o.customer_mobile" . ($hasAgent ? ", ag.name" : "")
@@ -42,7 +42,7 @@ if (!pd_table_exists($pdo, 'parties')) {
   if (pd_table_exists($pdo, 'purchases') && pd_has_col($pdo, 'purchases', 'due')) {
     $hasAgent = pd_has_col($pdo, 'purchases', 'agent_id');
     $rows = $pdo->query("SELECT p.supplier_name, SUM(p.due) due, COUNT(*) purchases"
-      . ($hasAgent ? ", ag.name agent_name" : "")
+      . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
       . " FROM purchases p" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : "")
       . " WHERE p.due>0 GROUP BY p.supplier_name" . ($hasAgent ? ", ag.name" : "")
       . " ORDER BY due DESC LIMIT 100")->fetchAll();
@@ -99,7 +99,7 @@ if ($typeCol) {
 }
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="parties.php">Clear</a></div></form>';
 
-$st = $pdo->prepare("SELECT p.*" . ($hasAgent ? ", ag.name agent_name" : "")
+$st = $pdo->prepare("SELECT p.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
   . " FROM parties p$joinSql$whereSql ORDER BY p.id DESC LIMIT 500");
 $st->execute($vals); $rows = $st->fetchAll();
 

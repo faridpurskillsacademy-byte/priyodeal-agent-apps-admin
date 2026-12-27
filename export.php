@@ -2,14 +2,14 @@
 declare(strict_types=1);
 // Filtered export: CSV / Excel (.xls) / PDF for admin lists.
 require_once __DIR__.'/includes/layout.php';
-$a=require_admin(); $pdo=db();
+$a=require_admin(); $pdo=db(); pd_ensure_merchant_id($pdo);
 $type=$_GET['type']??'orders'; $format=$_GET['format']??'csv';
 [$from,$to]=pd_date_range(); $q=trim((string)($_GET['q']??''));
 $defs=[
- 'orders'=>["SELECT o.id,o.customer_name,o.customer_mobile,o.total,o.paid,o.due,o.payment_method,o.status,o.created_at,a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id",'o.created_at'],
+ 'orders'=>["SELECT o.id,o.customer_name,o.customer_mobile,o.total,o.paid,o.due,o.payment_method,o.status,o.created_at,CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id",'o.created_at'],
  'cashbook'=>["SELECT id,entry_date,type,category,amount,note FROM cashbook",'entry_date'],
  'products'=>["SELECT p.id,p.name,p.name_bn,p.sku,p.price,p.cost_price,p.stock,p.unit,p.size,p.brand,p.weight,p.status,p.created_at FROM products p",'p.created_at'],
- 'agents'=>["SELECT id,name,mobile,email,shop_name,account_type,status,created_at FROM agents",'created_at'],
+ 'agents'=>["SELECT merchant_id,user_id,name,mobile,email,shop_name,account_type,status,created_at FROM agents",'created_at'],
  'reports'=>["SELECT DATE(created_at) date,COUNT(*) orders,SUM(total) sales FROM orders WHERE status<>'cancelled'",'created_at'],
  'purchases'=>["SELECT * FROM purchases",'created_at'],
  'activity'=>["SELECT * FROM activity_log",'created_at'],

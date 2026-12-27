@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Admin: ক্রয় (purchases) — list + item detail, search/filter by agent/date.
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 head('ক্রয়', 'purchases'); flash();
 echo '<h1>ক্রয় <span class="orange">• Purchases</span></h1>';
@@ -18,7 +18,7 @@ $hasItems = pd_table_exists($pdo, 'purchase_items');
 /* ---------- Detail (?id=) ---------- */
 $detailId = (int)($_GET['id'] ?? 0);
 if ($detailId > 0) {
-  $sql = "SELECT p.*" . ($hasAgent ? ", ag.name agent_name, ag.shop_name agent_shop" : "")
+  $sql = "SELECT p.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, ag.shop_name agent_shop" : "")
        . " FROM purchases p"
        . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : "")
        . " WHERE p.id=?";
@@ -108,7 +108,7 @@ echo '<div class="grid" style="margin-bottom:14px">'
    . '<div class="card"><div class="muted">বাকি</div><div class="stat">'.taka($sum['due']).'</div></div>'
    . '</div>';
 
-$st = $pdo->prepare("SELECT p.*" . ($hasAgent ? ", ag.name agent_name" : "")
+$st = $pdo->prepare("SELECT p.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
   . " FROM purchases p$joinSql$whereSql ORDER BY p.id DESC LIMIT 200");
 $st->execute($vals); $rows = $st->fetchAll();
 

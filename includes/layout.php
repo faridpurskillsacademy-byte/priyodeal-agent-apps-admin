@@ -315,15 +315,31 @@ function pd_not_migrated(string $title, string $table): void {
      . '<p class="muted">এই ফিচারের ডাটাবেজ টেবিল (<b>'.e($table).'</b>) এখনো তৈরি হয়নি / মাইগ্রেশন বাকি আছে। '
      . 'মাইগ্রেশন হয়ে গেলে এখানে ডেটা অটোমেটিক দেখাবে — নতুন করে কিছু করতে হবে না।</p></div>';
 }
-/** Unique merchant ID: PD-M-000001 (business accounts). Backfills existing, no data delete. */
-function pd_merchant_code(int $id): string { return 'PD-M-' . str_pad((string)$id, 6, '0', STR_PAD_LEFT); }
+/** Unique IDs: Merchant PDM-005 (business), User PD-005 (personal). Migrates old PD-M-000005. */
+function pd_merchant_code(int $id): string { return 'PDM-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
+function pd_user_code(int $id): string { return 'PD-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
+function pd_person_code(array $r): string {
+  if (($r['account_type'] ?? 'business') === 'personal')
+    return !empty($r['user_id']) ? (string)$r['user_id'] : pd_user_code((int)($r['id'] ?? 0));
+  return !empty($r['merchant_id']) && !str_starts_with((string)$r['merchant_id'],'PD-M-')
+    ? (string)$r['merchant_id'] : pd_merchant_code((int)($r['id'] ?? 0));
+}
+/** Display: Name (ID), e.g. Mosarof Hosen (PDM-005) */
+function pd_person_label(array $r): string {
+  $name = trim((string)($r['name'] ?? '')) ?: '—';
+  return $name . ' (' . pd_person_code($r) . ')';
+}
 function pd_ensure_merchant_id(PDO $pdo): void {
   static $done=false; if($done) return; $done=true;
   if (!pd_table_exists($pdo,'agents')) return;
   try {
     if (!pd_has_col($pdo,'agents','merchant_id')) $pdo->exec("ALTER TABLE agents ADD COLUMN merchant_id VARCHAR(20) NULL");
+    if (!pd_has_col($pdo,'agents','user_id')) $pdo->exec("ALTER TABLE agents ADD COLUMN user_id VARCHAR(20) NULL");
     try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_merchant_id (merchant_id)"); } catch (Throwable $ex) {}
-    $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PD-M-',LPAD(id,6,'0')) WHERE account_type='business' AND (merchant_id IS NULL OR merchant_id='')");
+    try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_user_id (user_id)"); } catch (Throwable $ex) {}
+    // Migrate old PD-M-000005 -> PDM-005, backfill missing, clear wrong-type code.
+    $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PDM-',LPAD(id,3,'0')), user_id=NULL WHERE account_type='business' AND (merchant_id IS NULL OR merchant_id='' OR merchant_id LIKE 'PD-M-%')");
+    $pdo->exec("UPDATE agents SET user_id=CONCAT('PD-',LPAD(id,3,'0')), merchant_id=NULL WHERE account_type='personal' AND (user_id IS NULL OR user_id='')");
   } catch (Throwable $ex) {}
 }
 /** Merchant <select> options for filter forms (value = merchant id, 0 = all). */
@@ -332,9 +348,9 @@ function pd_agent_options(PDO $pdo, int $selected): void {
   if (!pd_table_exists($pdo, 'agents')) return;
   pd_ensure_merchant_id($pdo);
   $hasMid = pd_has_col($pdo,'agents','merchant_id');
-  $sql = "SELECT id,name,shop_name".($hasMid?",merchant_id":"")." FROM agents WHERE account_type='business' ORDER BY name";
+  $sql = "SELECT id,name,shop_name,account_type".($hasMid?",merchant_id":"")." FROM agents WHERE account_type='business' ORDER BY name";
   foreach ($pdo->query($sql)->fetchAll() as $r) {
-    $label = (!empty($r['merchant_id']) ? $r['merchant_id'].' — ' : '') . $r['name'] . (!empty($r['shop_name']) ? ' ('.$r['shop_name'].')' : '');
+    $label = pd_person_label($r);
     echo '<option value="'.e($r['id']).'"'.((int)$r['id'] === $selected ? ' selected' : '').'>'.e($label).'</option>';
   }
 }

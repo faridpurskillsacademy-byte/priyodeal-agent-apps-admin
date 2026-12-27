@@ -155,10 +155,10 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
       echo '<select name="'.e($f).'" class="pd-searchable"><option value="">— Select —</option>';
       try {
         $cols = pd_columns($pdo, $tbl);
-        $labelCols = array_values(array_intersect(['merchant_id','name','title','customer_name','shop_name','mobile','phone','code','subject'], $cols));
+        $labelCols = array_values(array_intersect(['name','merchant_id','user_id','account_type','title','customer_name','shop_name','mobile','phone','code','subject'], $cols));
         $sel = 'id' . ($labelCols ? ',' . implode(',', array_map(fn($c)=>"`$c`", $labelCols)) : '');
         foreach ($pdo->query("SELECT $sel FROM `$tbl` ORDER BY id DESC LIMIT 1000")->fetchAll() as $o) {
-          $lab = '#'.$o['id']; foreach ($labelCols as $c) if (!empty($o[$c])) $lab .= ' — '.$o[$c];
+          if ($tbl === 'agents') $lab = pd_person_label($o); else { $lab = '#'.$o['id']; foreach ($labelCols as $c) if (!empty($o[$c])) $lab .= ' — '.$o[$c]; }
           echo '<option value="'.e($o['id']).'"'.((string)$v === (string)$o['id'] ? ' selected' : '').'>'.e($lab).'</option>';
         }
       } catch (Throwable $ex) {}
@@ -298,8 +298,8 @@ if ($tab === 'dashboard') {
   $where = ['1=1']; $p = [];
   if ($type) { $where[] = 'a.account_type=?'; $p[] = $type; }
   if ($status) { $where[] = 'a.status=?'; $p[] = $status; }
-  if ($search) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ?)';
-                 array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
+  if ($search) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ? OR a.user_id LIKE ?)';
+                 array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
   $list = $rows("SELECT a.*, bc.name_bn bc_name,
       (SELECT COUNT(*) FROM products pr WHERE pr.agent_id=a.id) pc,
       (SELECT COUNT(*) FROM orders o WHERE o.agent_id=a.id) oc,
@@ -311,7 +311,7 @@ if ($tab === 'dashboard') {
   pd_result_count(count($list));
   echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল/ইমেইল</th><th>দোকান/ক্যাটাগরি</th><th>পণ্য/অর্ডার</th><th>বিক্রি/বাকি/কমিশন</th><th>KYC/স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
   foreach ($list as $r) {
-    echo '<tr><td><b>'.e($r['name']).'</b><br><small class="muted">#'.e($r['id']).' • '.e($r['account_type']).' • '.e($r['created_at']).'</small></td>'
+    echo '<tr><td><b>'.e(pd_person_label($r)).'</b><br><small class="muted">'.e($r['account_type']).' • '.e($r['created_at']).'</small></td>'
        . '<td>'.e($r['mobile']).'<br>'.e($r['email']).'</td>'
        . '<td>'.e($r['shop_name']).'<br><span class="badge">'.e($r['bc_name'] ?? '—').'</span></td>'
        . '<td>'.e($r['pc']).' / '.e($r['oc']).'</td>'
@@ -353,7 +353,7 @@ if ($tab === 'dashboard') {
   if(!empty($_GET['q'])){$pw[]='(p.name LIKE ? OR a.name LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']));}
   if(($_GET['stock']??'')==='low')$pw[]='p.stock<=5 AND p.stock>0';
   if(($_GET['stock']??'')==='out')$pw[]='p.stock<=0';
-  $prodList=$rows("SELECT p.*, a.name agent_name FROM products p LEFT JOIN agents a ON a.id=p.agent_id WHERE ".implode(' AND ',$pw)." ORDER BY p.id DESC LIMIT 100",$pp);
+  $prodList=$rows("SELECT p.*, CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent_name FROM products p LEFT JOIN agents a ON a.id=p.agent_id WHERE ".implode(' AND ',$pw)." ORDER BY p.id DESC LIMIT 100",$pp);
   pd_result_count(count($prodList));
   foreach ($prodList as $r) {
     echo '<p>'.e($r['name']).' — '.taka($r['price']).' • স্টক <b class="orange">'.e($r['stock']).'</b> ('.e($r['agent_name'] ?? 'Global').') '
@@ -374,7 +374,7 @@ if ($tab === 'dashboard') {
   if(!empty($_GET['q'])){$ow[]='(o.id=? OR o.customer_name LIKE ? OR o.customer_mobile LIKE ? OR a.name LIKE ?)';array_push($op,(int)$_GET['q'],pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
   if($d=pd_valid_date($_GET['from']??'')){$ow[]='DATE(o.created_at)>=?';$op[]=$d;}
   if($d=pd_valid_date($_GET['to']??'')){$ow[]='DATE(o.created_at)<=?';$op[]=$d;}
-  $list = $rows("SELECT o.*, a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE ".implode(' AND ',$ow)." ORDER BY o.id DESC LIMIT 200", $op);
+  $list = $rows("SELECT o.*, CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE ".implode(' AND ',$ow)." ORDER BY o.id DESC LIMIT 200", $op);
   pd_result_count(count($list));
   echo '<div class="tbl"><table><tr><th>#</th><th>মার্চেন্ট/কাস্টমার</th><th>মোট/বাকি</th><th>পেমেন্ট</th><th>স্ট্যাটাস</th><th>তারিখ</th><th></th></tr>';
   foreach ($list as $r) {

@@ -6,7 +6,7 @@ declare(strict_types=1);
 require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/upload.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 if (!pd_table_exists($pdo, 'categories')) {
   head('পণ্যের ক্যাটাগরি', 'product-categories'); flash();
@@ -113,9 +113,9 @@ if ($has('name_bn')) {
 if ($hasAgent) {
   echo '<label>মার্চেন্ট (খালি = Global)<select name="agent_id"><option value="0">Global — সব মার্চেন্ট</option>';
   $sel = (int)($edit['agent_id'] ?? 0);
-  foreach ($pdo->query("SELECT id,name,shop_name FROM agents ORDER BY name")->fetchAll() as $ag) {
+  foreach ($pdo->query("SELECT id,name,shop_name,merchant_id,user_id,account_type FROM agents ORDER BY name")->fetchAll() as $ag) {
     echo '<option value="'.e($ag['id']).'"'.((int)$ag['id'] === $sel ? ' selected' : '').'>'
-       . e($ag['name'] . (!empty($ag['shop_name']) ? ' ('.$ag['shop_name'].')' : '')) . '</option>';
+       . e(pd_person_label($ag)) . '</option>';
   }
   echo '</select></label>';
 }
@@ -147,15 +147,15 @@ if ($hasAgent) {
   echo '<label>স্কোপ<select name="agent_id">'
      . '<option value="0"'.($agentFilter === 0 ? ' selected' : '').'>সব</option>'
      . '<option value="-1"'.($agentFilter === -1 ? ' selected' : '').'>শুধু Global</option>';
-  foreach ($pdo->query("SELECT id,name FROM agents ORDER BY name")->fetchAll() as $ag) {
-    echo '<option value="'.e($ag['id']).'"'.((int)$ag['id'] === $agentFilter ? ' selected' : '').'>'.e($ag['name']).'</option>';
+  foreach ($pdo->query("SELECT id,name,merchant_id,user_id,account_type FROM agents ORDER BY name")->fetchAll() as $ag) {
+    echo '<option value="'.e($ag['id']).'"'.((int)$ag['id'] === $agentFilter ? ' selected' : '').'>'.e(pd_person_label($ag)).'</option>';
   }
   echo '</select></label>';
 }
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="product-categories.php">Clear</a></div></form>';
 
 $st = $pdo->prepare("SELECT c.*"
-  . ($hasAgent ? ", ag.name agent_name" : "")
+  . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
   . ($hasProducts ? ", (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id) products_count" : ", 0 products_count")
   . " FROM categories c"
   . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=c.agent_id" : "")

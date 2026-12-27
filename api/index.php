@@ -516,6 +516,11 @@ function fresh_agent(PDO $pdo, int $id): array {
     WHERE a.id=?");
   $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id'];
   $a['account_type'] = ($a['account_type'] ?? '') === 'personal' ? 'personal' : 'business';
+  try { $cs=$pdo->prepare("SELECT merchant_id,user_id FROM agents WHERE id=?"); $cs->execute([$id]); $cr=$cs->fetch()?:[]; } catch (Throwable $ex) { $cr=[]; }
+  $a['merchant_id'] = $a['account_type']==='business' ? ($cr['merchant_id'] ?? ('PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
+  if ($a['merchant_id'] && str_starts_with((string)$a['merchant_id'],'PD-M-')) $a['merchant_id']='PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT);
+  $a['user_id'] = $a['account_type']==='personal' ? ($cr['user_id'] ?? ('PD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
+  $a['display_id'] = $a['merchant_id'] ?: $a['user_id'];
   $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
   $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
     'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
@@ -617,17 +622,22 @@ try {
                  trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null,
                  $acctType, $bcId]);
     $agentId = (int)$pdo->lastInsertId();
-    $merchantId = null;
-    if ($acctType === 'business') {
-      try {
-        $cols = $pdo->query("SHOW COLUMNS FROM agents LIKE 'merchant_id'")->fetchAll();
-        if (!$cols) $pdo->exec("ALTER TABLE agents ADD COLUMN merchant_id VARCHAR(20) NULL");
-        try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_merchant_id (merchant_id)"); } catch (Throwable $ex) {}
-        $merchantId = 'PD-M-' . str_pad((string)$agentId, 6, '0', STR_PAD_LEFT);
-        $pdo->prepare("UPDATE agents SET merchant_id=? WHERE id=?")->execute([$merchantId, $agentId]);
-      } catch (Throwable $ex) { $merchantId = null; }
-    }
-    out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,'merchant_id'=>$merchantId,
+    $merchantId = null; $userId = null;
+    try {
+      foreach (['merchant_id','user_id'] as $col) {
+        $cols = $pdo->query("SHOW COLUMNS FROM agents LIKE '$col'")->fetchAll();
+        if (!$cols) $pdo->exec("ALTER TABLE agents ADD COLUMN $col VARCHAR(20) NULL");
+        try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_$col ($col)"); } catch (Throwable $ex) {}
+      }
+      if ($acctType === 'business') {
+        $merchantId = 'PDM-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
+        $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL WHERE id=?")->execute([$merchantId, $agentId]);
+      } else {
+        $userId = 'PD-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
+        $pdo->prepare("UPDATE agents SET user_id=?, merchant_id=NULL WHERE id=?")->execute([$userId, $agentId]);
+      }
+    } catch (Throwable $ex) { $merchantId = null; $userId = null; }
+    out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,'merchant_id'=>$merchantId,'user_id'=>$userId,'display_id'=>$merchantId ?: $userId,
          'account_type'=>$acctType,
          'business_category_id'=>$bcId,
          'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);

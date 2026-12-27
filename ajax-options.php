@@ -4,6 +4,7 @@ declare(strict_types=1);
 // GET ajax-options.php?source=agent_id&q=rahim  ->  [{value,label},...]
 require_once __DIR__ . '/includes/layout.php';
 require_admin();
+$pdo0 = db(); pd_ensure_merchant_id($pdo0);
 header('Content-Type: application/json; charset=utf-8');
 $pdo = db();
 $source = (string)($_GET['source'] ?? '');
@@ -11,8 +12,10 @@ $q = trim((string)($_GET['q'] ?? ''));
 
 // source => [table, label columns (joined), search columns, extra WHERE]
 $defs = [
-  'agent_id'            => ['agents', ['merchant_id','name','shop_name'], ['name','shop_name','mobile','merchant_id'], "account_type='business'"],
-  'merchant_id'         => ['agents', ['merchant_id','name','shop_name'], ['name','shop_name','mobile','merchant_id'], "account_type='business'"],
+  'agent_id'            => ['agents', ['name','merchant_id','user_id','account_type'], ['name','shop_name','mobile','merchant_id','user_id'], "account_type='business'"],
+  'merchant_id'         => ['agents', ['name','merchant_id','user_id','account_type'], ['name','shop_name','mobile','merchant_id','user_id'], "account_type='business'"],
+  'user_id'             => ['agents', ['name','merchant_id','user_id','account_type'], ['name','shop_name','mobile','merchant_id','user_id'], "account_type='personal'"],
+  'customer_id'         => ['agents', ['name','merchant_id','user_id','account_type'], ['name','shop_name','mobile','merchant_id','user_id'], "account_type='personal'"],
   'category_id'         => ['categories', ['name','name_bn'], ['name','name_bn'], ''],
   'product_category_id' => ['categories', ['name','name_bn'], ['name','name_bn'], ''],
   'business_category_id'=> ['business_categories', ['name_bn','name_en'], ['name_bn','name_en','slug'], ''],
@@ -50,6 +53,7 @@ try {
 } catch (Throwable $ex) { $rows = []; }
 $out = [];
 foreach ($rows as $r) {
+  if ($table === 'agents') { $out[] = ['value'=>(string)$r['id'],'label'=>pd_person_label($r)]; continue; }
   $parts = [];
   foreach ($labelCols as $c) {
     $v = trim((string)($r[$c] ?? ''));

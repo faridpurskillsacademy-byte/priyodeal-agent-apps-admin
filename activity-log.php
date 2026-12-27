@@ -4,7 +4,7 @@ declare(strict_types=1);
 // derived from recent orders / purchases / cashbook entries.
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 head('অ্যাক্টিভিটি লগ', 'activity-log'); flash();
 echo '<h1>অ্যাক্টিভিটি লগ <span class="orange">• Activity Log</span></h1>';
@@ -84,7 +84,7 @@ $feed = [];
 if (pd_table_exists($pdo, 'orders')) {
   $hasAgent = pd_has_col($pdo, 'orders', 'agent_id');
   $rows = $pdo->query("SELECT o.id, o.total, o.status, o.customer_name, o.created_at"
-    . ($hasAgent ? ", ag.name agent_name, o.agent_id" : ", NULL agent_name, NULL agent_id")
+    . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, o.agent_id" : ", NULL agent_name, NULL agent_id")
     . " FROM orders o" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=o.agent_id" : "")
     . " ORDER BY o.id DESC LIMIT 50")->fetchAll();
   foreach ($rows as $r) {
@@ -101,7 +101,7 @@ if (pd_table_exists($pdo, 'orders')) {
 if (pd_table_exists($pdo, 'purchases')) {
   $hasAgent = pd_has_col($pdo, 'purchases', 'agent_id');
   $rows = $pdo->query("SELECT p.id, p.total, p.supplier_name, p.created_at"
-    . ($hasAgent ? ", ag.name agent_name, p.agent_id" : ", NULL agent_name, NULL agent_id")
+    . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, p.agent_id" : ", NULL agent_name, NULL agent_id")
     . " FROM purchases p" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : "")
     . " ORDER BY p.id DESC LIMIT 50")->fetchAll();
   foreach ($rows as $r) {
@@ -118,7 +118,7 @@ if (pd_table_exists($pdo, 'purchases')) {
 if (pd_table_exists($pdo, 'cashbook')) {
   $hasAgent = pd_has_col($pdo, 'cashbook', 'agent_id');
   $rows = $pdo->query("SELECT c.id, c.type, c.category, c.amount, c.entry_date, c.created_at"
-    . ($hasAgent ? ", ag.name agent_name, c.agent_id" : ", NULL agent_name, NULL agent_id")
+    . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, c.agent_id" : ", NULL agent_name, NULL agent_id")
     . " FROM cashbook c" . ($hasAgent ? " LEFT JOIN agents ag ON ag.id=c.agent_id" : "")
     . " ORDER BY c.id DESC LIMIT 50")->fetchAll();
   foreach ($rows as $r) {

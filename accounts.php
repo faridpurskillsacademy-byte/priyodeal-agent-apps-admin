@@ -4,7 +4,7 @@ declare(strict_types=1);
 // Until then, interim per-agent cashbook balances are shown (labelled as such).
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 head('অ্যাকাউন্ট', 'accounts'); flash();
 echo '<h1>অ্যাকাউন্ট <span class="orange">• Accounts</span></h1>';
@@ -20,7 +20,7 @@ if (!$table) {
   if (pd_table_exists($pdo, 'cashbook')) {
     $hasAgent = pd_has_col($pdo, 'cashbook', 'agent_id');
     $rows = $pdo->query("SELECT "
-      . ($hasAgent ? "ag.name agent_name, c.agent_id," : "'সবাই' agent_name, NULL agent_id,")
+      . ($hasAgent ? "CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, c.agent_id," : "'সবাই' agent_name, NULL agent_id,")
       . " COALESCE(SUM(CASE WHEN c.type='income' THEN c.amount ELSE 0 END),0) income,"
       . " COALESCE(SUM(CASE WHEN c.type='expense' THEN c.amount ELSE 0 END),0) expense"
       . " FROM cashbook c"
@@ -72,7 +72,7 @@ echo '<label>খুঁজুন (অ্যাকাউন্ট/ব্যাং�
 if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="accounts.php">Clear</a></div></form>';
 
-$st = $pdo->prepare("SELECT ac.*" . ($hasAgent ? ", ag.name agent_name" : "")
+$st = $pdo->prepare("SELECT ac.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
   . " FROM `$table` ac$joinSql$whereSql ORDER BY ac.id DESC LIMIT 500");
 $st->execute($vals); $rows = $st->fetchAll();
 

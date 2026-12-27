@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Admin: রিটার্ন (returns) — list when the returns table exists.
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 head('রিটার্ন', 'returns'); flash();
 echo '<h1>রিটার্ন <span class="orange">• Returns</span></h1>';
@@ -44,7 +44,7 @@ if ($hasAgent) { echo '<label>মার্চেন্ট<select name="agent_id"
 if ($has('status')) echo '<label>স্ট্যাটাস<input name="status" value="'.e($status).'" placeholder="pending / approved / rejected"></label>';
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="returns.php">Clear</a></div></form>';
 
-$st = $pdo->prepare("SELECT r.*" . ($hasAgent ? ", ag.name agent_name" : "")
+$st = $pdo->prepare("SELECT r.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name" : "")
   . " FROM `$table` r$joinSql$whereSql ORDER BY r.id DESC LIMIT 300");
 $st->execute($vals); $rows = $st->fetchAll();
 

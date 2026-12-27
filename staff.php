@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Admin: স্টাফ (staff) — list per agent; role/permission/salary shown when columns exist.
 require_once __DIR__.'/includes/layout.php';
 $a = require_admin();
-$pdo = db();
+$pdo = db(); pd_ensure_merchant_id($pdo);
 
 head('স্টাফ', 'staff'); flash();
 echo '<h1>স্টাফ <span class="orange">• Staff</span></h1>';
@@ -47,7 +47,7 @@ if ($has('status')) {
 }
 echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="staff.php">Clear</a></div></form>';
 
-$st = $pdo->prepare("SELECT s.*" . ($hasAgent ? ", ag.name agent_name, ag.shop_name agent_shop" : "")
+$st = $pdo->prepare("SELECT s.*" . ($hasAgent ? ", CONCAT(ag.name,' (',CASE WHEN ag.account_type='personal' THEN COALESCE(NULLIF(ag.user_id,''),CONCAT('PD-',LPAD(ag.id,3,'0'))) ELSE COALESCE(NULLIF(ag.merchant_id,''),CONCAT('PDM-',LPAD(ag.id,3,'0'))) END,')') agent_name, ag.shop_name agent_shop" : "")
   . " FROM staff s$joinSql$whereSql ORDER BY "
   . ($hasAgent ? "ag.name ASC, " : "") . "s.name ASC LIMIT 500");
 $st->execute($vals); $rows = $st->fetchAll();
