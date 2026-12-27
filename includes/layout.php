@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=pillbg27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=searchicon27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -101,7 +101,8 @@ window.pdInitSearchable=function(root){
   inp.autocomplete='off'; inp.setAttribute('role','combobox'); inp.setAttribute('aria-expanded','false');
   if(sel.required){inp.required=true; sel.required=false;}
   var list=document.createElement('ul'); list.className='pd-ss-list'; list.setAttribute('role','listbox');
-  wrap.appendChild(inp); wrap.appendChild(list);
+  var ico=document.createElement('span'); ico.className='pd-ss-icon'; ico.textContent='\u{1F50D}'; ico.setAttribute('aria-hidden','true');
+  wrap.appendChild(inp); wrap.appendChild(ico); wrap.appendChild(list);
   sel.classList.add('pd-ss-native'); sel.setAttribute('aria-hidden','true'); sel.tabIndex=-1;
   function label(){var o=sel.options[sel.selectedIndex]; return o?o.text.trim():'';}
   function show(){inp.value=label();}
