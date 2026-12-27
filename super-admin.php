@@ -231,7 +231,6 @@ $tabs = ['dashboard'=>'১. Dashboard','users'=>'২. User','merchants'=>'৩. M
   'marketing'=>'১৩. Marketing','support'=>'১৪. Support','website'=>'১৫. Website & App','employees'=>'১৬. Employee',
   'reports'=>'১৭. Reports','security'=>'১৮. Security','roles'=>'১৯. Role & Permission',
   'features'=>'২০. Special Features','phases'=>'২১. Phases'];
-echo '<h1>Super Admin <span class="orange">• PriyoDeal</span></h1>';
 
 if ($mod && isset($modules[$mod])) { pd_crud($pdo, $mod, $modules[$mod], $tab); foot(); exit; }
 

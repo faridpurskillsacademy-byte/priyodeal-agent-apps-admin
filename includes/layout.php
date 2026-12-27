@@ -15,17 +15,22 @@ function pd_sidebar(string $page): void {
     'Management' => [['staff','staff.php','Employees / Staff'],['super-attendance','super-admin.php?tab=employees&mod=attendance','Attendance'],['super-salary','super-admin.php?tab=employees&mod=salary_payments','Salary'],['super-branches','super-admin.php?tab=employees&mod=branches','Branches'],['super-roles','super-admin.php?tab=roles&mod=admin_roles','Roles & Permissions'],['super-reports','super-admin.php?tab=reports','Reports & Analytics']],
     'System Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-cms','super-admin.php?tab=website&mod=cms_pages','Pages / SEO / Policy'],['super-security','super-admin.php?tab=security','Security / Backup / Logs'],['activity-log','activity-log.php','Activity Logs']],
   ];
-  $curTab = $_GET['tab'] ?? '';
+  $curTab = $_GET['tab'] ?? ''; $curMod = $_GET['mod'] ?? '';
+  $isOn = function($key,$href) use ($page,$curTab,$curMod) {
+    if ($page !== 'super-admin') return $page === $key;
+    parse_str(parse_url($href, PHP_URL_QUERY) ?? '', $hq);
+    return ($hq['tab'] ?? '') === $curTab && ($hq['mod'] ?? '') === $curMod;
+  };
   echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN</span></div>';
   echo '<nav class="side-nav">';
   foreach ($groups as $g => $links) {
     $groupOn = false;
     foreach ($links as [$key,$href,$label]) {
-      if (($page === $key) || ($page === 'super-admin' && str_contains($href, 'tab='.$curTab) && $curTab !== '')) $groupOn = true;
+      if ($isOn($key,$href)) $groupOn = true;
     }
     echo '<details class="side-parent"'.($groupOn?' open':'').'><summary class="side-group'.($groupOn?' on':'').'">'.e($g).'<span class="chev">›</span></summary><div class="side-children">';
     foreach ($links as [$key,$href,$label]) {
-      $on = ($page === $key) || ($page === 'super-admin' && str_contains($href, 'tab='.$curTab) && $curTab !== '');
+      $on = $isOn($key,$href);
       echo '<a class="side-link'.($on?' on':'').'" href="'.e($href).'">'.e($label).'</a>';
     }
     echo '</div></details>';
