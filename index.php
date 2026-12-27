@@ -134,42 +134,9 @@ if ($page==='dashboard') {
   if(!$agentRows) echo '<tr><td colspan="5">কোনো এজেন্ট পাওয়া যায়নি।</td></tr>';
   echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'agents'],array_intersect_key($_GET,array_flip(['q','status','type','from','to']))));
 } elseif ($page==='products') {
-  $edit=null; if(!empty($_GET['edit'])){ $st=$pdo->prepare("SELECT * FROM products WHERE id=?"); $st->execute([(int)$_GET['edit']]); $edit=$st->fetch()?:null; }
   $pCols=pd_columns($pdo,'products');
   $extraLabels=['expiry_date'=>'মেয়াদ শেষ (Expiry)','batch_no'=>'Batch No','size'=>'Size','color'=>'Color','brand'=>'Brand','shade'=>'Shade','weight'=>'Weight','barcode'=>'Barcode'];
-  $editAgent='Global';
-  if ($edit && !empty($edit['agent_id'])) {
-    $st=$pdo->prepare("SELECT name FROM agents WHERE id=?"); $st->execute([(int)$edit['agent_id']]);
-    $editAgent=$st->fetchColumn()?:('#'.$edit['agent_id']);
-  }
-  echo '<h1>পণ্য</h1><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><form class="card" method="post">'.csrf_field().'<input type="hidden" name="action" value="product_save"><input type="hidden" name="id" value="'.e($edit['id']??'').'"><h2>'.($edit?'পণ্য এডিট':'নতুন পণ্য').'</h2>';
-  if ($edit) echo '<p class="muted">এজেন্ট: <b>'.e($editAgent).'</b> (এজেন্ট বদলানো যাবে না)</p>';
-  echo '<label>নাম (EN)<input name="name" required value="'.e($edit['name']??'').'"></label><label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn']??'').'"></label>';
-  if (in_array('category_id',$pCols,true) && pd_table_exists($pdo,'categories')) {
-    echo '<label>ক্যাটাগরি<select name="category_id"><option value="0">— ক্যাটাগরি নেই —</option>';
-    $catSql="SELECT c.id,c.name,".(pd_has_col($pdo,'categories','name_bn')?"c.name_bn":"NULL name_bn").(pd_has_col($pdo,'categories','agent_id')?",a.name agent_name":"")." FROM categories c"
-      .(pd_has_col($pdo,'categories','agent_id')?" LEFT JOIN agents a ON a.id=c.agent_id":"")
-      ." ORDER BY c.name";
-    foreach($pdo->query($catSql)->fetchAll() as $c)
-      echo '<option value="'.e($c['id']).'"'.((int)($edit['category_id']??0)===(int)$c['id']?' selected':'').'>'
-        .e(($c['name_bn']??$c['name']).' / '.$c['name'].(!empty($c['agent_name'])?' ('.$c['agent_name'].')':' (Global)')).'</option>';
-    echo '</select></label>';
-  }
-  if (in_array('image_url',$pCols,true)) {
-    echo '<label>ছবির URL (Image)<input type="url" name="image_url" placeholder="https://..." value="'.e($edit['image_url']??'').'"></label>';
-    if (!empty($edit['image_url']) && preg_match('#^(https?://|/)#i',$edit['image_url']))
-      echo '<p><img src="'.e($edit['image_url']).'" alt="" style="max-width:140px;border-radius:10px"></p>';
-  }
-  echo '<label>SKU<input name="sku" value="'.e($edit['sku']??'').'"></label><label>দাম ৳<input type="number" step="0.01" name="price" required value="'.e($edit['price']??'').'"></label>';
-  echo '<label>কেনা দাম ৳<input type="number" step="0.01" name="cost_price" value="'.e($edit['cost_price']??'0').'"></label><label>স্টক<input type="number" name="stock" value="'.e($edit['stock']??'0').'"></label>';
-  echo '<label>Unit<input name="unit" value="'.e($edit['unit']??'pcs').'"></label>';
-  foreach ($extraLabels as $f=>$label) {
-    if (!in_array($f,$pCols,true)) continue;
-    $type=($f==='expiry_date')?'date':'text';
-    echo '<label>'.e($label).'<input type="'.$type.'" name="'.$f.'" value="'.e($edit[$f]??'').'"></label>';
-  }
-  echo '<label>স্ট্যাটাস<select name="status"><option value="active">Active</option><option value="inactive"'.(($edit['status']??'')==='inactive'?' selected':'').'>Inactive</option></select></label>';
-  echo '<button class="btn">সেভ করুন</button>'.($edit?' <a class="btn ghost" href="index.php?page=products">বাতিল</a>':'').'</form>';
+  echo '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h1 style="margin:0">পণ্য</h1><a class="btn" href="product-form.php">+ Add New Product</a></div>';
   $listSql="SELECT p.*"
     .(in_array('agent_id',$pCols,true)?",a.name agent_name":",NULL agent_name")
     .(in_array('category_id',$pCols,true)&&pd_table_exists($pdo,'categories')?",c.name category_name,".(pd_has_col($pdo,'categories','name_bn')?"c.name_bn":"NULL")." category_name_bn":",NULL category_name,NULL category_name_bn")
@@ -185,7 +152,7 @@ if ($page==='dashboard') {
   if(!empty($_GET['agent_id'])){$listSql.=' AND p.agent_id=?';$pp[]=(int)$_GET['agent_id'];}
   $per=50;$pg=max(1,(int)($_GET['p']??1));$off=($pg-1)*$per;
   $listSql.=" ORDER BY p.id DESC LIMIT $per OFFSET $off";
-  echo '<div><form class="card filter-bar" method="get"><input type="hidden" name="page" value="products">'
+  echo '<form class="card filter-bar" method="get"><input type="hidden" name="page" value="products">'
     .'<label>খুঁজুন (নাম/SKU)<input type="search" name="q" value="'.e($_GET['q']??'').'"></label>'
     .'<label>স্ট্যাটাস<select name="status"><option value="">সব</option><option value="active"'.(($_GET['status']??'')==='active'?' selected':'').'>Active</option><option value="inactive"'.(($_GET['status']??'')==='inactive'?' selected':'').'>Inactive</option></select></label>'
     .'<label>স্টক<select name="stock"><option value="">সব স্টক</option><option value="low"'.(($_GET['stock']??'')==='low'?' selected':'').'>Low (≤5)</option><option value="out"'.(($_GET['stock']??'')==='out'?' selected':'').'>Out of stock</option></select></label>'
@@ -205,12 +172,12 @@ if ($page==='dashboard') {
       if (in_array($f,$pCols,true) && !empty($r[$f])) echo ' <span class="badge">'.e($label).': '.e($r[$f]).'</span>';
     echo '</td><td>'.(!empty($r['agent_id'])?'<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
       .'<td>'.taka($r['price']).'</td><td>'.e($r['stock']).' '.e($r['unit']).'</td>'
-      .'<td><a class="btn ghost" href="index.php?page=products&edit='.e($r['id']).'">Edit</a> '
+      .'<td><a class="btn ghost" href="product-form.php?id='.e($r['id']).'">Edit</a> '
       .'<form method="post" style="display:inline" onsubmit="return confirm('.e(json_encode($confirm,JSON_UNESCAPED_UNICODE) ?: '""').')">'
       .csrf_field().'<input type="hidden" name="action" value="product_delete"><input type="hidden" name="id" value="'.e($r['id']).'"><button class="btn ghost">Delete</button></form></td></tr>';
   }
   if(!$prodRows) echo '<tr><td colspan="5">কোনো পণ্য পাওয়া যায়নি।</td></tr>';
-  echo '</table></div>'; pd_pager(count($prodRows)===$per?$pg*$per+1:$pg*$per,$per,$pg,array_merge(['page'=>'products'],array_intersect_key($_GET,array_flip(['q','status','stock','agent_id'])))); echo '</div></div>';
+  echo '</table></div>'; pd_pager(count($prodRows)===$per?$pg*$per+1:$pg*$per,$per,$pg,array_merge(['page'=>'products'],array_intersect_key($_GET,array_flip(['q','status','stock','agent_id']))));
 } elseif ($page==='orders') {
   echo '<h1>অর্ডার</h1>';
   pd_filter_form('index.php',['page'=>'orders'],[['q','খুঁজুন (#/কাস্টমার/মোবাইল/এজেন্ট)','search','Search...'],['status','স্ট্যাটাস','select',[''=>'সব স্ট্যাটাস','pending'=>'Pending','confirmed'=>'Confirmed','delivered'=>'Delivered','cancelled'=>'Cancelled']],['pay','পেমেন্ট','select',[''=>'সব পেমেন্ট','cash'=>'Cash','bkash'=>'bKash','nagad'=>'Nagad','rocket'=>'Rocket','bank'=>'Bank','cod'=>'COD']],['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=orders');
