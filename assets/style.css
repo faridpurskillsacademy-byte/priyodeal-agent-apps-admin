@@ -162,16 +162,16 @@ main.wrap.pd-loading::after{content:"";position:fixed;top:76px;right:22px;width:
 .prod-name b{font-size:15px}
 .prod-bn{color:#5b6b82;font-size:13px;margin-top:1px}
 .prod-meta{display:flex;flex-wrap:wrap;gap:8px 8px;margin-top:8px}
-.prod-meta .pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.45;word-break:break-word;border:1px solid transparent}
-.prod-meta .pill-category{background:#e8f0fe;color:#1a56db;border-color:#c7dbfc}
-.prod-meta .pill-size{background:#e6f7ec;color:#147a3d;border-color:#bfe8cd}
-.prod-meta .pill-color{background:#fdeef6;color:#b51e6e;border-color:#f8cfe3}
-.prod-meta .pill-brand{background:#fff3e0;color:#b25e09;border-color:#f7ddba}
-.prod-meta .pill-barcode{background:#eef1f5;color:#3d4c63;border-color:#d8dfea;font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.2px}
-.prod-meta .pill-weight{background:#e9f7f5;color:#0f766e;border-color:#bfe7e1}
-.prod-meta .pill-shade{background:#f1eafd;color:#6d28c9;border-color:#ddcdf8}
-.prod-meta .pill-expiry_date{background:#fdecec;color:#b42318;border-color:#f5c6c2}
-.prod-meta .pill-batch_no{background:#fdf6e0;color:#8a6d00;border-color:#f0e2a8}
+.prod-meta .pill{color:#1f2937;display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.45;word-break:break-word;border:1px solid transparent}
+.prod-meta .pill-category{background:#e8f0fe;border-color:#c7dbfc}
+.prod-meta .pill-size{background:#e6f7ec;border-color:#bfe8cd}
+.prod-meta .pill-color{background:#fdeef6;border-color:#f8cfe3}
+.prod-meta .pill-brand{background:#fff3e0;border-color:#f7ddba}
+.prod-meta .pill-barcode{background:#eef1f5;border-color:#d8dfea;font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.2px}
+.prod-meta .pill-weight{background:#e9f7f5;border-color:#bfe7e1}
+.prod-meta .pill-shade{background:#f1eafd;border-color:#ddcdf8}
+.prod-meta .pill-expiry_date{background:#fdecec;border-color:#f5c6c2}
+.prod-meta .pill-batch_no{background:#fdf6e0;border-color:#f0e2a8}
 .badge.st-active{background:#e6f7ec;color:#147a3d}
 .badge.st-inactive,.badge.st-draft{background:#eef1f5;color:#5b6b82}
 .badge.st-pending{background:#fff4e0;color:#9a6200}
