@@ -36,17 +36,56 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=prodtable27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=hdrfixed27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
        . '<div class="brand"><span>PriyoDeal Admin</span></div>'
-       . '<a class="top-logout" href="logout.php">লগআউট ('.e($a['name']).')</a></header>';
+       . '<div class="pd-gsearch"><input type="search" id="pdGlobalSearch" placeholder="Search product, merchant, user, order…" autocomplete="off" aria-label="Global search"><div class="pd-gsearch-list" id="pdGlobalResults" hidden></div></div>'
+       . '<div class="pd-clock" id="pdClock" title="Date & time"></div>'
+       . '<button type="button" class="pd-calc-btn" id="pdCalcBtn" title="Calculator" aria-label="Calculator">🧮</button>'
+       . '<a class="top-logout" href="logout.php">লগআউট ('.e($a['name']).')</a></header>'
+       . '<div class="pd-calc-modal" id="pdCalcModal" hidden><div class="pd-calc-box" role="dialog" aria-label="Calculator">'
+       . '<div class="pd-calc-head"><b>Calculator</b><button type="button" id="pdCalcClose" aria-label="Close">×</button></div>'
+       . '<div class="pd-calc-display" id="pdCalcDisplay">0</div><div class="pd-calc-grid" id="pdCalcGrid"></div></div></div>';
     echo '<script>(function(){var b=document.body;try{if(localStorage.getItem("pdSide")==="hide"&&innerWidth>900)b.classList.add("side-hide")}catch(e){}'
        . 'function t(){if(innerWidth<=900){b.classList.toggle("side-open")}else{b.classList.toggle("side-hide");try{localStorage.setItem("pdSide",b.classList.contains("side-hide")?"hide":"open")}catch(e){}}}'
        . 'document.getElementById("pdToggle").addEventListener("click",t);'
        . 'document.getElementById("pdOverlay").addEventListener("click",function(){b.classList.remove("side-open")});'
-       . 'var parents=document.querySelectorAll(".side-parent");parents.forEach(function(d){d.addEventListener("toggle",function(){if(d.open){parents.forEach(function(o){if(o!==d)o.open=false})}})});})();</script>';
+       . 'var parents=document.querySelectorAll(".side-parent");parents.forEach(function(d){d.addEventListener("toggle",function(){if(d.open){parents.forEach(function(o){if(o!==d)o.open=false})}})});'
+       . '/* live clock */var clock=document.getElementById("pdClock");function tick(){var d=new Date();'
+       . 'clock.innerHTML="<b>"+d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",second:"2-digit"})+"</b><small>"'
+       . '+d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})+"</small>";}tick();setInterval(tick,1000);'
+       . '/* global AJAX search */var gs=document.getElementById("pdGlobalSearch"),gr=document.getElementById("pdGlobalResults"),gt=null,gseq=0;'
+       . 'function gclose(){gr.hidden=true;}'
+       . 'gs.addEventListener("input",function(){clearTimeout(gt);var q=gs.value.trim();if(q.length<2){gclose();return;}'
+       . 'gt=setTimeout(function(){var seq=++gseq;gr.hidden=false;gr.innerHTML="<div class=pd-gs-empty>Searching…</div>";'
+       . 'fetch("global-search.php?q="+encodeURIComponent(q),{headers:{"X-Requested-With":"XMLHttpRequest"},credentials:"same-origin"})'
+       . '.then(function(r){return r.json()}).then(function(rows){if(seq!==gseq)return;'
+       . 'if(!rows.length){gr.innerHTML="<div class=pd-gs-empty>No result</div>";return;}'
+       . 'var html="",last="";rows.forEach(function(r){if(r.group!==last){html+="<div class=pd-gs-group>"+r.group+"</div>";last=r.group;}'
+       . 'var a=document.createElement("a");a.href=r.url;a.className="pd-gs-item";a.innerHTML="<b></b><small></small>";'
+       . 'a.querySelector("b").textContent=r.label;a.querySelector("small").textContent=r.sub||"";html+=a.outerHTML;});gr.innerHTML=html;})'
+       . '.catch(function(){gr.innerHTML="<div class=pd-gs-empty>Search failed</div>";});},300);});'
+       . 'document.addEventListener("click",function(ev){if(!ev.target.closest(".pd-gsearch"))gclose();});'
+       . 'gs.addEventListener("keydown",function(ev){if(ev.key==="Escape")gclose();'
+       . 'if(ev.key==="Enter"){var f=gr.querySelector(".pd-gs-item");if(f)location.href=f.href;}});'
+       . '/* calculator */var modal=document.getElementById("pdCalcModal"),disp=document.getElementById("pdCalcDisplay"),grid=document.getElementById("pdCalcGrid");'
+       . 'var expr="";function cshow(){disp.textContent=expr||"0";}'
+       . 'function ckey(k){if(k==="C"){expr="";}else if(k==="⌫"){expr=expr.slice(0,-1);}'
+       . 'else if(k==="="){try{if(!/^[0-9+\-*\/.()% ]+$/.test(expr))throw 0;var v=Function("return ("+expr.replace(/%/g,"/100")+")")();'
+       . 'expr=String(Math.round(v*1e10)/1e10);}catch(e){expr="Error";}}'
+       . 'else{if(expr==="Error")expr="";expr+=k;}cshow();}'
+       . '["C","⌫","%","/","7","8","9","*","4","5","6","-","1","2","3","+","0",".","(",")","="].forEach(function(k){'
+       . 'var b=document.createElement("button");b.type="button";b.textContent=k;if("+-*/%=".indexOf(k)>-1)b.className="op";'
+       . 'if(k==="=")b.className="eq";b.addEventListener("click",function(){ckey(k)});grid.appendChild(b);});'
+       . 'document.getElementById("pdCalcBtn").addEventListener("click",function(){modal.hidden=false;cshow();});'
+       . 'document.getElementById("pdCalcClose").addEventListener("click",function(){modal.hidden=true;});'
+       . 'modal.addEventListener("click",function(ev){if(ev.target===modal)modal.hidden=true;});'
+       . 'document.addEventListener("keydown",function(ev){if(modal.hidden)return;'
+       . 'if(/^[0-9+\-*\/.()%]$/.test(ev.key))ckey(ev.key);else if(ev.key==="Enter")ckey("=");'
+       . 'else if(ev.key==="Backspace")ckey("⌫");else if(ev.key==="Escape")modal.hidden=true;});'
+       . '})();</script>';
   }
   echo '<main class="wrap">';
 }
