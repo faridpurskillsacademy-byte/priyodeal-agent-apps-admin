@@ -122,8 +122,10 @@ function pd_valid_date($v): ?string {
 function pd_filter_form(string $action, array $hidden, array $fields, string $clearUrl): void {
   echo '<form class="card filter-bar" method="get" action="'.e($action).'">';
   foreach ($hidden as $k=>$v) echo '<input type="hidden" name="'.e($k).'" value="'.e($v).'">';
+  $hasDate=false; foreach($fields as $f) if($f[0]==='from') $hasDate=true;
   foreach ($fields as $f) {
     [$name,$label,$type] = [$f[0],$f[1],$f[2]??'text'];
+    if ($name==='from') pd_preset_field();
     $val = $_GET[$name] ?? '';
     echo '<label>'.e($label);
     if ($type==='select') {
@@ -136,7 +138,10 @@ function pd_filter_form(string $action, array $hidden, array $fields, string $cl
     echo '</label>';
   }
   echo '<div class="filter-actions"><button class="btn">Filter / খুঁজুন</button> '
-     . '<a class="btn ghost" href="'.e($clearUrl).'">Clear</a></div></form>';
+     . '<a class="btn ghost" href="'.e($clearUrl).'">Clear</a>';
+  $expType=$hidden['page']??($hidden['tab']??null);
+  if ($expType && in_array($expType,['orders','cashbook','reports','agents','products'],true)) pd_export_buttons($expType);
+  echo '</div></form>';
 }
 function pd_result_count(int $shown, ?int $total=null): void {
   echo '<p class="muted result-count">দেখানো হচ্ছে <b>'.$shown.'</b>'.($total!==null?' / মোট <b>'.$total.'</b>':'').' টি রেকর্ড</p>';
@@ -165,3 +170,27 @@ function pd_chart_bars(string $title, array $data, bool $money=false): void {
   echo '</div>';
 }
 
+
+/* Date presets: Today / Last Week / Last Month / Custom */
+function pd_date_range(): array {
+  $preset=$_GET['preset']??'custom'; $today=date('Y-m-d');
+  if ($preset==='today') return [$today,$today,$preset];
+  if ($preset==='week') return [date('Y-m-d',strtotime('-6 days')),$today,$preset];
+  if ($preset==='month') return [date('Y-m-01'),$today,$preset];
+  if ($preset==='last_month') return [date('Y-m-01',strtotime('first day of last month')),date('Y-m-t',strtotime('last month')),$preset];
+  return [pd_valid_date($_GET['from']??''),pd_valid_date($_GET['to']??''),'custom'];
+}
+function pd_preset_field(): void {
+  $p=$_GET['preset']??'custom';
+  echo '<label>সময়কাল<select name="preset" onchange="var c=this.value===\'custom\';this.form.querySelectorAll(\'input[type=date]\').forEach(function(i){i.disabled=!c})">';
+  foreach (['custom'=>'Custom date range','today'=>'Today','week'=>'Last Week','month'=>'Last Month','last_month'=>'Previous Month'] as $k=>$v)
+    echo '<option value="'.$k.'"'.($p===$k?' selected':'').'>'.$v.'</option>';
+  echo '</select></label>';
+}
+function pd_export_buttons(string $type): void {
+  $q=$_GET; unset($q['p']); if(isset($q['type'])&&in_array($q['type'],['income','expense'],true)){$q['cbtype']=$q['type'];}
+  foreach (['csv'=>'CSV','xls'=>'Excel','pdf'=>'PDF'] as $f=>$label) {
+    $q['type']=$type; $q['format']=$f;
+    echo ' <a class="btn ghost" href="export.php?'.e(http_build_query($q)).'">'.$label.'</a>';
+  }
+}

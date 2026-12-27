@@ -169,7 +169,7 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
   if ($edit) echo ' <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">বাতিল</a>';
   echo '</form>';
   $search = trim($_GET['q'] ?? ''); $fStatus = trim($_GET['status'] ?? '');
-  $fFrom = pd_valid_date($_GET['from'] ?? ''); $fTo = pd_valid_date($_GET['to'] ?? '');
+  [$fFrom,$fTo]=pd_date_range();
   $hasStatus = isset($m['fields']['status']);
   echo '<div><form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'"><input type="hidden" name="mod" value="'.e($key).'">'
      . '<label>খুঁজুন<input type="search" name="q" placeholder="Search..." value="'.e($search).'"></label>';
@@ -178,7 +178,7 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
     foreach (($m['fields']['status'][2] ?? []) as $o) echo '<option'.($fStatus===$o?' selected':'').'>'.e($o).'</option>';
     echo '</select></label>';
   }
-  echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($fFrom ?? '').'"></label>'
+  pd_preset_field(); echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($fFrom ?? '').'"></label>'
      . '<label>তারিখ পর্যন্ত<input type="date" name="to" value="'.e($fTo ?? '').'"></label>'
      . '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">Clear</a></div></form>';
   $cols = array_slice(array_keys($m['fields']), 0, 6);

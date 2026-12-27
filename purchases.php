@@ -72,8 +72,7 @@ if ($detailId > 0) {
 /* ---------- List + filters ---------- */
 $q = trim((string)($_GET['q'] ?? ''));
 $agentId = (int)($_GET['agent_id'] ?? 0);
-$from = pd_valid_date($_GET['from'] ?? '');
-$to = pd_valid_date($_GET['to'] ?? '');
+[$from,$to]=pd_date_range();
 $dateCol = pd_has_col($pdo, 'purchases', 'created_at') ? 'p.created_at'
   : (pd_has_col($pdo, 'purchases', 'purchase_date') ? 'p.purchase_date' : null);
 
@@ -94,9 +93,9 @@ $joinSql = $hasAgent ? " LEFT JOIN agents ag ON ag.id=p.agent_id" : '';
 echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন (সরবরাহকারী/এজেন্ট/#)<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) { echo '<label>এজেন্ট<select name="agent_id">'; pd_agent_options($pdo, $agentId); echo '</select></label>'; }
-echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($from ?? '').'"></label>';
+pd_preset_field(); echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($from ?? '').'"></label>';
 echo '<label>তারিখ পর্যন্ত<input type="date" name="to" value="'.e($to ?? '').'"></label>';
-echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="purchases.php">Clear</a></div></form>';
+echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="purchases.php">Clear</a>'; pd_export_buttons('purchases'); echo '</div></form>';
 
 $st = $pdo->prepare("SELECT COUNT(*) c, COALESCE(SUM(p.total),0) total, COALESCE(SUM(p.paid),0) paid"
   . (pd_has_col($pdo, 'purchases', 'due') ? ", COALESCE(SUM(p.due),0) due" : ", 0 due")

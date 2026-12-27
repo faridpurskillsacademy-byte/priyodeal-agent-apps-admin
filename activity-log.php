@@ -27,6 +27,7 @@ if (pd_table_exists($pdo, 'activity_log')) {
     }
     if ($parts) $where[] = '(' . implode(' OR ', $parts) . ')';
   }
+  if ($has('created_at')) { [$dFrom,$dTo]=pd_date_range(); if($dFrom){$where[]='DATE(l.created_at)>=?';$vals[]=$dFrom;} if($dTo){$where[]='DATE(l.created_at)<=?';$vals[]=$dTo;} }
   $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
   echo '<form class="card filter-bar" method="get">';
@@ -36,7 +37,8 @@ if (pd_table_exists($pdo, 'activity_log')) {
        . '<option value="admin"'.($actorType === 'admin' ? ' selected' : '').'>Admin</option>'
        . '<option value="agent"'.($actorType === 'agent' ? ' selected' : '').'>Agent</option></select></label>';
   }
-  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="activity-log.php">Clear</a></div></form>';
+  pd_preset_field(); echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($_GET['from']??'').'"></label><label>তারিখ পর্যন্ত<input type="date" name="to" value="'.e($_GET['to']??'').'"></label>';
+  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="activity-log.php">Clear</a>'; pd_export_buttons('activity'); echo '</div></form>';
 
   // Resolve actor names when possible (admins / agents tables).
   $nameSql = "NULL actor_name";

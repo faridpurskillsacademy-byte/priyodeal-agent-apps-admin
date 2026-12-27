@@ -115,8 +115,7 @@ if ($page==='dashboard') {
   if(!empty($_GET['q'])){$where[]='(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
   if(in_array($_GET['status']??'',['pending','active','blocked'],true)){$where[]='a.status=?';$pp[]=$_GET['status'];}
   if(in_array($_GET['type']??'',['business','personal'],true)){$where[]='a.account_type=?';$pp[]=$_GET['type'];}
-  if($d=pd_valid_date($_GET['from']??'')){$where[]='DATE(a.created_at)>=?';$pp[]=$d;}
-  if($d=pd_valid_date($_GET['to']??'')){$where[]='DATE(a.created_at)<=?';$pp[]=$d;}
+  [$dFrom,$dTo]=pd_date_range(); if($dFrom){$where[]='DATE(a.created_at)>=?';$pp[]=$dFrom;} if($dTo){$where[]='DATE(a.created_at)<=?';$pp[]=$dTo;}
   $wSql=implode(' AND ',$where);
   $st=$pdo->prepare("SELECT COUNT(*) FROM agents a WHERE $wSql");$st->execute($pp);$total=(int)$st->fetchColumn();
   $per=50;$pg=max(1,(int)($_GET['p']??1));$off=($pg-1)*$per;
@@ -130,7 +129,7 @@ if ($page==='dashboard') {
       echo '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'"><input type="hidden" name="status" value="'.$s.'"><button class="btn ghost">'.$label.'</button></form> ';
     echo '</td></tr>'; }
   if(!$agentRows) echo '<tr><td colspan="5">কোনো এজেন্ট পাওয়া যায়নি।</td></tr>';
-  echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'agents'],array_intersect_key($_GET,array_flip(['q','status','type','from','to']))));
+  echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'agents'],array_intersect_key($_GET,array_flip(['q','status','type','from','to','preset']))));
 } elseif ($page==='products') {
   $pCols=pd_columns($pdo,'products');
   $extraLabels=['expiry_date'=>'মেয়াদ শেষ (Expiry)','batch_no'=>'Batch No','size'=>'Size','color'=>'Color','brand'=>'Brand','shade'=>'Shade','weight'=>'Weight','barcode'=>'Barcode'];
@@ -161,7 +160,7 @@ if ($page==='dashboard') {
   if(pd_table_exists($pdo,'categories')) foreach($pdo->query("SELECT id,name FROM categories WHERE status='active' ORDER BY name")->fetchAll() as $c) echo '<option value="'.e($c['id']).'"'.((int)($_GET['category_id']??0)===(int)$c['id']?' selected':'').'>'.e($c['name']).'</option>';
   echo '</select></label>';
   foreach(['brand'=>'Brand','size'=>'Size','unit'=>'Unit','weight'=>'Weight'] as $af=>$al){ echo '<label>'.$al.'<select name="'.$af.'">'; pd_attr_options($pdo,$af,$_GET[$af]??null); echo '</select></label>'; }
-  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="index.php?page=products">Clear</a></div></form>';
+  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="index.php?page=products">Clear</a>'; pd_export_buttons('products'); echo '</div></form>';
   $st=$pdo->prepare($listSql);$st->execute($pp);$prodRows=$st->fetchAll(); pd_result_count(count($prodRows));
   echo '<div class="tbl"><table><tr><th>পণ্য</th><th>এজেন্ট</th><th>দাম</th><th>স্টক</th><th></th></tr>';
   foreach($prodRows as $r) {
@@ -189,8 +188,7 @@ if ($page==='dashboard') {
   if(!empty($_GET['q'])){$where[]='(o.id=? OR o.customer_name LIKE ? OR o.customer_mobile LIKE ? OR a.name LIKE ?)';array_push($pp,(int)$_GET['q'],pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
   if(!empty($_GET['status'])){$where[]='o.status=?';$pp[]=$_GET['status'];}
   if(!empty($_GET['pay'])){$where[]='o.payment_method=?';$pp[]=$_GET['pay'];}
-  if($d=pd_valid_date($_GET['from']??'')){$where[]='DATE(o.created_at)>=?';$pp[]=$d;}
-  if($d=pd_valid_date($_GET['to']??'')){$where[]='DATE(o.created_at)<=?';$pp[]=$d;}
+  [$dFrom,$dTo]=pd_date_range(); if($dFrom){$where[]='DATE(o.created_at)>=?';$pp[]=$dFrom;} if($dTo){$where[]='DATE(o.created_at)<=?';$pp[]=$dTo;}
   $wSql=implode(' AND ',$where);
   $st=$pdo->prepare("SELECT COUNT(*) FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE $wSql");$st->execute($pp);$total=(int)$st->fetchColumn();
   $per=50;$pg=max(1,(int)($_GET['p']??1));$off=($pg-1)*$per;
@@ -202,7 +200,7 @@ if ($page==='dashboard') {
     foreach(['pending','confirmed','delivered','cancelled'] as $s) echo '<option'.($r['status']===$s?' selected':'').'>'.$s.'</option>';
     echo '</select></form></td><td>'.e($r['created_at']).'</td><td><a class="btn ghost" href="order-detail.php?id='.e($r['id']).'">বিস্তারিত / ইনভয়েস</a></td></tr>'; }
   if(!$orderRows) echo '<tr><td colspan="7">কোনো অর্ডার পাওয়া যায়নি।</td></tr>';
-  echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'orders'],array_intersect_key($_GET,array_flip(['q','status','pay','from','to']))));
+  echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'orders'],array_intersect_key($_GET,array_flip(['q','status','pay','from','to','preset']))));
 } elseif ($page==='cashbook') {
   echo '<h1>ক্যাশবুক</h1><div class="grid"><form class="card" method="post">'.csrf_field().'<input type="hidden" name="action" value="cash_add"><h2>নতুন এন্ট্রি</h2>';
   echo '<label>ধরন<select name="type"><option value="income">আয়</option><option value="expense">ব্যয়</option></select></label><label>ক্যাটাগরি<input name="category"></label><label>পরিমাণ ৳<input type="number" step="0.01" name="amount" required></label><label>তারিখ<input type="date" name="entry_date" value="'.date('Y-m-d').'"></label><label>নোট<textarea name="note"></textarea></label><button class="btn">সেভ</button></form>';
@@ -211,8 +209,7 @@ if ($page==='dashboard') {
   $where=['1=1'];$pp=[];
   if(!empty($_GET['q'])){$where[]='(category LIKE ? OR note LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']));}
   if(in_array($_GET['type']??'',['income','expense'],true)){$where[]='type=?';$pp[]=$_GET['type'];}
-  if($d=pd_valid_date($_GET['from']??'')){$where[]='entry_date>=?';$pp[]=$d;}
-  if($d=pd_valid_date($_GET['to']??'')){$where[]='entry_date<=?';$pp[]=$d;}
+  [$dFrom,$dTo]=pd_date_range(); if($dFrom){$where[]='entry_date>=?';$pp[]=$dFrom;} if($dTo){$where[]='entry_date<=?';$pp[]=$dTo;}
   $wSql=implode(' AND ',$where);
   $st=$pdo->prepare("SELECT COUNT(*),COALESCE(SUM(amount),0) FROM cashbook WHERE $wSql");$st->execute($pp);[$total,$sumAmt]=$st->fetch(PDO::FETCH_NUM);
   $per=50;$pg=max(1,(int)($_GET['p']??1));$off=($pg-1)*$per;
@@ -222,11 +219,11 @@ if ($page==='dashboard') {
   foreach($cashRows as $r)
     echo '<tr><td>'.e($r['entry_date']).'</td><td><span class="badge">'.e($r['type']).'</span></td><td>'.e($r['category']).'</td><td>'.taka($r['amount']).'</td><td>'.e($r['note']).'</td></tr>';
   if(!$cashRows) echo '<tr><td colspan="5">কোনো এন্ট্রি পাওয়া যায়নি।</td></tr>';
-  echo '</table></div>'; pd_pager((int)$total,$per,$pg,array_merge(['page'=>'cashbook'],array_intersect_key($_GET,array_flip(['q','type','from','to'])))); echo '</div></div>';
+  echo '</table></div>'; pd_pager((int)$total,$per,$pg,array_merge(['page'=>'cashbook'],array_intersect_key($_GET,array_flip(['q','type','from','to','preset'])))); echo '</div></div>';
 } elseif ($page==='reports') {
   echo '<h1>রিপোর্ট</h1>';
   pd_filter_form('index.php',['page'=>'reports'],[['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=reports');
-  $from=pd_valid_date($_GET['from']??'')?:date('Y-m-d',strtotime('-30 days')); $to=pd_valid_date($_GET['to']??'')?:date('Y-m-d');
+  [$from,$to]=pd_date_range(); $from=$from?:date('Y-m-d',strtotime('-30 days')); $to=$to?:date('Y-m-d');
   $st=$pdo->prepare("SELECT DATE(created_at)d,COUNT(*)c,SUM(total)s FROM orders WHERE DATE(created_at) BETWEEN ? AND ? AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d DESC");
   $st->execute([$from,$to]); $repRows=$st->fetchAll();
   $chart=[]; foreach(array_reverse($repRows) as $r) $chart[substr($r['d'],5)]=(float)$r['s'];
