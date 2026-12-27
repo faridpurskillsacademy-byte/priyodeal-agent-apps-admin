@@ -4,9 +4,10 @@
 require_once __DIR__.'/includes/layout.php';
 require_once __DIR__.'/includes/super.php';
 require_once __DIR__.'/includes/upload.php';
+require_once __DIR__.'/includes/roles.php';
 $a = require_admin();
 $pdo = db();
-pd_super_schema($pdo); pd_ensure_merchant_id($pdo);
+pd_super_schema($pdo); pd_ensure_merchant_id($pdo); pd_ensure_role($pdo);
 $tab = $_GET['tab'] ?? 'dashboard';
 if ($tab === 'dashboard' && empty($_GET['mod'])) { header('Location: index.php?page=dashboard'); exit; } // merged into single Dashboard
 $mod = $_GET['mod'] ?? '';
@@ -525,7 +526,9 @@ if ($tab === 'dashboard') {
     echo '<p><small>'.e($r['created_at']).'</small> '.e($r['actor_type']).' #'.e($r['actor_id']).' — '.e($r['action']).' '.e($r['details']).' <small class="muted">'.e($r['ip']).'</small></p>';
   echo '</div>';
 } elseif ($tab === 'roles') {
-  echo '<h2>Admin User Role & Permission</h2>';
+  echo '<h2>Role & Permission</h2><div class="tbl"><table><tr><th>Role</th><th>Access</th><th>Permission</th></tr>';
+  foreach (pd_role_matrix() as $rm) echo '<tr><td><b>'.e($rm[0]).'</b></td><td>'.e($rm[1]).'</td><td>'.e($rm[2]).'</td></tr>';
+  echo '</table></div><h2 style="margin-top:18px">Admin Sub-Roles</h2>';
   $modLinks(['admin_roles']);
   echo '<div class="tbl"><table><tr><th>Role</th><th>দায়িত্ব</th><th>Permissions</th></tr>';
   foreach ($rows("SELECT * FROM admin_roles ORDER BY id") as $r)

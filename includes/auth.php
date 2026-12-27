@@ -12,5 +12,7 @@ function csrf_check(): void {
 }
 function admin(): ?array { return $_SESSION['admin'] ?? null; }
 function require_admin(): array {
-  $a = admin(); if (!$a) { header('Location: login.php'); exit; } return $a;
+  // Web admin only: session set only by login.php from admins table.
+  // App User/Merchant/Supplier have no web admin access.
+  $a = admin(); if (!$a || empty($a['id'])) { header('Location: login.php'); exit; } return $a;
 }

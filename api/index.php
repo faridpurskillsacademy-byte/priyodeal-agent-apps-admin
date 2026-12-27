@@ -504,9 +504,10 @@ function agent_auth(): array {
   $st = db()->prepare("SELECT a.* FROM api_tokens t JOIN agents a ON a.id=t.agent_id
     WHERE t.token_hash=? AND a.status='active' AND (t.expires_at IS NULL OR t.expires_at>NOW()) LIMIT 1");
   $st->execute([hash('sha256', trim($m[1]))]); $a = $st->fetch();
-  if (!$a) out(['ok'=>false,'error'=>'Invalid/expired token or agent not approved'], 401);
-  $a['id'] = (int)$a['id']; unset($a['password_hash']); return $a;
+  if (!$a) out(['ok'=>false,'error'=>'Invalid/expired token or account not approved'], 401);
+  $a['id'] = (int)$a['id']; $a['role'] = (($a['account_type']??'')==='personal') ? 'user' : 'merchant'; unset($a['password_hash']); return $a;
 }
+function require_merchant(): array { $a=agent_auth(); if (($a['role']??'')!=='merchant') out(['ok'=>false,'error'=>'Merchant (Business) account required for this feature'],403); return $a; }
 function fresh_agent(PDO $pdo, int $id): array {
   $st = $pdo->prepare("SELECT a.id,a.name,a.mobile,a.email,a.shop_name,a.address,a.status,
       a.account_type,a.business_category_id,a.created_at,a.updated_at,
@@ -521,6 +522,7 @@ function fresh_agent(PDO $pdo, int $id): array {
   if ($a['merchant_id'] && str_starts_with((string)$a['merchant_id'],'PD-M-')) $a['merchant_id']='PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT);
   $a['user_id'] = $a['account_type']==='personal' ? ($cr['user_id'] ?? ('PD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
   $a['display_id'] = $a['merchant_id'] ?: $a['user_id'];
+  $a['role'] = $a['account_type']==='personal' ? 'user' : 'merchant';
   $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
   $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
     'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
@@ -624,21 +626,21 @@ try {
     $agentId = (int)$pdo->lastInsertId();
     $merchantId = null; $userId = null;
     try {
-      foreach (['merchant_id','user_id'] as $col) {
+      foreach (['merchant_id','user_id','role'] as $col) {
         $cols = $pdo->query("SHOW COLUMNS FROM agents LIKE '$col'")->fetchAll();
         if (!$cols) $pdo->exec("ALTER TABLE agents ADD COLUMN $col VARCHAR(20) NULL");
         try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_$col ($col)"); } catch (Throwable $ex) {}
       }
       if ($acctType === 'business') {
         $merchantId = 'PDM-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
-        $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL WHERE id=?")->execute([$merchantId, $agentId]);
+        $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL, role='merchant' WHERE id=?")->execute([$merchantId, $agentId]);
       } else {
         $userId = 'PD-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
-        $pdo->prepare("UPDATE agents SET user_id=?, merchant_id=NULL WHERE id=?")->execute([$userId, $agentId]);
+        $pdo->prepare("UPDATE agents SET user_id=?, merchant_id=NULL, role='user' WHERE id=?")->execute([$userId, $agentId]);
       }
     } catch (Throwable $ex) { $merchantId = null; $userId = null; }
     out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,'merchant_id'=>$merchantId,'user_id'=>$userId,'display_id'=>$merchantId ?: $userId,
-         'account_type'=>$acctType,
+         'account_type'=>$acctType,'role'=>$acctType==='personal'?'user':'merchant',
          'business_category_id'=>$bcId,
          'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);
   }
@@ -814,7 +816,7 @@ try {
          'total'=>$total,'limit'=>$limit,'offset'=>$offset]);
   }
   if (($route === 'products' || $route === 'products/update') && $method === 'POST') {
-    $a = agent_auth();
+    $a = require_merchant();
     $isUpdate = $route === 'products/update' || !empty($in['id']);
     $id = (int)($in['id'] ?? 0);
     if ($isUpdate) {
@@ -904,7 +906,7 @@ try {
          'message'=>$isUpdate ? 'Product updated' : 'Product added'], $isUpdate ? 200 : 201);
   }
   if ($route === 'products/delete' && $method === 'POST') {
-    $a = agent_auth(); $id = (int)($in['id'] ?? 0); if (!$id) fail('id required');
+    $a = require_merchant(); $id = (int)($in['id'] ?? 0); if (!$id) fail('id required');
     $chk = $pdo->prepare("SELECT id FROM products WHERE id=? AND agent_id=?"); $chk->execute([$id, $a['id']]);
     if (!$chk->fetch()) fail('Product not found', 404);
     $pdo->prepare("UPDATE products SET status='inactive' WHERE id=? AND agent_id=?")->execute([$id, $a['id']]);
@@ -924,7 +926,7 @@ try {
     out(['ok'=>true,'categories'=>$rows,'total'=>$total,'limit'=>$limit,'offset'=>$offset]);
   }
   if (($route === 'categories' || $route === 'categories/update') && $method === 'POST') {
-    $a = agent_auth();
+    $a = require_merchant();
     $isUpdate = $route === 'categories/update' || !empty($in['id']);
     $name = trim((string)($in['name'] ?? ''));
     if ($isUpdate) {
@@ -949,7 +951,7 @@ try {
     out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Category added'], 201);
   }
   if ($route === 'categories/delete' && $method === 'POST') {
-    $a = agent_auth(); $id = (int)($in['id'] ?? 0); if (!$id) fail('id required');
+    $a = require_merchant(); $id = (int)($in['id'] ?? 0); if (!$id) fail('id required');
     $chk = $pdo->prepare("SELECT id FROM categories WHERE id=? AND agent_id=?"); $chk->execute([$id, $a['id']]);
     if (!$chk->fetch()) fail('Category not found', 404);
     $pdo->prepare("UPDATE categories SET status='inactive' WHERE id=? AND agent_id=?")->execute([$id, $a['id']]);
@@ -984,7 +986,7 @@ try {
          'summary'=>['payable'=>$payable,'due'=>$payable]]);
   }
   if ($route === 'purchases' && $method === 'POST') {
-    $a = agent_auth();
+    $a = require_merchant();
     $paid = money(alias_num($in, ['paid','paid_amount']));
     $items = $in['items'] ?? [];
     if ($items !== [] && !is_array($items)) fail('items must be a list');
@@ -1061,7 +1063,7 @@ try {
 
   /* ---------------- Staff (own) ---------------- */
   if ($route === 'staff' && $method === 'GET') {
-    $a = agent_auth(); [$limit, $offset] = paging();
+    $a = require_merchant(); [$limit, $offset] = paging();
     $where = "agent_id=?".(empty($_GET['all']) ? " AND status='active'" : "");
     $st = $pdo->prepare("SELECT COUNT(*) FROM staff WHERE $where");
     $st->execute([$a['id']]); $total = (int)$st->fetchColumn();
@@ -1071,7 +1073,7 @@ try {
          'total'=>$total,'limit'=>$limit,'offset'=>$offset]);
   }
   if (($route === 'staff' || $route === 'staff/update') && $method === 'POST') {
-    $a = agent_auth();
+    $a = require_merchant();
     $isUpdate = $route === 'staff/update' || !empty($in['id']);
     $perm = $in['permissions'] ?? $in['permission'] ?? $in['permissions_summary'] ?? null;
     if (is_array($perm)) $perm = json_encode($perm, JSON_UNESCAPED_UNICODE);
@@ -1109,7 +1111,7 @@ try {
     out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Staff added'], 201);
   }
   if ($route === 'staff/delete' && $method === 'POST') {
-    $a = agent_auth(); $id = (int)($in['id'] ?? 0); if (!$id) fail('id required');
+    $a = require_merchant(); $id = (int)($in['id'] ?? 0); if (!$id) fail('id required');
     $chk = $pdo->prepare("SELECT id FROM staff WHERE id=? AND agent_id=?"); $chk->execute([$id, $a['id']]);
     if (!$chk->fetch()) fail('Staff not found', 404);
     $pdo->prepare("UPDATE staff SET status='inactive' WHERE id=? AND agent_id=?")->execute([$id, $a['id']]);
