@@ -186,14 +186,22 @@ if ($page==='dashboard') {
   foreach($prodRows as $r) {
     $agentName=!empty($r['agent_name'])?pd_person_label(['id'=>$r['agent_pk']??($r['agent_id']??0),'name'=>$r['agent_name'],'merchant_id'=>$r['agent_merchant_id']??null,'user_id'=>$r['agent_user_id']??null,'account_type'=>$r['agent_account_type']??'business']):'Global';
     $confirm='সত্যিই মুছবেন? পণ্য: '.$r['name'].' | মার্চেন্ট: '.$agentName;
-    echo '<tr><td>';
-    if (!empty($r['image_url']) && preg_match('#^(https?://|/)#i',$r['image_url']))
-      echo '<img src="'.e($r['image_url']).'" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:8px">';
-    echo '<b>'.e($r['name']).'</b><br>'.e($r['name_bn']).' <span class="badge">'.e($r['status']).'</span>';
-    if (!empty($r['category_name'])) echo '<br><span class="badge">'.e($r['category_name_bn']??$r['category_name']).'</span>';
+    $status = strtolower(trim((string)($r['status'] ?? '')));
+    $meta = [];
+    if (!empty($r['category_name'])) $meta[] = $r['category_name_bn'] ?? $r['category_name'];
     foreach ($extraLabels as $f=>$label)
-      if (in_array($f,$pCols,true) && !empty($r[$f])) echo ' <span class="badge">'.e($label).': '.e($r[$f]).'</span>';
-    echo '</td><td>'.(!empty($r['agent_id'])?'<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
+      if (in_array($f,$pCols,true) && !empty($r[$f])) $meta[] = $label.': '.$r[$f];
+    echo '<tr><td><div class="prod-cell">';
+    if (!empty($r['image_url']) && preg_match('#^(https?://|/)#i',$r['image_url']))
+      echo '<img class="prod-thumb" src="'.e($r['image_url']).'" alt="" loading="lazy">';
+    else
+      echo '<span class="prod-thumb prod-thumb-ph">'.e(mb_strtoupper(mb_substr(trim((string)$r['name']),0,1) ?: 'P')).'</span>';
+    echo '<div class="prod-main"><div class="prod-name"><b>'.e($r['name']).'</b>'
+       . ($status !== '' ? '<span class="badge st-'.e(preg_replace('/[^a-z0-9_-]/','',$status)).'">'.e(ucfirst($status)).'</span>' : '')
+       . '</div>';
+    if (!empty($r['name_bn']) && $r['name_bn'] !== $r['name']) echo '<div class="prod-bn">'.e($r['name_bn']).'</div>';
+    if ($meta) echo '<div class="prod-meta">'.implode('<span class="sep">•</span>', array_map(fn($m)=>e($m), $meta)).'</div>';
+    echo '</div></div></td><td>'.(!empty($r['agent_id'])?'<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
       .'<td>'.taka($r['price']).'</td><td>'.e($r['stock']).' '.e($r['unit']).'</td>'
       .'<td><a class="btn ghost" href="product-form.php?id='.e($r['id']).'">Edit</a> '
       .'<form method="post" style="display:inline" onsubmit="return confirm('.e(json_encode($confirm,JSON_UNESCAPED_UNICODE) ?: '""').')">'
