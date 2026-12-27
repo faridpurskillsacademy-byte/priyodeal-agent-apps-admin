@@ -32,7 +32,7 @@ if (!$table) {
     foreach ($rows as $r) {
       $bal = (float)$r['income'] - (float)$r['expense']; $totBal += $bal;
       echo '<tr><td>' . (!empty($r['agent_id'])
-          ? '<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
+          ? '<a href="profile.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
           : e($r['agent_name'] ?? '— (global)')) . '</td>'
          . '<td>'.taka($r['income']).'</td><td>'.taka($r['expense']).'</td>'
          . '<td><b>'.taka($bal).'</b></td></tr>';
@@ -93,7 +93,7 @@ foreach ($rows as $r) {
      . '<td><span class="badge">'.pd_show($r, ['type', 'account_type']).'</span></td>';
   if ($hasAgent) {
     echo '<td>' . (!empty($r['agent_id'])
-      ? '<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
+      ? '<a href="profile.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
       : '—') . '</td>';
   }
   echo '<td>'.pd_show($r, ['account_number', 'number']).'</td>'

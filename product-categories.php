@@ -169,7 +169,7 @@ foreach ($rows as $r) {
      . ($has('status') ? '<br><span class="badge">'.e($r['status']).'</span>' : '')
      . '</td><td>';
   if ($hasAgent && !empty($r['agent_id'])) {
-    echo '<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>';
+    echo '<a href="profile.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>';
   } else {
     echo '<span class="badge">Global</span>';
   }

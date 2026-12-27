@@ -37,7 +37,7 @@ if ($detailId > 0) {
   echo '<p>সরবরাহকারী: <b>'.pd_show($p, ['supplier_name', 'supplier']).'</b>'
      . ($hasAgent ? '<br>মার্চেন্ট: <b>'.e($p['agent_name'] ?? '—').'</b>'
         . (!empty($p['agent_shop']) ? ' ('.e($p['agent_shop']).')' : '')
-        . (!empty($p['agent_id']) ? ' <a href="agent-detail.php?id='.e($p['agent_id']).'">মার্চেন্ট বিস্তারিত</a>' : '') : '')
+        . (!empty($p['agent_id']) ? ' <a href="profile.php?id='.e($p['agent_id']).'">Profile</a>' : '') : '')
      . '<br>তারিখ: '.pd_show($p, ['created_at', 'purchase_date', 'date'])
      . (!empty($p['note']) ? '<br>নোট: '.e($p['note']) : '')
      . '</p>';
@@ -123,7 +123,7 @@ foreach ($rows as $r) {
      . (!empty($r['note']) ? '<br><small class="muted">'.e($r['note']).'</small>' : '') . '</td>';
   if ($hasAgent) {
     echo '<td>' . (!empty($r['agent_id'])
-      ? '<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
+      ? '<a href="profile.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
       : '—') . '</td>';
   }
   echo '<td>'.taka($total).' / '.taka($paid).' / <b>'.taka($due === null ? max(0, $total - $paid) : $due).'</b></td>'

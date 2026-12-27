@@ -67,7 +67,7 @@ foreach ($rows as $r) {
      . '</td>';
   if ($hasAgent) {
     echo '<td>' . (!empty($r['agent_id'])
-      ? '<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
+      ? '<a href="profile.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
       : '—') . '</td>';
   }
   echo '<td>'.pd_show($r, ['qty', 'quantity']).'</td>'

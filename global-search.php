@@ -30,7 +30,7 @@ if (pd_table_exists($pdo,'agents')) {
     $isM=($r['account_type']==='business');
     $out[]=['group'=>$isM?'Merchants':'Users','label'=>pd_person_label($r),
       'sub'=>trim(($r['shop_name']?$r['shop_name'].' · ':'').($r['mobile']??'')),
-      'url'=>'agent-detail.php?id='.(int)$r['id']];
+      'url'=>'profile.php?id='.(int)$r['id']];
   }
 }
 if (pd_table_exists($pdo,'orders')) {

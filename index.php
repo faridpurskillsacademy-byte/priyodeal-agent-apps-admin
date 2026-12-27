@@ -151,7 +151,7 @@ if ($page==='dashboard') {
   echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল / ইমেইল</th><th>দোকান</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
   foreach($agentRows as $r){
     echo '<tr><td><b>'.e(pd_person_label($r)).'</b><br><small class="muted">'.e($r['created_at']).'</small></td><td>'.e($r['mobile']).'<br>'.e($r['email']).'</td><td>'.e($r['shop_name']).'<br><span class="badge">'.e(trim(($r['bc_icon']??'').' '.($r['bc_name_bn']??'—'))).'</span></td><td><span class="badge">'.e($r['status']).'</span></td><td>';
-    echo '<a class="btn ghost" href="agent-detail.php?id='.e($r['id']).'">বিস্তারিত</a> ';
+    echo '<a class="btn ghost" href="profile.php?id='.e($r['id']).'">বিস্তারিত</a> ';
     foreach(['active'=>'Approve','blocked'=>'Block','pending'=>'Pending'] as $s=>$label)
       echo '<form method="post" style="display:inline">'.csrf_field().'<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'"><input type="hidden" name="status" value="'.$s.'"><button class="btn ghost">'.$label.'</button></form> ';
     echo '</td></tr>'; }
@@ -201,7 +201,7 @@ if ($page==='dashboard') {
        . '</div>';
     if (!empty($r['name_bn']) && $r['name_bn'] !== $r['name']) echo '<div class="prod-bn">'.e($r['name_bn']).'</div>';
     if ($meta) { echo '<div class="prod-meta">'; foreach ($meta as [$mk,$mv]) echo '<span class="pill pill-'.e(preg_replace('/[^a-z0-9_-]/','',$mk)).'">'.e($mv).'</span>'; echo '</div>'; }
-    echo '</div></div></td><td>'.(!empty($r['agent_id'])?'<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
+    echo '</div></div></td><td>'.(!empty($r['agent_id'])?'<a href="profile.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
       .'<td>'.taka($r['price']).'</td><td>'.e($r['stock']).' '.e($r['unit']).'</td>'
       .'<td><a class="btn ghost" href="product-form.php?id='.e($r['id']).'">Edit</a> '
       .'<form method="post" style="display:inline" onsubmit="return confirm('.e(json_encode($confirm,JSON_UNESCAPED_UNICODE) ?: '""').')">'

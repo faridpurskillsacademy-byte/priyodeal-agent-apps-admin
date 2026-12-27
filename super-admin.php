@@ -316,7 +316,7 @@ if ($tab === 'dashboard') {
        . '<td>'.e($r['pc']).' / '.e($r['oc']).'</td>'
        . '<td>'.taka($r['sales']).'<br><small>বাকি '.taka($r['due']).' • কমিশন '.taka($r['comm']).'</small></td>'
        . '<td><span class="badge">KYC: '.e($r['kyc_status'] ?? 'pending').'</span> <span class="badge">'.e($r['status']).'</span></td><td>'
-       . '<a class="btn ghost" href="agent-detail.php?id='.e($r['id']).'">Profile</a> ';
+       . '<a class="btn ghost" href="profile.php?id='.e($r['id']).'">Profile</a> ';
     foreach (['active'=>'Approve','blocked'=>'Block/Suspend','pending'=>'Pending'] as $s => $label)
       echo '<form method="post" style="display:inline">'.csrf_field()
          . '<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'">'

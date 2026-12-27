@@ -77,7 +77,7 @@ foreach ($rows as $r) {
   echo '<tr><td><b>'.pd_show($r, ['name']).'</b></td>';
   if ($hasAgent) {
     echo '<td>' . (!empty($r['agent_id'])
-      ? '<a href="agent-detail.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
+      ? '<a href="profile.php?id='.e($r['agent_id']).'">'.e($r['agent_name'] ?? ('#'.$r['agent_id'])).'</a>'
         . (!empty($r['agent_shop']) ? '<br><small class="muted">'.e($r['agent_shop']).'</small>' : '')
       : '—') . '</td>';
   }

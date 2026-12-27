@@ -140,7 +140,7 @@ foreach ($feed as $f) {
   echo '<tr><td><span class="badge">'.e($f['kind']).'</span></td>'
      . '<td><a href="'.e($f['link']).'">'.e($f['text']).'</a></td>'
      . '<td>' . (!empty($f['agent_id'])
-        ? '<a href="agent-detail.php?id='.e($f['agent_id']).'">'.e($f['agent'] ?? ('#'.$f['agent_id'])).'</a>'
+        ? '<a href="profile.php?id='.e($f['agent_id']).'">'.e($f['agent'] ?? ('#'.$f['agent_id'])).'</a>'
         : e($f['agent'] ?? '—')) . '</td>'
      . '<td>'.e($f['time']).'</td></tr>';
 }

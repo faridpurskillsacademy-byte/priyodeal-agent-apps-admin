@@ -71,7 +71,7 @@ $invFooter = $inv ? pd_first($inv, ['footer_note', 'footer', 'note', 'terms']) :
 echo '<style>@media print{header.top,footer,.no-print{display:none!important}body{background:#fff}.wrap{max-width:100%;padding:0}.card{box-shadow:none;border:0}}</style>';
 echo '<p class="no-print"><a class="btn ghost" href="index.php?page=orders">← সব অর্ডার</a> '
    . '<button class="btn" onclick="window.print()">🖨️ ইনভয়েস প্রিন্ট</button>'
-   . ($hasAgent && !empty($o['agent_id']) ? ' <a class="btn ghost" href="agent-detail.php?id='.e($o['agent_id']).'">মার্চেন্ট বিস্তারিত</a>' : '')
+   . ($hasAgent && !empty($o['agent_id']) ? ' <a class="btn ghost" href="profile.php?id='.e($o['agent_id']).'">Profile</a>' : '')
    . '</p>';
 
 echo '<div class="card">';
