@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=fullcrud27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=duration27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -75,7 +75,7 @@ document.querySelectorAll('table td').forEach(function(td){
   menu.addEventListener('click',function(ev){ ev.stopPropagation(); });
 });
 document.addEventListener('click',function(){
-  document.querySelectorAll('.pd-actions.open').forEach(function(o){o.classList.remove('open','up')});
+  document.querySelectorAll('.pd-actions.open,.pd-download.open').forEach(function(o){o.classList.remove('open','up')});
 });
 document.addEventListener('keydown',function(ev){
   if(ev.key==='Escape') document.querySelectorAll('.pd-actions.open').forEach(function(o){o.classList.remove('open','up')});
@@ -232,26 +232,29 @@ function pd_chart_bars(string $title, array $data, bool $money=false): void {
 }
 
 
-/* Date presets: Today / Last Week / Last Month / Custom */
+/* Date presets: Today / Weekly (last week) / Monthly (last month) / Yearly (last year) / Choose Duration */
 function pd_date_range(): array {
   $preset=$_GET['preset']??'custom'; $today=date('Y-m-d');
   if ($preset==='today') return [$today,$today,$preset];
-  if ($preset==='week') return [date('Y-m-d',strtotime('-6 days')),$today,$preset];
-  if ($preset==='month') return [date('Y-m-01'),$today,$preset];
-  if ($preset==='last_month') return [date('Y-m-01',strtotime('first day of last month')),date('Y-m-t',strtotime('last month')),$preset];
+  if ($preset==='week') { $mon=strtotime('monday last week'); return [date('Y-m-d',$mon),date('Y-m-d',strtotime('+6 days',$mon)),$preset]; }
+  if ($preset==='month'||$preset==='last_month') return [date('Y-m-01',strtotime('first day of last month')),date('Y-m-t',strtotime('last month')),'month'];
+  if ($preset==='year') { $y=(int)date('Y')-1; return [$y.'-01-01',$y.'-12-31',$preset]; }
   return [pd_valid_date($_GET['from']??''),pd_valid_date($_GET['to']??''),'custom'];
 }
 function pd_preset_field(): void {
-  $p=$_GET['preset']??'custom';
-  echo '<label>সময়কাল<select name="preset" onchange="var c=this.value===\'custom\';this.form.querySelectorAll(\'input[type=date]\').forEach(function(i){i.disabled=!c})">';
-  foreach (['custom'=>'Custom date range','today'=>'Today','week'=>'Last Week','month'=>'Last Month','last_month'=>'Previous Month'] as $k=>$v)
+  $p=$_GET['preset']??'custom'; if ($p==='last_month') $p='month';
+  echo '<label>সময়কাল<select name="preset" onchange="var c=this.value===\'custom\';this.form.querySelectorAll(\'input[type=date]\').forEach(function(i){i.disabled=!c;i.closest(\'label\').style.display=c?\'\':\'none\'})">';
+  foreach (['today'=>'Today','week'=>'Weekly','month'=>'Monthly','year'=>'Yearly','custom'=>'Choose Duration'] as $k=>$v)
     echo '<option value="'.$k.'"'.($p===$k?' selected':'').'>'.$v.'</option>';
   echo '</select></label>';
+  if ($p!=='custom') echo '<script>document.currentScript.closest("form").querySelectorAll("input[type=date]").forEach(function(i){i.disabled=true;i.closest("label").style.display="none"})</script>';
 }
 function pd_export_buttons(string $type): void {
   $q=$_GET; unset($q['p']); if(isset($q['type'])&&in_array($q['type'],['income','expense'],true)){$q['cbtype']=$q['type'];}
+  echo ' <span class="pd-download"><button type="button" class="btn ghost" aria-haspopup="true" aria-expanded="false" onclick="var w=this.parentNode,o=w.classList.contains(\'open\');document.querySelectorAll(\'.pd-download.open\').forEach(function(x){x.classList.remove(\'open\')});if(!o)w.classList.add(\'open\');this.setAttribute(\'aria-expanded\',o?\'false\':\'true\');event.stopPropagation()">Download &#9662;</button><span class="pd-download-menu">';
   foreach (['csv'=>'CSV','xls'=>'Excel','pdf'=>'PDF'] as $f=>$label) {
     $q['type']=$type; $q['format']=$f;
-    echo ' <a class="btn ghost" href="export.php?'.e(http_build_query($q)).'">'.$label.'</a>';
+    echo '<a href="export.php?'.e(http_build_query($q)).'">'.$label.'</a>';
   }
+  echo '</span></span>';
 }

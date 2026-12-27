@@ -127,3 +127,10 @@ input[type=file]{padding:8px;background:#fff}
 .pd-img-remove:hover{background:#b91c1c}
 
 .tbl{width:100%}.tbl table{width:100%}.pd-select-search{margin:4px 0 2px;padding:8px 10px}.wrap{max-width:none}
+
+/* Download dropdown (CSV/Excel/PDF) */
+.pd-download{position:relative;display:inline-block}
+.pd-download-menu{display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:70;min-width:160px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.18);padding:6px;text-align:left}
+.pd-download.open .pd-download-menu{display:flex;flex-direction:column;gap:2px}
+.pd-download-menu a{display:block;padding:9px 11px;border-radius:8px;color:#12233f;font-weight:700;font-size:14px}
+.pd-download-menu a:hover{background:#f1f5f9}
