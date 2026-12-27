@@ -23,12 +23,7 @@ $cards = function (array $list): void {
   foreach ($list as $c) echo '<div class="card"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div>';
   echo '</div>';
 };
-$modLinks = function (array $keys) use ($modules, $tab): void {
-  echo '<p class="tabs">';
-  foreach ($keys as $k) if (isset($modules[$k]))
-    echo '<a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($k).'">'.e($modules[$k]['title']).'</a>';
-  echo '</p>';
-};
+$modLinks = function (array $keys) use ($modules, $tab): void { /* modules are in sidebar menu only */ };
 
 /* ---------- POST actions ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -39,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       foreach ($m['fields'] as $f => $def) {
         $v = trim((string)($_POST[$f] ?? ''));
         if ($def[1] === 'image') { $ex=null; if($id){$st=$pdo->prepare("SELECT `$f` FROM `{$m['table']}` WHERE id=?");$st->execute([$id]);$ex=$st->fetchColumn()?:null;} $data[$f]=pd_handle_image_upload($f.'_file',$_POST['mod'],$ex); }
-        elseif ($def[1] === 'number') $data[$f] = $v === '' ? null : (float)$v;
+        elseif ($def[1] === 'number' || $def[1] === 'fk') $data[$f] = $v === '' ? null : (float)$v;
         elseif ($def[1] === 'datetime') $data[$f] = $v === '' ? null : str_replace('T',' ',$v).(strlen($v)===16?':00':'');
         else $data[$f] = $v === '' ? null : $v;
       }
@@ -146,14 +141,28 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
     $st = $pdo->prepare("SELECT * FROM `{$m['table']}` WHERE id=?");
     $st->execute([(int)$_GET['edit']]); $edit = $st->fetch() ?: null;
   }
-  echo '<h2>'.e($m['title']).'</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
-  echo '<form class="card" method="post" enctype="multipart/form-data">'.csrf_field()
+  echo '<h2>'.e($m['title']).'</h2><p><a class="btn" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'&add=1">+ Add New</a></p>';
+  if ($edit || !empty($_GET['add'])) {
+  echo '<form class="card form-grid" method="post" enctype="multipart/form-data" style="width:100%">'.csrf_field()
      . '<input type="hidden" name="action" value="crud_save"><input type="hidden" name="mod" value="'.e($key).'">'
-     . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'"><h3>'.($edit ? 'Edit' : 'নতুন যোগ করুন').'</h3>';
+     . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'"><h3 style="grid-column:1/-1;margin:0">'.($edit ? 'Edit' : 'নতুন যোগ করুন').'</h3>';
   foreach ($m['fields'] as $f => $def) {
     $v = $edit[$f] ?? '';
     echo '<label>'.e($def[0]);
-    if ($def[1] === 'select') {
+    if ($def[1] === 'fk') {
+      $tbl = $def[2] ?? 'agents';
+      echo '<select name="'.e($f).'" class="pd-searchable"><option value="">— Select —</option>';
+      try {
+        $cols = pd_columns($pdo, $tbl);
+        $labelCols = array_values(array_intersect(['name','title','customer_name','shop_name','mobile','phone','code','subject'], $cols));
+        $sel = 'id' . ($labelCols ? ',' . implode(',', array_map(fn($c)=>"`$c`", $labelCols)) : '');
+        foreach ($pdo->query("SELECT $sel FROM `$tbl` ORDER BY id DESC LIMIT 1000")->fetchAll() as $o) {
+          $lab = '#'.$o['id']; foreach ($labelCols as $c) if (!empty($o[$c])) $lab .= ' — '.$o[$c];
+          echo '<option value="'.e($o['id']).'"'.((string)$v === (string)$o['id'] ? ' selected' : '').'>'.e($lab).'</option>';
+        }
+      } catch (Throwable $ex) {}
+      echo '</select>';
+    } elseif ($def[1] === 'select') {
       echo '<select name="'.e($f).'">';
       foreach ($def[2] as $o) echo '<option'.((string)$v === (string)$o ? ' selected' : '').'>'.e($o).'</option>';
       echo '</select>';
@@ -166,12 +175,12 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
     echo '</label>';
   }
   echo '<button class="btn">সেভ করুন</button>';
-  if ($edit) echo ' <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">বাতিল</a>';
-  echo '</form>';
+  echo ' <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">বাতিল</a>';
+  echo '</form>'; }
   $search = trim($_GET['q'] ?? ''); $fStatus = trim($_GET['status'] ?? '');
   [$fFrom,$fTo]=pd_date_range();
   $hasStatus = isset($m['fields']['status']);
-  echo '<div><form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'"><input type="hidden" name="mod" value="'.e($key).'">'
+  echo '<form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'"><input type="hidden" name="mod" value="'.e($key).'">'
      . '<label>খুঁজুন<input type="search" name="q" placeholder="Search..." value="'.e($search).'"></label>';
   if ($hasStatus) {
     echo '<label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
@@ -212,7 +221,6 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
   if (!$list) echo '<tr><td colspan="9">কোনো রেকর্ড পাওয়া যায়নি।</td></tr>';
   echo '</table></div>';
   pd_pager(count($filtered),$per,$pg,array_merge(['tab'=>$tab,'mod'=>$key],array_intersect_key($_GET,array_flip(['q','status','from','to']))));
-  echo '</div></div>';
 }
 
 head('Super Admin', 'super-admin'); flash();
@@ -222,10 +230,7 @@ $tabs = ['dashboard'=>'১. Dashboard','users'=>'২. User','merchants'=>'৩. M
   'marketing'=>'১৩. Marketing','support'=>'১৪. Support','website'=>'১৫. Website & App','employees'=>'১৬. Employee',
   'reports'=>'১৭. Reports','security'=>'১৮. Security','roles'=>'১৯. Role & Permission',
   'features'=>'২০. Special Features','phases'=>'২১. Phases'];
-echo '<h1>Super Admin <span class="orange">• PriyoDeal</span></h1><p class="tabs">';
-foreach ($tabs as $k => $v)
-  echo '<a class="btn '.($tab === $k ? '' : 'ghost').'" href="super-admin.php?tab='.$k.'">'.e($v).'</a>';
-echo '</p>';
+echo '<h1>Super Admin <span class="orange">• PriyoDeal</span></h1>';
 
 if ($mod && isset($modules[$mod])) { pd_crud($pdo, $mod, $modules[$mod], $tab); foot(); exit; }
 

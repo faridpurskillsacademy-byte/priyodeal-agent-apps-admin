@@ -98,13 +98,14 @@ $agentFilter = (int)($_GET['agent_id'] ?? 0); // 0=all, -1=global only, >0=agent
 
 echo '<h1>পণ্যের ক্যাটাগরি <span class="orange">• Product Categories</span></h1>';
 echo '<p class="muted">Global ক্যাটাগরি সব এজেন্ট দেখতে পায়। কোনো এজেন্ট বেছে দিলে ক্যাটাগরিটি শুধু ওই এজেন্টের জন্য থাকবে।</p>';
-echo '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
+echo '<p><a class="btn" href="product-categories.php?add=1">+ Add New Category</a></p>';
+$showForm = $edit || !empty($_GET['add']);
+if ($showForm) {
 
 // --- Add / edit form ---
-echo '<form class="card" method="post" enctype="multipart/form-data">'.csrf_field()
+echo '<form class="card form-grid" method="post" enctype="multipart/form-data" style="width:100%">'.csrf_field()
    . '<input type="hidden" name="action" value="cat_save">'
-   . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'">'
-   . '<h2>'.($edit ? 'ক্যাটাগরি এডিট' : 'নতুন ক্যাটাগরি').'</h2>';
+   . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'">'.'<h2 style=\"grid-column:1/-1;margin:0\">'.($edit ? 'ক্যাটাগরি এডিট' : 'নতুন ক্যাটাগরি').'</h2>';
 echo '<label>নাম (EN)<input name="name" required value="'.e($edit['name'] ?? '').'" placeholder="Cosmetics"></label>';
 if ($has('name_bn')) {
   echo '<label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn'] ?? '').'" placeholder="কসমেটিকস"></label>';
@@ -124,8 +125,8 @@ if ($has('status')) {
 }
 if ($has('image_url')) pd_image_field('image_file','ক্যাটাগরির ছবি',$edit['image_url']??null);
 echo '<button class="btn">সেভ করুন</button> ';
-if ($edit) echo '<a class="btn ghost" href="product-categories.php">বাতিল</a>';
-echo '</form>';
+echo ' <a class="btn ghost" href="product-categories.php">বাতিল</a>';
+echo '</form>'; } // end showForm
 
 // --- Filter + list ---
 $where = []; $vals = [];
@@ -140,7 +141,6 @@ if ($hasAgent && $agentFilter > 0) { $where[] = 'c.agent_id=?'; $vals[] = $agent
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 $hasProducts = pd_table_exists($pdo, 'products') && pd_has_col($pdo, 'products', 'category_id');
 
-echo '<div>';
 echo '<form class="card filter-bar" method="get">';
 echo '<label>খুঁজুন<input name="q" value="'.e($q).'"></label>';
 if ($hasAgent) {
@@ -181,6 +181,6 @@ foreach ($rows as $r) {
      . '<button class="btn ghost">Delete</button></form></td></tr>';
 }
 if (!$rows) echo '<tr><td colspan="4">কোনো ক্যাটাগরি পাওয়া যায়নি।</td></tr>';
-echo '</table></div></div></div>';
+echo '</table></div>';
 foot();
 

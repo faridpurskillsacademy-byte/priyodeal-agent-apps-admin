@@ -56,6 +56,8 @@ echo '<h1>'.$def['bn'].' <span class="orange">• Product '.$def['label'].'s (Gl
 echo '<p class="muted">Global list — সব এজেন্টের পণ্যে dropdown থেকে এই '.$def['label'].' বেছে নেওয়া যাবে। নাম বদলালে পণ্যেও আপডেট হবে।</p>';
 $edit=null;
 if (!empty($_GET['edit'])) { $st=$pdo->prepare("SELECT * FROM `$t` WHERE id=?"); $st->execute([(int)$_GET['edit']]); $edit=$st->fetch()?:null; }
+echo '<p><a class="btn" href="product-attributes.php?type='.e($type).'&add=1">+ Add New '.e($def['label']).'</a></p>';
+if ($edit || !empty($_GET['add'])) {
 echo '<form class="card form-grid" method="post" enctype="multipart/form-data" style="width:100%">'.csrf_field()
    .'<input type="hidden" name="action" value="attr_save"><input type="hidden" name="type" value="'.e($type).'">'
    .'<input type="hidden" name="id" value="'.e($edit['id']??'').'">'
@@ -64,7 +66,7 @@ echo '<form class="card form-grid" method="post" enctype="multipart/form-data" s
    .'<label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn']??'').'"></label>'
    .'<label>Sort<input type="number" name="sort" value="'.e($edit['sort']??'0').'"></label>'
    .'<label>স্ট্যাটাস<select name="status"><option value="active">Active</option><option value="inactive"'.(($edit['status']??'')==='inactive'?' selected':'').'>Inactive</option></select></label>'
-   .'<div>'; if (!empty($def['image'])) pd_image_field('image_file',$def['label'].' ছবি',$edit['image_url']??null); echo '<button class="btn">সেভ করুন</button> '.($edit?'<a class="btn ghost" href="product-attributes.php?type='.e($type).'">বাতিল</a>':'').'</div></form>';
+   .'<div>'; if (!empty($def['image'])) pd_image_field('image_file',$def['label'].' ছবি',$edit['image_url']??null); echo '<button class="btn">সেভ করুন</button> '.($edit?'<a class="btn ghost" href="product-attributes.php?type='.e($type).'">বাতিল</a>':'').'</div></form>'; }
 $q=trim((string)($_GET['q']??'')); $status=$_GET['status']??'';
 pd_filter_form('product-attributes.php',['type'=>$type],
   [['q','খুঁজুন','search','Search...'],['status','স্ট্যাটাস','select',[''=>'সব','active'=>'Active','inactive'=>'Inactive']]],

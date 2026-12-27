@@ -81,13 +81,14 @@ $editFeatures = $edit ? bc_decode_features($edit['features']) : bc_decode_featur
 echo '<h1>ব্যবসার ধরন <span class="orange">• Business Categories</span></h1>';
 echo '<p class="muted">অ্যাপে রেজিস্ট্রেশনের সময় এজেন্ট এই তালিকা থেকে নিজের ব্যবসার ধরন বেছে নেয়। '
    . 'কোন ধরনে কোন ফিচার (POS, স্টক, মেয়াদ ইত্যাদি) দেখাবে, তা এখান থেকে ঠিক করা যায়।</p>';
-echo '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">';
+echo '<p><a class="btn" href="business-categories.php?add=1">+ Add New Business Category</a></p>';
+$showForm = $edit || !empty($_GET['add']);
+if ($showForm) {
 
 // --- Add / edit form ---
-echo '<form class="card" method="post">'.csrf_field()
+echo '<form class="card form-grid" method="post" style="width:100%">'.csrf_field()
    . '<input type="hidden" name="action" value="bc_save">'
-   . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'">'
-   . '<h2>'.($edit ? 'ব্যবসার ধরন এডিট' : 'নতুন ব্যবসার ধরন').'</h2>';
+   . '<input type="hidden" name="id" value="'.e($edit['id'] ?? '').'">'.'<h2 style=\"grid-column:1/-1;margin:0\">'.($edit ? 'ব্যবসার ধরন এডিট' : 'নতুন ব্যবসার ধরন').'</h2>';
 echo '<label>নাম (বাংলা)<input name="name_bn" required value="'.e($edit['name_bn'] ?? '').'" placeholder="কসমেটিকস"></label>';
 echo '<label>নাম (EN)<input name="name_en" required value="'.e($edit['name_en'] ?? '').'" placeholder="Cosmetics"></label>';
 echo '<label>Slug<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value="'.e($edit['slug'] ?? '').'" placeholder="cosmetics"></label>';
@@ -103,11 +104,10 @@ foreach (bc_feature_labels() as $key => $label) {
 }
 echo '</fieldset>';
 echo '<button class="btn">সেভ করুন</button> ';
-if ($edit) echo '<a class="btn ghost" href="business-categories.php">বাতিল</a>';
-echo '</form>';
+echo ' <a class="btn ghost" href="business-categories.php">বাতিল</a>';
+echo '</form>'; } // end showForm
 
 // --- List ---
-echo '<div>';
 pd_filter_form('business-categories.php',[],[['q','খুঁজুন (নাম/slug)','search'],['status','স্ট্যাটাস','select',[''=>'সব','active'=>'Active','inactive'=>'Inactive']]],'business-categories.php');
 $where=['1=1'];$pp=[];
 if(!empty($_GET['q'])){$where[]='(bc.name_bn LIKE ? OR bc.name_en LIKE ? OR bc.slug LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
@@ -129,6 +129,6 @@ foreach ($rows as $r) {
      . '<button class="btn ghost">Delete</button></form></td></tr>';
 }
 if (!$rows) echo '<tr><td colspan="4">এখনো কোনো ব্যবসার ধরন নেই।</td></tr>';
-echo '</table></div></div></div>';
+echo '</table></div>';
 foot();
 

@@ -202,9 +202,10 @@ if ($page==='dashboard') {
   if(!$orderRows) echo '<tr><td colspan="7">কোনো অর্ডার পাওয়া যায়নি।</td></tr>';
   echo '</table></div>'; pd_pager($total,$per,$pg,array_merge(['page'=>'orders'],array_intersect_key($_GET,array_flip(['q','status','pay','from','to','preset']))));
 } elseif ($page==='cashbook') {
-  echo '<h1>ক্যাশবুক</h1><div class="grid"><form class="card" method="post">'.csrf_field().'<input type="hidden" name="action" value="cash_add"><h2>নতুন এন্ট্রি</h2>';
-  echo '<label>ধরন<select name="type"><option value="income">আয়</option><option value="expense">ব্যয়</option></select></label><label>ক্যাটাগরি<input name="category"></label><label>পরিমাণ ৳<input type="number" step="0.01" name="amount" required></label><label>তারিখ<input type="date" name="entry_date" value="'.date('Y-m-d').'"></label><label>নোট<textarea name="note"></textarea></label><button class="btn">সেভ</button></form>';
-  echo '<div>';
+  echo '<h1>ক্যাশবুক</h1><p><a class="btn" href="index.php?page=cashbook&add=1">+ Add New Entry</a></p>';
+  if (!empty($_GET['add'])) {
+  echo '<form class="card form-grid" method="post" style="width:100%">'.csrf_field().'<input type="hidden" name="action" value="cash_add"><h2 style="grid-column:1/-1;margin:0">নতুন এন্ট্রি</h2>';
+  echo '<label>ধরন<select name="type"><option value="income">আয়</option><option value="expense">ব্যয়</option></select></label><label>ক্যাটাগরি<input name="category"></label><label>পরিমাণ ৳<input type="number" step="0.01" name="amount" required></label><label>তারিখ<input type="date" name="entry_date" value="'.date('Y-m-d').'"></label><label>নোট<textarea name="note"></textarea></label><button class="btn">সেভ</button> <a class="btn ghost" href="index.php?page=cashbook">বাতিল</a></form>'; }
   pd_filter_form('index.php',['page'=>'cashbook'],[['q','খুঁজুন (ক্যাটাগরি/নোট)','search'],['type','ধরন','select',[''=>'সব','income'=>'আয়','expense'=>'ব্যয়']],['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=cashbook');
   $where=['1=1'];$pp=[];
   if(!empty($_GET['q'])){$where[]='(category LIKE ? OR note LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']));}
@@ -219,7 +220,7 @@ if ($page==='dashboard') {
   foreach($cashRows as $r)
     echo '<tr><td>'.e($r['entry_date']).'</td><td><span class="badge">'.e($r['type']).'</span></td><td>'.e($r['category']).'</td><td>'.taka($r['amount']).'</td><td>'.e($r['note']).'</td></tr>';
   if(!$cashRows) echo '<tr><td colspan="5">কোনো এন্ট্রি পাওয়া যায়নি।</td></tr>';
-  echo '</table></div>'; pd_pager((int)$total,$per,$pg,array_merge(['page'=>'cashbook'],array_intersect_key($_GET,array_flip(['q','type','from','to','preset'])))); echo '</div></div>';
+  echo '</table></div>'; pd_pager((int)$total,$per,$pg,array_merge(['page'=>'cashbook'],array_intersect_key($_GET,array_flip(['q','type','from','to','preset']))));
 } elseif ($page==='reports') {
   echo '<h1>রিপোর্ট</h1>';
   pd_filter_form('index.php',['page'=>'reports'],[['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'index.php?page=reports');

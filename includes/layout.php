@@ -6,14 +6,14 @@ function pd_sidebar(string $page): void {
     'Dashboard' => [['dashboard','index.php?page=dashboard','Overview'],['super-dashboard','super-admin.php?tab=dashboard','Super Dashboard'],['reports','index.php?page=reports','Analytics / Reports']],
     'User Management' => [['super-users','super-admin.php?tab=users','Customers / Users'],['super-merchants','super-admin.php?tab=merchants','Merchants'],['agents','index.php?page=agents','Agents / Service Providers'],['super-kyc','super-admin.php?tab=users&mod=kyc_documents','KYC Verification']],
     'Marketplace' => [['products','index.php?page=products','Products'],['product-categories','product-categories.php','Product Categories'],['product-sizes','product-attributes.php?type=size','Product Sizes'],['product-units','product-attributes.php?type=unit','Product Units'],['product-brands','product-attributes.php?type=brand','Product Brands'],['product-weights','product-attributes.php?type=weight','Product Weights'],['business-categories','business-categories.php','Shop Categories'],['super-products','super-admin.php?tab=products','Inventory / Featured'],['orders','index.php?page=orders','Orders'],['returns','returns.php','Returns / Refund']],
-    'Booking Management' => [['super-bookings','super-admin.php?tab=bookings','All Bookings'],['super-property','super-admin.php?tab=property','Property'],['super-tour','super-admin.php?tab=tour','Tour & Travel']],
-    'Referral & Affiliate' => [['super-referral','super-admin.php?tab=referral','Referral / Commission']],
+    'Booking Management' => [['super-bookings','super-admin.php?tab=bookings&mod=bookings','All Bookings'],['super-property','super-admin.php?tab=property&mod=properties','Property'],['super-tour','super-admin.php?tab=tour&mod=tour_packages','Tour & Travel']],
+    'Referral & Affiliate' => [['super-referral','super-admin.php?tab=referral&mod=referrals','Referral Users'],['super-commissions','super-admin.php?tab=referral&mod=commissions','Commissions'],['super-withdrawals','super-admin.php?tab=referral&mod=withdrawals','Withdrawals']],
     'Accounting & Finance' => [['cashbook','index.php?page=cashbook','Cashbook'],['accounts','accounts.php','Accounts'],['parties','parties.php','Due / Receivable'],['purchases','purchases.php','Purchases'],['super-accounting','super-admin.php?tab=accounting','Ledger / VAT / Tax']],
-    'Payment & Delivery' => [['super-payments','super-admin.php?tab=payments','Payments / Settlement'],['super-delivery','super-admin.php?tab=delivery','Delivery / Tracking']],
-    'Marketing' => [['super-marketing','super-admin.php?tab=marketing','Banners / Coupons / Campaign']],
-    'Customer Support' => [['super-support','super-admin.php?tab=support','Tickets / Complaints']],
-    'Management' => [['staff','staff.php','Employees / Staff'],['super-employees','super-admin.php?tab=employees','Attendance / Salary / Branch'],['super-roles','super-admin.php?tab=roles','Roles & Permissions'],['super-reports','super-admin.php?tab=reports','Reports & Analytics']],
-    'System Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-website','super-admin.php?tab=website','Pages / SEO / Policy'],['super-security','super-admin.php?tab=security','Security / Backup / Logs'],['activity-log','activity-log.php','Activity Logs']],
+    'Payment & Delivery' => [['super-payments','super-admin.php?tab=payments&mod=payment_transactions','Payments / Settlement'],['super-delivery-partners','super-admin.php?tab=delivery&mod=delivery_partners','Delivery Partners'],['super-delivery','super-admin.php?tab=delivery&mod=delivery_assignments','Delivery / Tracking']],
+    'Marketing' => [['super-banners','super-admin.php?tab=marketing&mod=banners','Banners'],['super-coupons','super-admin.php?tab=marketing&mod=coupons','Coupons'],['super-campaigns','super-admin.php?tab=marketing&mod=campaigns','Campaigns'],['super-reviews','super-admin.php?tab=marketing&mod=product_reviews','Product Reviews']],
+    'Customer Support' => [['super-support','super-admin.php?tab=support&mod=support_tickets','Tickets / Complaints'],['super-faqs','super-admin.php?tab=support&mod=faqs','FAQs']],
+    'Management' => [['staff','staff.php','Employees / Staff'],['super-attendance','super-admin.php?tab=employees&mod=attendance','Attendance'],['super-salary','super-admin.php?tab=employees&mod=salary_payments','Salary'],['super-branches','super-admin.php?tab=employees&mod=branches','Branches'],['super-roles','super-admin.php?tab=roles&mod=admin_roles','Roles & Permissions'],['super-reports','super-admin.php?tab=reports','Reports & Analytics']],
+    'System Settings' => [['settings','index.php?page=settings','Website & App Settings'],['super-cms','super-admin.php?tab=website&mod=cms_pages','Pages / SEO / Policy'],['super-security','super-admin.php?tab=security','Security / Backup / Logs'],['activity-log','activity-log.php','Activity Logs']],
   ];
   $curTab = $_GET['tab'] ?? '';
   echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN<small>Super Admin Panel</small></span></div>';
@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=dotimg27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=fullcrud27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -50,7 +50,7 @@ function head(string $title, string $page=''): void {
   }
   echo '<main class="wrap">';
 }
-function foot(): void { echo '</main><footer>PriyoDeal • Shop • Book • Save More<br>Developed by Md. Rabby Islam</footer>'; echo "<script>(function(){
+function foot(): void { echo "<script>(function(){document.querySelectorAll('select.pd-searchable,select[name$=\"_id\"]').forEach(function(sel){if(sel.dataset.pdSearch)return;sel.dataset.pdSearch=1;var inp=document.createElement('input');inp.type='search';inp.placeholder='Search...';inp.className='pd-select-search';sel.parentNode.insertBefore(inp,sel);inp.addEventListener('input',function(){var q=inp.value.toLowerCase();Array.prototype.forEach.call(sel.options,function(o){o.hidden=q!==''&&o.text.toLowerCase().indexOf(q)===-1&&o.value!==''});});});})();</script>"; echo '</main><footer>PriyoDeal • Shop • Book • Save More<br>Developed by Md. Rabby Islam</footer>'; echo "<script>(function(){
 /* Dot (⋯) action menu: hide table Edit/Delete/all action buttons behind dot */
 document.querySelectorAll('table td').forEach(function(td){
   var btns=td.querySelectorAll('a.btn,button.btn');

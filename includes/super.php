@@ -188,7 +188,7 @@ function pd_modules(): array {
   return [
   'bookings'=>['table'=>'bookings','title'=>'Booking Management','fields'=>[
     'type'=>['Booking Type','select',['doctor','hotel','tour','vehicle','property','event','service']],
-    'agent_id'=>['Agent ID','number'],'customer_name'=>['Customer Name','text'],
+    'agent_id'=>['Agent ID','fk','agents'],'customer_name'=>['Customer Name','text'],
     'customer_mobile'=>['Customer Mobile','text'],'title'=>['Title','text'],
     'slot_at'=>['Schedule / Slot','datetime'],'total'=>['Total ৳','number'],
     'paid'=>['Paid ৳','number'],'commission'=>['Commission ৳','number'],
@@ -208,21 +208,21 @@ function pd_modules(): array {
     'commission'=>['Commission ৳','number'],'starts_at'=>['Tour Date','datetime'],
     'image_url'=>['Image','image'],'status'=>$st(['active','inactive','full']),'note'=>['Note','textarea']]],
   'referrals'=>['table'=>'referrals','title'=>'Referral Users (Level 1/2/3)','fields'=>[
-    'agent_id'=>['Referrer Agent ID','number'],'referred_agent_id'=>['Referred Agent ID','number'],
+    'agent_id'=>['Referrer Agent ID','fk','agents'],'referred_agent_id'=>['Referred Agent ID','fk','agents'],
     'level'=>['Level','select',['1','2','3']],'code'=>['Referral Code','text']]],
   'commissions'=>['table'=>'commissions','title'=>'Referral / Merchant Commission','fields'=>[
-    'agent_id'=>['Agent ID','number'],'source_type'=>['Source (order/booking/sale)','text'],
-    'source_id'=>['Source ID','number'],'level'=>['Level','select',['1','2','3']],
+    'agent_id'=>['Agent ID','fk','agents'],'source_type'=>['Source (order/booking/sale)','text'],
+    'source_id'=>['Source ID','fk','orders'],'level'=>['Level','select',['1','2','3']],
     'amount'=>['Amount ৳','number'],'status'=>$st(['pending','approved','paid','rejected']),'note'=>['Note','textarea']]],
   'withdrawals'=>['table'=>'withdrawals','title'=>'Withdrawal Requests','fields'=>[
-    'agent_id'=>['Agent ID','number'],'amount'=>['Amount ৳','number'],
+    'agent_id'=>['Agent ID','fk','agents'],'amount'=>['Amount ৳','number'],
     'method'=>['Method','select',['bkash','nagad','rocket','bank']],
     'account_no'=>['Account No','text'],'status'=>$st(['pending','approved','paid','rejected']),'note'=>['Note','textarea']]],
   'delivery_partners'=>['table'=>'delivery_partners','title'=>'Delivery Partners','fields'=>[
     'name'=>['Name','text'],'mobile'=>['Mobile','text'],'zone'=>['Delivery Zone','text'],
     'charge'=>['Charge ৳','number'],'status'=>$st(['active','inactive'])]],
   'delivery_assignments'=>['table'=>'delivery_assignments','title'=>'Delivery Assignment & Tracking','fields'=>[
-    'order_id'=>['Order ID','number'],'partner_id'=>['Partner ID','number'],
+    'order_id'=>['Order ID','fk','orders'],'partner_id'=>['Partner ID','fk','delivery_partners'],
     'pickup_address'=>['Pickup Address','textarea'],'delivery_address'=>['Delivery Address','textarea'],
     'charge'=>['Charge ৳','number'],'tracking_code'=>['Tracking Code','text'],
     'status'=>$st(['assigned','picked','on_the_way','delivered','returned']),'note'=>['Note','textarea']]],
@@ -239,7 +239,7 @@ function pd_modules(): array {
     'message'=>['Message','textarea'],'target'=>['Target','text'],
     'scheduled_at'=>['Schedule','datetime'],'status'=>$st(['draft','scheduled','sent','inactive'])]],
   'support_tickets'=>['table'=>'support_tickets','title'=>'Support Tickets / Complaints','fields'=>[
-    'agent_id'=>['Agent ID','number'],'customer_name'=>['Customer','text'],
+    'agent_id'=>['Agent ID','fk','agents'],'customer_name'=>['Customer','text'],
     'customer_mobile'=>['Mobile','text'],'subject'=>['Subject','text'],
     'type'=>['Type','select',['complaint','question','refund','dispute','merchant','feedback','other']],
     'message'=>['Message','textarea'],'reply'=>['Reply','textarea'],
@@ -254,11 +254,11 @@ function pd_modules(): array {
     'name'=>['Branch Name','text'],'address'=>['Address','textarea'],'mobile'=>['Mobile','text'],
     'manager'=>['Manager','text'],'status'=>$st(['active','inactive'])]],
   'attendance'=>['table'=>'attendance','title'=>'Employee Attendance','fields'=>[
-    'staff_id'=>['Staff ID','number'],'staff_name'=>['Staff Name','text'],
+    'staff_id'=>['Staff ID','fk','staff'],'staff_name'=>['Staff Name','text'],
     'entry_date'=>['Date','date'],'check_in'=>['Check In','text'],'check_out'=>['Check Out','text'],
     'status'=>$st(['present','absent','leave','late']),'note'=>['Note','textarea']]],
   'salary_payments'=>['table'=>'salary_payments','title'=>'Employee Salary','fields'=>[
-    'staff_id'=>['Staff ID','number'],'staff_name'=>['Staff Name','text'],'month'=>['Month (YYYY-MM)','text'],
+    'staff_id'=>['Staff ID','fk','staff'],'staff_name'=>['Staff Name','text'],'month'=>['Month (YYYY-MM)','text'],
     'amount'=>['Amount ৳','number'],'method'=>['Method','select',['cash','bkash','bank']],
     'status'=>$st(['pending','paid']),'note'=>['Note','textarea']]],
   'ledger_entries'=>['table'=>'ledger_entries','title'=>'Ledger / Journal / Voucher','fields'=>[
@@ -266,19 +266,19 @@ function pd_modules(): array {
     'voucher_type'=>['Voucher','select',['journal','debit','credit','payment','receipt']],
     'debit'=>['Debit ৳','number'],'credit'=>['Credit ৳','number'],
     'vat'=>['VAT ৳','number'],'tax'=>['Tax/TDS/VDS ৳','number'],
-    'ref_type'=>['Ref Type','text'],'ref_id'=>['Ref ID','number'],'note'=>['Note','textarea']]],
+    'ref_type'=>['Ref Type','text'],'ref_id'=>['Ref ID','fk','orders'],'note'=>['Note','textarea']]],
   'payment_transactions'=>['table'=>'payment_transactions','title'=>'Payment Transactions','fields'=>[
-    'agent_id'=>['Agent ID','number'],'order_id'=>['Order ID','number'],
+    'agent_id'=>['Agent ID','fk','agents'],'order_id'=>['Order ID','fk','orders'],
     'method'=>['Method','select',['bkash','nagad','rocket','bank','cod','card','other']],
     'trx_id'=>['TrxID','text'],'amount'=>['Amount ৳','number'],
     'type'=>['Type','select',['customer_payment','merchant_payment','refund','settlement','withdrawal']],
     'status'=>$st(['pending','verified','failed','refunded']),'note'=>['Note','textarea']]],
   'product_reviews'=>['table'=>'product_reviews','title'=>'Product Reviews','fields'=>[
-    'product_id'=>['Product ID','number'],'agent_id'=>['Agent ID','number'],
+    'product_id'=>['Product ID','fk','products'],'agent_id'=>['Agent ID','fk','agents'],
     'customer_name'=>['Customer','text'],'rating'=>['Rating (1-5)','number'],
     'review'=>['Review','textarea'],'status'=>$st(['pending','approved','rejected'])]],
   'kyc_documents'=>['table'=>'kyc_documents','title'=>'KYC Verification Documents','fields'=>[
-    'agent_id'=>['Agent ID','number'],'doc_type'=>['Doc Type','select',['nid','trade_licence','passport','photo','other']],
+    'agent_id'=>['Agent ID','fk','agents'],'doc_type'=>['Doc Type','select',['nid','trade_licence','passport','photo','other']],
     'doc_no'=>['Doc No','text'],'file_url'=>['File URL','text'],
     'status'=>$st(['pending','verified','rejected']),'note'=>['Note','textarea']]],
   'admin_roles'=>['table'=>'admin_roles','title'=>'Roles & Permissions','fields'=>[
