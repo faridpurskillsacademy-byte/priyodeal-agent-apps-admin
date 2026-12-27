@@ -5,10 +5,10 @@
 // dropdowns are fed from these tables.
 function pd_attr_defs(): array {
   return [
-    'size'   => ['table'=>'product_sizes',   'col'=>'size',   'label'=>'Size',   'bn'=>'সাইজ',   'seed'=>['S','M','L','XL','XXL','Free Size']],
-    'unit'   => ['table'=>'product_units',   'col'=>'unit',   'label'=>'Unit',   'bn'=>'ইউনিট',  'seed'=>['pcs','kg','g','litre','ml','box','packet','dozen','pair','set']],
-    'brand'  => ['table'=>'product_brands',  'col'=>'brand',  'label'=>'Brand',  'bn'=>'ব্র্যান্ড','seed'=>[]],
-    'weight' => ['table'=>'product_weights', 'col'=>'weight', 'label'=>'Weight', 'bn'=>'ওজন',    'seed'=>['100g','250g','500g','1kg','2kg','5kg']],
+    'size'   => ['table'=>'product_sizes',   'col'=>'size',   'label'=>'Size',   'bn'=>'সাইজ',   'image'=>false,   'seed'=>['S','M','L','XL','XXL','Free Size']],
+    'unit'   => ['table'=>'product_units',   'col'=>'unit',   'label'=>'Unit',   'bn'=>'ইউনিট',  'image'=>false,  'seed'=>['pcs','kg','g','litre','ml','box','packet','dozen','pair','set']],
+    'brand'  => ['table'=>'product_brands',  'col'=>'brand',  'label'=>'Brand',  'bn'=>'ব্র্যান্ড','image'=>true,'seed'=>[]],
+    'weight' => ['table'=>'product_weights', 'col'=>'weight', 'label'=>'Weight', 'bn'=>'ওজন',    'image'=>false,    'seed'=>['100g','250g','500g','1kg','2kg','5kg']],
   ];
 }
 function pd_ensure_product_attributes(PDO $pdo): void {

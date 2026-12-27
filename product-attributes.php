@@ -14,8 +14,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     if ($act==='attr_save') {
       $id=(int)($_POST['id']??0); $name=trim((string)($_POST['name']??''));
       if (!$name) throw new RuntimeException($def['label'].' নাম লাগবে।');
+      $hasImg=!empty($def['image']); // Size/Unit/Weight: no image field (Brand only)
       $exImg=null; if($id){$st=$pdo->prepare("SELECT image_url FROM `$t` WHERE id=?");$st->execute([$id]);$exImg=$st->fetchColumn()?:null;}
-      $data=['name'=>$name,'name_bn'=>trim((string)($_POST['name_bn']??''))?:null,'image_url'=>pd_handle_image_upload('image_file','product-'.$type.'s',$exImg),
+      $data=['name'=>$name,'name_bn'=>trim((string)($_POST['name_bn']??''))?:null,'image_url'=>$hasImg?pd_handle_image_upload('image_file','product-'.$type.'s',$exImg):$exImg,
              'status'=>(($_POST['status']??'active')==='inactive'?'inactive':'active'),
              'sort'=>(int)($_POST['sort']??0)];
       $old=null;
@@ -63,7 +64,7 @@ echo '<form class="card form-grid" method="post" enctype="multipart/form-data" s
    .'<label>নাম (বাংলা)<input name="name_bn" value="'.e($edit['name_bn']??'').'"></label>'
    .'<label>Sort<input type="number" name="sort" value="'.e($edit['sort']??'0').'"></label>'
    .'<label>স্ট্যাটাস<select name="status"><option value="active">Active</option><option value="inactive"'.(($edit['status']??'')==='inactive'?' selected':'').'>Inactive</option></select></label>'
-   .'<div>'; pd_image_field('image_file',$def['label'].' ছবি',$edit['image_url']??null); echo '<button class="btn">সেভ করুন</button> '.($edit?'<a class="btn ghost" href="product-attributes.php?type='.e($type).'">বাতিল</a>':'').'</div></form>';
+   .'<div>'; if (!empty($def['image'])) pd_image_field('image_file',$def['label'].' ছবি',$edit['image_url']??null); echo '<button class="btn">সেভ করুন</button> '.($edit?'<a class="btn ghost" href="product-attributes.php?type='.e($type).'">বাতিল</a>':'').'</div></form>';
 $q=trim((string)($_GET['q']??'')); $status=$_GET['status']??'';
 pd_filter_form('product-attributes.php',['type'=>$type],
   [['q','খুঁজুন','search','Search...'],['status','স্ট্যাটাস','select',[''=>'সব','active'=>'Active','inactive'=>'Inactive']]],
@@ -78,7 +79,7 @@ $st=$pdo->prepare($sql); $st->execute($vals); $rows=$st->fetchAll();
 pd_result_count(count($rows));
 echo '<div class="tbl"><table><tr><th>'.e($def['label']).'</th><th>বাংলা</th><th>স্ট্যাটাস</th><th>পণ্যে ব্যবহৃত</th><th></th></tr>';
 foreach ($rows as $r) {
-  echo '<tr><td>'.(!empty($r['image_url'])?'<img src="'.e($r['image_url']).'" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:6px">':'').'<b>'.e($r['name']).'</b></td><td>'.e($r['name_bn']??'—').'</td>'
+  echo '<tr><td>'.(!empty($def['image']) && !empty($r['image_url'])?'<img src="'.e($r['image_url']).'" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:6px">':'').'<b>'.e($r['name']).'</b></td><td>'.e($r['name_bn']??'—').'</td>'
      .'<td><span class="badge">'.e($r['status']).'</span></td><td>'.e($r['used_count']).'</td><td>'
      .'<a class="btn ghost" href="product-attributes.php?type='.e($type).'&edit='.e($r['id']).'">Edit</a> '
      .'<form method="post" style="display:inline" onsubmit="return confirm(\'Delete / Inactive করবেন?\')">'.csrf_field()
