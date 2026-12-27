@@ -210,3 +210,17 @@ body.side-hide footer{left:0}
  .pd-clock{display:none}
  .pd-gsearch{max-width:none}
 }
+
+/* Header fix: fixed header/footer full width beside sidebar, no double offset */
+body.has-side .top{margin-left:0;width:auto}
+body.has-side footer{margin-left:0}
+body.side-hide .top,body.side-hide footer{left:0;margin-left:0}
+.top .pd-clock{margin-left:auto}
+.top .top-logout{margin-left:0;flex:none}
+.pd-calc-btn{display:grid;place-items:center;color:#fff;padding:0}
+.pd-calc-btn svg{display:block}
+@media(max-width:900px){
+ body.has-side .top{left:0;margin-left:0}
+ body.has-side footer{left:0;margin-left:0}
+ .top-logout{display:inline-block;padding:7px 10px;font-size:13px}
+}
