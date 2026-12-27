@@ -279,26 +279,25 @@ if ($tab === 'dashboard') {
   pd_chart_bars('Top পণ্য (বিক্রি)',$top,true);
   echo '</div>';
 } elseif ($tab === 'users' || $tab === 'merchants') {
-  $type = $tab === 'merchants' ? 'business' : ($_GET['type'] ?? '');
+  $isMerchants = $tab === 'merchants';
+  $type = $isMerchants ? 'business' : 'personal'; // Customers/Users = personal (PD-) only, Merchants = business (PDM-) only
   $status = $_GET['status'] ?? ''; $search = trim($_GET['q'] ?? '');
-  echo '<h2>'.($tab === 'merchants' ? 'Merchant Management' : 'User Management').'</h2>';
+  echo '<h2>'.($isMerchants ? 'Merchants' : 'Customers / Users').'</h2>';
   $modLinks(['kyc_documents']);
   echo '<form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'">'
-     . '<label>খুঁজুন<input type="search" name="q" placeholder="Merchant ID/নাম/মোবাইল/ইমেইল/দোকান" value="'.e($search).'"></label><label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
+     . '<label>খুঁজুন<input type="search" name="q" placeholder="'.($isMerchants ? 'Merchant ID (PDM-)/নাম/মোবাইল/ইমেইল/দোকান' : 'User ID (PD-)/নাম/মোবাইল/ইমেইল').'" value="'.e($search).'"></label><label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
   foreach (['pending','active','blocked'] as $s) echo '<option'.($status === $s ? ' selected' : '').'>'.$s.'</option>';
   echo '</select></label>';
-  if ($tab === 'users') {
-    echo '<label>টাইপ<select name="type"><option value="">সব টাইপ</option>';
-    foreach (['business'=>'Merchant','personal'=>'Customer/Personal'] as $k => $v)
-      echo '<option value="'.$k.'"'.($type === $k ? ' selected' : '').'>'.$v.'</option>';
-    echo '</select></label>';
-  }
   echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab='.e($tab).'">Clear</a></div></form>';
   $where = ['1=1']; $p = [];
   if ($type) { $where[] = 'a.account_type=?'; $p[] = $type; }
   if ($status) { $where[] = 'a.status=?'; $p[] = $status; }
-  if ($search) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ? OR a.user_id LIKE ?)';
-                 array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
+  if ($search) {
+    if ($isMerchants) { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ?)';
+      array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
+    else { $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.user_id LIKE ?)';
+      array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search)); }
+  }
   $list = $rows("SELECT a.*, bc.name_bn bc_name,
       (SELECT COUNT(*) FROM products pr WHERE pr.agent_id=a.id) pc,
       (SELECT COUNT(*) FROM orders o WHERE o.agent_id=a.id) oc,
@@ -308,11 +307,11 @@ if ($tab === 'dashboard') {
     FROM agents a LEFT JOIN business_categories bc ON bc.id=a.business_category_id
     WHERE ".implode(' AND ', $where)." ORDER BY a.id DESC LIMIT 300", $p);
   pd_result_count(count($list));
-  echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল/ইমেইল</th><th>দোকান/ক্যাটাগরি</th><th>পণ্য/অর্ডার</th><th>বিক্রি/বাকি/কমিশন</th><th>KYC/স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
+  echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল/ইমেইল</th>'.($isMerchants ? '<th>দোকান/ক্যাটাগরি</th>' : '<th>টাইপ</th>').'<th>পণ্য/অর্ডার</th><th>বিক্রি/বাকি/কমিশন</th><th>KYC/স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
   foreach ($list as $r) {
     echo '<tr><td><b>'.e(pd_person_label($r)).'</b><br><small class="muted">'.e($r['account_type']).' • '.e($r['created_at']).'</small></td>'
        . '<td>'.e($r['mobile']).'<br>'.e($r['email']).'</td>'
-       . '<td>'.e($r['shop_name']).'<br><span class="badge">'.e($r['bc_name'] ?? '—').'</span></td>'
+       . ($isMerchants ? '<td>'.e($r['shop_name']).'<br><span class="badge">'.e($r['bc_name'] ?? '—').'</span></td>' : '<td><span class="badge">Customer / Personal</span></td>')
        . '<td>'.e($r['pc']).' / '.e($r['oc']).'</td>'
        . '<td>'.taka($r['sales']).'<br><small>বাকি '.taka($r['due']).' • কমিশন '.taka($r['comm']).'</small></td>'
        . '<td><span class="badge">KYC: '.e($r['kyc_status'] ?? 'pending').'</span> <span class="badge">'.e($r['status']).'</span></td><td>'
