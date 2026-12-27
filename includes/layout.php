@@ -46,7 +46,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=p0mix27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=design27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -175,7 +175,12 @@ document.addEventListener('click',function(ev){
 });
 pdInitSearchable(document);
 </script>
-PDSS; echo '</main><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>
+PDSS; echo '</main><nav class="pd-bottomnav" aria-label="Mobile navigation">'
+ . '<a href="index.php?page=dashboard"><span>⌂</span>Dashboard</a>'
+ . '<a href="index.php?page=orders"><span>▤</span>Orders</a>'
+ . '<a href="index.php?page=products"><span>▦</span>Products</a>'
+ . '<a href="super-admin.php?tab=bookings"><span>▩</span>Bookings</a>'
+ . '<button type="button" onclick="document.body.classList.add(\'side-open\')"><span>☰</span>Menu</button></nav><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>
 window.pdInitActions=function(root){
 /* Dot (⋯) action menu: hide table Edit/Delete/all action buttons behind dot */
 (root||document).querySelectorAll('table td').forEach(function(td){
@@ -465,6 +470,68 @@ function pd_chart_bars(string $title, array $data, bool $money=false): void {
   echo '</div>';
 }
 
+
+/* ---------- Design system v2 (PDF screenshot layout, PriyoDeal branding) ---------- */
+function pd_stat_cards(array $list, string $cls=''): void {
+  $icons=['◈','◎','▦','▤','৳','↗','⬢','⬣','◉','✦','▩','⬟'];
+  echo '<div class="grid stat-grid-v2 '.e($cls).'">';
+  foreach ($list as $i=>$c) {
+    echo '<div class="card stat-card tone-'.($i%6).'"><span class="stat-ico" aria-hidden="true">'.$icons[$i%count($icons)].'</span>'
+       . '<div class="stat-body"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div></div>';
+  }
+  echo '</div>';
+}
+function pd_chart_line(string $title, array $data, bool $money=false): void {
+  echo '<div class="card chart-card chart-wide"><div class="chart-head"><h2>'.e($title).'</h2><span class="badge">PriyoDeal</span></div>';
+  if (!$data) { echo '<p class="muted">এখনো ডেটা নেই।</p></div>'; return; }
+  $vals=array_values(array_map(fn($v)=>(float)$v,$data)); $labels=array_keys($data);
+  $max=max(1,max($vals)); $n=count($vals); $w=640; $h=210; $pad=28;
+  $pts=[]; foreach($vals as $i=>$v){ $x=$n>1?$pad+$i*($w-2*$pad)/($n-1):$w/2; $y=$h-30-($v/$max)*($h-60); $pts[]=round($x,1).','.round($y,1); }
+  $line=implode(' ',$pts); $area=$pad.','.($h-30).' '.$line.' '.($w-$pad).','.($h-30);
+  echo '<svg class="pd-linechart" viewBox="0 0 '.$w.' '.$h.'" role="img" aria-label="'.e($title).'">';
+  for($g=0;$g<4;$g++){ $y=30+$g*($h-60)/3; echo '<line x1="'.$pad.'" y1="'.$y.'" x2="'.($w-$pad).'" y2="'.$y.'" class="pd-gridline"/>'; }
+  echo '<polygon points="'.$area.'" class="pd-area" fill="rgba(0,71,171,.14)"/><polyline points="'.$line.'" class="pd-line" fill="none" stroke="#0047AB" stroke-width="3"/>';
+  foreach($pts as $i=>$pt){ [$x,$y]=explode(',',$pt); echo '<circle cx="'.$x.'" cy="'.$y.'" r="3.5" class="pd-dotpt"><title>'.e($labels[$i]).': '.e($money?taka($vals[$i]):number_format($vals[$i])).'</title></circle>'; }
+  echo '</svg><div class="chart-axis"><span>'.e($labels[0]).'</span><span>'.e($labels[$n-1]).'</span></div></div>';
+}
+function pd_chart_donut(string $title, array $data, bool $money=false): void {
+  echo '<div class="card chart-card"><div class="chart-head"><h2>'.e($title).'</h2></div>';
+  $total=array_sum(array_map(fn($v)=>(float)$v,$data));
+  if (!$data || $total<=0) { echo '<p class="muted">এখনো ডেটা নেই।</p></div>'; return; }
+  $colors=['#0047AB','#FF7300','#16a34a','#7c3aed','#0891b2','#db2777','#ca8a04','#475569'];
+  $r=70; $c=2*M_PI*$r; $off=0; $i=0;
+  echo '<div class="donut-wrap"><svg class="pd-donut" viewBox="0 0 180 180" role="img" aria-label="'.e($title).'">';
+  echo '<circle cx="90" cy="90" r="'.$r.'" class="donut-bg" fill="none" stroke="#edf2fa" stroke-width="26"/>';
+  foreach($data as $label=>$v){ $frac=(float)$v/$total; $len=$frac*$c;
+    echo '<circle cx="90" cy="90" r="'.$r.'" fill="none" stroke="'.$colors[$i%count($colors)].'" stroke-width="26" stroke-dasharray="'.round($len,1).' '.round($c-$len,1).'" stroke-dashoffset="'.round(-$off,1).'" transform="rotate(-90 90 90)"><title>'.e($label).': '.e($money?taka($v):number_format((float)$v)).'</title></circle>';
+    $off+=$len; $i++; }
+  echo '<text x="90" y="86" text-anchor="middle" class="donut-total">'.e($money?taka($total):number_format($total)).'</text>'
+     . '<text x="90" y="106" text-anchor="middle" class="donut-sub">মোট</text></svg><ul class="donut-legend">';
+  $i=0; foreach($data as $label=>$v){ echo '<li><span class="legend-dot" style="background:'.$colors[$i%count($colors)].'"></span>'.e($label).' <b>'.e($money?taka($v):number_format((float)$v)).'</b></li>'; $i++; }
+  echo '</ul></div></div>';
+}
+function pd_booking_calendar(array $rows, string $month): void {
+  $ts=strtotime($month.'-01'); $days=(int)date('t',$ts); $first=(int)date('N',$ts);
+  $byDay=[]; foreach($rows as $r){ $d=(int)date('j',strtotime($r['slot_at']?:$r['created_at'])); $byDay[$d][]=$r; }
+  echo '<div class="card calendar-card"><div class="chart-head"><h2>Appointment Calendar — '.e(date('F Y',$ts)).'</h2>'
+     . '<span class="cal-nav"><a class="btn ghost" href="super-admin.php?tab=bookings&month='.e(date('Y-m',strtotime('-1 month',$ts))).'">‹ Prev</a> '
+     . '<a class="btn ghost" href="super-admin.php?tab=bookings&month='.e(date('Y-m',strtotime('+1 month',$ts))).'">Next ›</a></span></div>'
+     . '<div class="cal-scroll"><div class="pd-calendar">';
+  foreach(['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] as $d) echo '<div class="cal-dow">'.e($d).'</div>';
+  for($i=1;$i<$first;$i++) echo '<div class="cal-day empty"></div>';
+  for($d=1;$d<=$days;$d++){
+    $today=date('Y-m-d',$ts)===date('Y-m-').str_pad((string)$d,2,'0',STR_PAD_LEFT);
+    echo '<div class="cal-day'.($today?' today':'').'"><span class="cal-num">'.$d.'</span>';
+    foreach(array_slice($byDay[$d]??[],0,3) as $r){
+      $time=$r['slot_at']?date('H:i',strtotime($r['slot_at'])):'';
+      echo '<span class="cal-event type-'.e(preg_replace('/[^a-z]/','',(string)$r['type'])).'" title="'.e(trim(($r['title']??'').' '.($r['customer_name']??''))).'">'
+         . e(trim($time.' '.ucfirst((string)$r['type']).' '.($r['customer_name']??''))).'</span>';
+    }
+    if(count($byDay[$d]??[])>3) echo '<span class="cal-more">+'.(count($byDay[$d])-3).' more</span>';
+    echo '</div>';
+  }
+  echo '</div></div></div>';
+}
 
 /* Date presets: Today / Weekly (last week) / Monthly (last month) / Yearly (last year) / Choose Duration */
 function pd_date_range(): array {

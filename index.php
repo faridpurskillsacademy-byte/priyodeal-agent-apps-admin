@@ -64,6 +64,10 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       $pdo->prepare("DELETE FROM products WHERE id=?")->execute([$pid]);
       log_activity('admin',(int)$a['id'],'product_delete',($row['name']??('#'.$pid)).' / '.($row['agent_name']??'Global'));
       $_SESSION['ok']='পণ্য মুছে গেছে: '.($row['name']??('#'.$pid)).' ('.($row['agent_name']??'Global').')।';
+    } elseif ($act==='product_toggle') {
+      $pdo->prepare("UPDATE products SET status=CASE WHEN status='active' THEN 'inactive' ELSE 'active' END WHERE id=?")->execute([(int)$_POST['id']]);
+      log_activity('admin',(int)$a['id'],'product_toggle',(string)$_POST['id']);
+      $_SESSION['ok']='পণ্য স্ট্যাটাস আপডেট হয়েছে।';
     } elseif ($act==='order_status') {
       $pdo->prepare("UPDATE orders SET status=? WHERE id=?")->execute([$_POST['status'],(int)$_POST['id']]); $_SESSION['ok']='অর্ডার আপডেট হয়েছে।';
     } elseif ($act==='cash_add') {
@@ -117,23 +121,24 @@ if ($page==='dashboard') {
     ['Low / Out of Stock',$qs("SELECT COUNT(*) FROM products WHERE stock<=5 AND stock>0 AND status='active'").' / '.$qs("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
     ['Support Ticket Open',$qs("SELECT COUNT(*) FROM support_tickets WHERE status='open'")],
   ]);
-  echo '<h1>Dashboard</h1><div class="grid">';
-  foreach($cards as $c) echo '<div class="card"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div>';
-  echo '</div><div class="chart-grid">';
+  echo '<section class="card dash-hero"><div><h1>Dashboard</h1><p>PriyoDeal — পুরো ব্যবসার সারসংক্ষেপ এক জায়গায়</p></div>'
+     . '<a class="btn" href="index.php?page=reports">Reports দেখুন</a></section>';
+  pd_stat_cards($cards);
+  echo '<div class="chart-grid">';
   $sales14=[]; foreach($pdo->query("SELECT DATE(created_at)d,SUM(total)s FROM orders WHERE created_at>=DATE_SUB(CURDATE(),INTERVAL 14 DAY) AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d")->fetchAll() as $r) $sales14[substr($r['d'],5)]=(float)$r['s'];
-  pd_chart_bars('বিক্রি — শেষ ১৪ দিন',$sales14,true);
+  pd_chart_line('বিক্রি — শেষ ১৪ দিন',$sales14,true);
   $byStatus=[]; foreach($pdo->query("SELECT status,COUNT(*)c FROM orders GROUP BY status ORDER BY c DESC")->fetchAll() as $r) $byStatus[$r['status']]=(int)$r['c'];
-  pd_chart_bars('অর্ডার স্ট্যাটাস অনুযায়ী',$byStatus);
+  pd_chart_donut('অর্ডার স্ট্যাটাস অনুযায়ী',$byStatus);
   $byPay=[]; foreach($pdo->query("SELECT payment_method,COUNT(*)c FROM orders GROUP BY payment_method ORDER BY c DESC")->fetchAll() as $r) $byPay[$r['payment_method']]=(int)$r['c'];
   pd_chart_bars('পেমেন্ট মেথড অনুযায়ী অর্ডার',$byPay);
   $top=[]; try{ foreach($pdo->query("SELECT product_name,SUM(subtotal)s FROM order_items GROUP BY product_name ORDER BY s DESC LIMIT 8")->fetchAll() as $r) $top[$r['product_name']]=(float)$r['s']; }catch(Throwable $ex){}
   pd_chart_bars('Top পণ্য (বিক্রি)',$top,true);
   $sales30=[]; try{foreach($pdo->query("SELECT DATE(created_at)d,SUM(total)s FROM orders WHERE created_at>=DATE_SUB(CURDATE(),INTERVAL 30 DAY) AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d")->fetchAll() as $r) $sales30[substr($r['d'],5)]=(float)$r['s'];}catch(Throwable $ex){}
-  pd_chart_bars('বিক্রয় ও আয়ের গ্রাফ (শেষ ৩০ দিন)',$sales30,true);
+  pd_chart_line('বিক্রয় ও আয়ের গ্রাফ (শেষ ৩০ দিন)',$sales30,true);
   $byBook=[]; try{foreach($pdo->query("SELECT type,COUNT(*)c FROM bookings GROUP BY type ORDER BY c DESC")->fetchAll() as $r) $byBook[$r['type']]=(int)$r['c'];}catch(Throwable $ex){}
   pd_chart_bars('বুকিং টাইপ অনুযায়ী',$byBook);
   $byAgent=[]; foreach($pdo->query("SELECT account_type,COUNT(*)c FROM agents GROUP BY account_type")->fetchAll() as $r) $byAgent[$r['account_type']]=(int)$r['c'];
-  pd_chart_bars('ইউজার টাইপ অনুযায়ী',$byAgent);
+  pd_chart_donut('ইউজার টাইপ অনুযায়ী',$byAgent);
   echo '</div><div class="card" style="margin-top:14px"><h2>সাম্প্রতিক অর্ডার</h2>';
   $rows=$pdo->query("SELECT o.*,CONCAT(a.name,' (',CASE WHEN a.account_type='personal' THEN COALESCE(NULLIF(a.user_id,''),CONCAT('PD-',LPAD(a.id,3,'0'))) ELSE COALESCE(NULLIF(a.merchant_id,''),CONCAT('PDM-',LPAD(a.id,3,'0'))) END,')') agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 10")->fetchAll();
   echo '<div class="tbl"><table><tr><th>#</th><th>মার্চেন্ট/কাস্টমার</th><th>মোট</th><th>স্ট্যাটাস</th><th>তারিখ</th></tr>';
@@ -187,7 +192,7 @@ if ($page==='dashboard') {
   echo '</select></label>';
   echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="index.php?page=products">Clear</a>'; pd_export_buttons('products'); echo '</div></form>';
   $st=$pdo->prepare($listSql);$st->execute($pp);$prodRows=$st->fetchAll(); pd_result_count(count($prodRows));
-  echo '<div class="tbl"><table><tr><th>পণ্য</th><th>Merchant</th><th>দাম</th><th>স্টক</th><th></th></tr>';
+  echo '<div class="tbl"><table><tr><th>পণ্য</th><th>Merchant</th><th>দাম</th><th>স্টক</th><th>Status</th><th></th></tr>';
   foreach($prodRows as $r) {
     $agentName=!empty($r['agent_name'])?pd_person_label(['id'=>$r['agent_pk']??($r['agent_id']??0),'name'=>$r['agent_name'],'merchant_id'=>$r['agent_merchant_id']??null,'user_id'=>$r['agent_user_id']??null,'account_type'=>$r['agent_account_type']??'business']):'Global';
     $confirm='সত্যিই মুছবেন? পণ্য: '.$r['name'].' | মার্চেন্ট: '.$agentName;
@@ -208,11 +213,13 @@ if ($page==='dashboard') {
     if ($meta) { echo '<div class="prod-meta">'; foreach ($meta as [$mk,$mv]) echo '<span class="pill pill-'.e(preg_replace('/[^a-z0-9_-]/','',$mk)).'">'.e($mv).'</span>'; echo '</div>'; }
     echo '</div></div></td><td>'.(!empty($r['agent_id'])?'<a href="profile.php?id='.e($r['agent_id']).'">'.e($agentName).'</a>':'<span class="badge">Global</span>').'</td>'
       .'<td>'.taka($r['price']).'</td><td>'.e($r['stock']).' '.e($r['unit']).'</td>'
+      .'<td><form method="post">'.csrf_field().'<input type="hidden" name="action" value="product_toggle"><input type="hidden" name="id" value="'.e($r['id']).'">'
+      .'<label class="pd-switch" title="Active / Inactive"><input type="checkbox"'.($status==='active'?' checked':'').' onchange="this.form.submit()"><i></i></label></form></td>'
       .'<td><a class="btn ghost" href="product-form.php?id='.e($r['id']).'">Edit</a> '
       .'<form method="post" style="display:inline" onsubmit="return confirm('.e(json_encode($confirm,JSON_UNESCAPED_UNICODE) ?: '""').')">'
       .csrf_field().'<input type="hidden" name="action" value="product_delete"><input type="hidden" name="id" value="'.e($r['id']).'"><button class="btn ghost">Delete</button></form></td></tr>';
   }
-  if(!$prodRows) echo '<tr><td colspan="5">কোনো পণ্য পাওয়া যায়নি।</td></tr>';
+  if(!$prodRows) echo '<tr><td colspan="6">কোনো পণ্য পাওয়া যায়নি।</td></tr>';
   echo '</table></div>'; pd_pager(count($prodRows)===$per?$pg*$per+1:$pg*$per,$per,$pg,array_merge(['page'=>'products'],array_intersect_key($_GET,array_flip(['q','agent_id','category_id']))));
 } elseif ($page==='orders') {
   echo '<h1>অর্ডার</h1>';
@@ -261,7 +268,7 @@ if ($page==='dashboard') {
   $st=$pdo->prepare("SELECT DATE(created_at)d,COUNT(*)c,SUM(total)s FROM orders WHERE DATE(created_at) BETWEEN ? AND ? AND status<>'cancelled' GROUP BY DATE(created_at) ORDER BY d DESC");
   $st->execute([$from,$to]); $repRows=$st->fetchAll();
   $chart=[]; foreach(array_reverse($repRows) as $r) $chart[substr($r['d'],5)]=(float)$r['s'];
-  pd_chart_bars('দৈনিক বিক্রি ('.$from.' — '.$to.')',$chart,true);
+  pd_chart_line('দৈনিক বিক্রি ('.$from.' — '.$to.')',$chart,true);
   pd_result_count(count($repRows));
   echo '<div class="tbl" style="margin-top:14px"><table><tr><th>তারিখ</th><th>অর্ডার</th><th>বিক্রি</th></tr>';
   foreach($repRows as $r)

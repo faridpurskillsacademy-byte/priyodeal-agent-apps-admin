@@ -22,11 +22,7 @@ $rows = function (string $sql, array $p = []) use ($pdo) {
   try { $st = $pdo->prepare($sql); $st->execute($p); return $st->fetchAll(); }
   catch (Throwable $ex) { return []; }
 };
-$cards = function (array $list): void {
-  echo '<div class="grid">';
-  foreach ($list as $c) echo '<div class="card"><div class="muted">'.e($c[0]).'</div><div class="stat">'.e($c[1]).'</div></div>';
-  echo '</div>';
-};
+$cards = function (array $list): void { pd_stat_cards($list); };
 $modLinks = function (array $keys) use ($modules, $tab): void { /* modules are in sidebar menu only */ };
 
 /* ---------- POST actions ---------- */
@@ -405,9 +401,9 @@ if ($tab === 'dashboard') {
   pd_result_count(count($prodList));
   foreach ($prodList as $r) {
     echo '<p>'.e($r['name']).' — '.taka($r['price']).' • স্টক <b class="orange">'.e($r['stock']).'</b> ('.e($r['agent_name'] ?? 'Global').') '
-       . '<form method="post" style="display:inline">'.csrf_field()
+       . '<form method="post" style="display:inline-flex;align-items:center;gap:7px;vertical-align:middle">'.csrf_field()
        . '<input type="hidden" name="action" value="product_featured"><input type="hidden" name="id" value="'.e($r['id']).'">'
-       . '<button class="btn ghost">'.(!empty($r['featured']) ? 'Featured ✓' : 'Featured করুন').'</button></form> '
+       . '<label class="pd-switch" title="Featured"><input type="checkbox"'.(!empty($r['featured'])?' checked':'').' onchange="this.form.submit()"><i></i></label><span>Featured</span></form> '
        . '<span class="badge">'.e($r['status'] ?? '').'</span> '
        . '<form method="post" style="display:inline">'.csrf_field()
        . '<input type="hidden" name="action" value="product_status"><input type="hidden" name="id" value="'.e($r['id']).'">'
@@ -451,6 +447,17 @@ if ($tab === 'dashboard') {
   foreach (['doctor'=>'Doctor Appointment','hotel'=>'Hotel','tour'=>'Tour & Travel','vehicle'=>'Vehicle','property'=>'House/Property','event'=>'Event','service'=>'Service'] as $k=>$v)
     echo '<span class="badge">'.e($v).': '.e($q("SELECT COUNT(*) FROM bookings WHERE type=?",[$k])).'</span> ';
   echo '</p>'; $modLinks(['bookings']);
+  $calMonth = preg_match('/^\d{4}-\d{2}$/', $_GET['month'] ?? '') ? $_GET['month'] : date('Y-m');
+  $calRows = $rows("SELECT * FROM bookings WHERE DATE(COALESCE(slot_at,created_at)) BETWEEN ? AND ? ORDER BY COALESCE(slot_at,created_at)",
+    [$calMonth.'-01', date('Y-m-t', strtotime($calMonth.'-01'))]);
+  pd_booking_calendar($calRows, $calMonth);
+  $upcoming = $rows("SELECT * FROM bookings WHERE COALESCE(slot_at,created_at)>=NOW() ORDER BY COALESCE(slot_at,created_at) LIMIT 8");
+  echo '<div class="card" style="margin-top:14px"><h2>Upcoming Appointments</h2>';
+  if (!$upcoming) echo '<p class="muted">আসন্ন বুকিং নেই।</p>';
+  foreach ($upcoming as $r) echo '<p><span class="badge">'.e(ucfirst((string)$r['type'])).'</span> '
+    . e($r['title'] ?: $r['customer_name'] ?: 'Booking #'.$r['id']) . ' — <span class="muted">'
+    . e($r['slot_at'] ?: $r['created_at']) . ' • ' . e($r['status']) . '</span></p>';
+  echo '</div>';
   echo '<p class="muted">Available Slots: slot_at দিয়ে schedule; Confirmation/Cancellation/Refund স্ট্যাটাস বদলেই হবে।</p>';
 } elseif ($tab === 'property') {
   echo '<h2>PriyoDeal Property Management</h2>';
@@ -487,6 +494,18 @@ if ($tab === 'dashboard') {
     ['Ledger Credit',taka($q("SELECT COALESCE(SUM(credit),0) FROM ledger_entries"))],
     ['VAT',taka($q("SELECT COALESCE(SUM(vat),0) FROM ledger_entries"))],
     ['Tax/TDS/VDS',taka($q("SELECT COALESCE(SUM(tax),0) FROM ledger_entries"))]]);
+  $finMonths=[]; foreach($rows("SELECT DATE_FORMAT(entry_date,'%Y-%m') m,SUM(CASE WHEN type='income' THEN amount ELSE 0 END) inc,SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) exp FROM cashbook WHERE agent_id IS NULL AND entry_date>=DATE_SUB(CURDATE(),INTERVAL 6 MONTH) GROUP BY m ORDER BY m") as $r) $finMonths[$r['m']]=(float)$r['inc']-(float)$r['exp'];
+  echo '<div class="chart-grid">';
+  pd_chart_line('Financial Dashboard — মাসিক Cash Flow (আয়−ব্যয়)',$finMonths,true);
+  pd_chart_donut('Ledger Summary',[
+    'Debit'=>(float)$q("SELECT COALESCE(SUM(debit),0) FROM ledger_entries"),
+    'Credit'=>(float)$q("SELECT COALESCE(SUM(credit),0) FROM ledger_entries"),
+    'VAT'=>(float)$q("SELECT COALESCE(SUM(vat),0) FROM ledger_entries"),
+    'Tax'=>(float)$q("SELECT COALESCE(SUM(tax),0) FROM ledger_entries")],true);
+  pd_chart_bars('Receivable / Payable',[
+    'Receivable'=>(float)$q("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'"),
+    'Payable'=>(float)$q("SELECT COALESCE(SUM(due),0) FROM purchases")],true);
+  echo '</div>';
   echo '<p class="tabs"><a class="btn" href="index.php?page=cashbook">Cash Book</a>'
      . '<a class="btn ghost" href="accounts.php">Cash/Bank/Mobile Banking Accounts</a>'
      . '<a class="btn ghost" href="parties.php">Receivable/Payable</a>'

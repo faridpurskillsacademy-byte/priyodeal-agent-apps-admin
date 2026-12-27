@@ -239,3 +239,92 @@ body.side-hide .top,body.side-hide footer{left:0;margin-left:0}
 .stat{font-weight:400}
 table td{font-weight:400}
 .chart-row{font-weight:400}
+
+/* ===== Design system v2: PDF screenshot layout, PriyoDeal branding =====
+   Reference layout only (dashboard/catalog/calendar/financial/desktop/mobile);
+   no copied logo, name, or assets. PriyoDeal blue #0047AB + orange #FF7300. */
+:root{--pd-blue:#0047AB;--pd-navy:#052668;--pd-orange:#FF7300;--pd-ink:#12233f;--pd-muted:#64748b;--pd-line:#e6edf7;--pd-bg:#f3f6fb;--pd-radius:18px}
+body{background:linear-gradient(180deg,#eef4ff 0,var(--pd-bg) 220px)}
+h1{font-size:26px;margin:4px 0 16px;color:var(--pd-ink)}h2{font-size:18px;color:var(--pd-ink)}
+.card{border-radius:var(--pd-radius);border:1px solid var(--pd-line);box-shadow:0 8px 28px rgba(5,38,104,.06)}
+/* Desktop admin: dark sidebar + white header (screenshot layout) */
+.sidebar{background:linear-gradient(180deg,#041c4d,#063a86)}
+.side-brand{font-size:15px;letter-spacing:.04em}
+.side-link.on{background:linear-gradient(90deg,var(--pd-orange),#ff8a2a);color:#fff;box-shadow:0 6px 16px rgba(255,115,0,.35)}
+body.has-side .top{background:rgba(255,255,255,.96);color:var(--pd-ink);box-shadow:0 4px 20px rgba(5,38,104,.08);backdrop-filter:blur(8px)}
+.top .brand{color:var(--pd-blue);font-size:17px}
+.side-toggle{background:#eef4ff;color:var(--pd-blue)}
+.pd-gsearch input{background:#f1f5fb;color:var(--pd-ink);border:1px solid var(--pd-line)}
+.pd-clock{color:var(--pd-ink)}.pd-clock small{color:var(--pd-muted)}
+.pd-calc-btn{background:#fff1e6;color:var(--pd-orange)}.pd-calc-btn svg{stroke:var(--pd-orange)}
+.top-logout{background:var(--pd-blue);color:#fff}
+footer{color:var(--pd-muted)}
+/* Stat cards */
+.stat-grid-v2{grid-template-columns:repeat(auto-fill,minmax(215px,1fr))}
+.stat-card{display:flex;gap:14px;align-items:center;padding:18px;position:relative;overflow:hidden}
+.stat-card::after{content:"";position:absolute;right:-24px;top:-24px;width:84px;height:84px;border-radius:50%;background:currentColor;opacity:.07}
+.stat-ico{width:48px;height:48px;flex:none;display:grid;place-items:center;border-radius:14px;font-size:21px;background:#e8f0fe;color:var(--pd-blue)}
+.stat-card.tone-1 .stat-ico{background:#fff1e6;color:#c25700}.stat-card.tone-2 .stat-ico{background:#e6f7ec;color:#147a3d}
+.stat-card.tone-3 .stat-ico{background:#f1eafd;color:#6d28d9}.stat-card.tone-4 .stat-ico{background:#e9f7f5;color:#0f766e}
+.stat-card.tone-5 .stat-ico{background:#fdeef6;color:#be185d}
+.stat-card.tone-0{color:var(--pd-blue)}.stat-card.tone-1{color:var(--pd-orange)}.stat-card.tone-2{color:#16a34a}
+.stat-card.tone-3{color:#7c3aed}.stat-card.tone-4{color:#0891b2}.stat-card.tone-5{color:#db2777}
+.stat-body{min-width:0}.stat-body .muted{font-size:13px}.stat{font-size:24px;color:var(--pd-ink);line-height:1.25;word-break:break-word}
+.dash-hero{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px;padding:22px;background:linear-gradient(120deg,var(--pd-navy),var(--pd-blue) 55%,#0b63d6);color:#fff;border:0}
+.dash-hero h1{color:#fff;margin:0 0 4px}.dash-hero p{margin:0;opacity:.88}.dash-hero .btn{background:var(--pd-orange)}
+/* Charts */
+.chart-grid{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start}
+.chart-card{padding:18px}.chart-wide{grid-column:span 2}
+.chart-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.chart-head h2{margin:0 0 10px}
+.pd-linechart{width:100%;height:auto;display:block}
+.pd-gridline{stroke:#e6edf7;stroke-width:1}.pd-area{fill:rgba(0,71,171,.12)}.pd-line{fill:none;stroke:var(--pd-blue);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.pd-dotpt{fill:#fff;stroke:var(--pd-orange);stroke-width:2.5}
+.chart-axis{display:flex;justify-content:space-between;color:var(--pd-muted);font-size:12px}
+.chart-track{height:12px;background:#edf2fa}.chart-fill{background:linear-gradient(90deg,var(--pd-blue),#2f8cff)}
+.chart-row:nth-child(3n) .chart-fill{background:linear-gradient(90deg,var(--pd-orange),#ffb26b)}
+.chart-row:nth-child(3n+1) .chart-fill{background:linear-gradient(90deg,#16a34a,#4ade80)}
+.donut-wrap{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.pd-donut{width:168px;height:168px;flex:none}
+.donut-bg{fill:none;stroke:#edf2fa;stroke-width:26}.donut-total{font-size:19px;fill:var(--pd-ink)}.donut-sub{font-size:12px;fill:var(--pd-muted)}
+.donut-legend{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:14px}
+.legend-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px}
+/* Product catalog / tables */
+.tbl{background:#fff;border:1px solid var(--pd-line);border-radius:var(--pd-radius);box-shadow:0 8px 28px rgba(5,38,104,.05)}
+th{background:#f8fafc;color:var(--pd-muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+tbody tr:hover,tr:hover td{background:#fbfdff}
+.filter-bar{background:#fff}
+input,select,textarea{border-radius:11px}input:focus,select:focus,textarea:focus{outline:2px solid rgba(0,71,171,.25);border-color:var(--pd-blue)}
+.btn{border-radius:11px;box-shadow:0 6px 16px rgba(255,115,0,.22)}.btn.blue{box-shadow:0 6px 16px rgba(0,71,171,.22)}.btn.ghost{box-shadow:none}
+.pd-switch{position:relative;display:inline-block;width:44px;height:24px;flex:none;vertical-align:middle}
+.pd-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+.pd-switch i{position:absolute;inset:0;background:#cbd5e1;border-radius:999px;transition:.2s}
+.pd-switch i::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+.pd-switch input:checked+i{background:var(--pd-blue)}.pd-switch input:checked+i::after{transform:translateX(20px)}
+.pd-switch input:focus-visible+i{outline:2px solid var(--pd-orange);outline-offset:2px}
+/* Appointment calendar */
+.calendar-card{margin-top:14px}.cal-scroll{overflow-x:auto}
+.pd-calendar{display:grid;grid-template-columns:repeat(7,minmax(118px,1fr));gap:8px;min-width:760px}
+.cal-dow{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--pd-muted);padding:4px 6px}
+.cal-day{min-height:104px;border:1px solid var(--pd-line);border-radius:13px;padding:7px;background:#fbfdff;display:flex;flex-direction:column;gap:5px}
+.cal-day.empty{background:transparent;border:0}.cal-day.today{border-color:var(--pd-orange);box-shadow:0 0 0 2px rgba(255,115,0,.18)}
+.cal-num{font-size:13px;color:var(--pd-muted)}
+.cal-event{font-size:12px;line-height:1.35;padding:4px 7px;border-radius:8px;background:#e8f0fe;color:var(--pd-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cal-event.type-doctor{background:#e6f7ec}.cal-event.type-hotel{background:#fff1e6}.cal-event.type-tour{background:#f1eafd}
+.cal-event.type-vehicle{background:#e9f7f5}.cal-event.type-property{background:#fdf6e0}.cal-event.type-event{background:#fdeef6}
+.cal-more{font-size:12px;color:var(--pd-muted)}
+/* Mobile admin: bottom-friendly nav + cards/list */
+.pd-bottomnav{display:none}
+@media(max-width:900px){
+ .chart-wide{grid-column:span 1}
+ .stat-grid-v2{grid-template-columns:1fr 1fr}
+ .tbl{overflow-x:auto}
+ body.has-side main.wrap{height:calc(100dvh - 64px - 42px - 62px)}
+ .pd-bottomnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:42px;height:62px;background:#fff;border-top:1px solid var(--pd-line);z-index:57;box-shadow:0 -6px 20px rgba(5,38,104,.08)}
+ .pd-bottomnav a,.pd-bottomnav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--pd-muted);background:none;border:0;font:inherit;cursor:pointer}
+ .pd-bottomnav span{font-size:19px;line-height:1;color:var(--pd-blue)}
+ .dash-hero{padding:18px}.stat-card{padding:14px;gap:10px}.stat-ico{width:40px;height:40px;border-radius:12px}.stat{font-size:19px}
+ .donut-wrap{justify-content:center}
+}
+@media(max-width:420px){.stat-grid-v2{grid-template-columns:1fr 1fr}.stat-body .muted{font-size:12px}}
+.pd-bottomnav a,.pd-bottomnav button{font-size:10px;padding:0 2px;overflow:hidden;white-space:nowrap}
+svg .pd-area{fill:rgba(0,71,171,.14)!important}svg .pd-line{fill:none!important;stroke:#0047AB!important}
+svg .donut-bg{fill:none!important;stroke:#edf2fa!important}
