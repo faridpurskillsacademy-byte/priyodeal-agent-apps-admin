@@ -117,3 +117,50 @@ function pd_valid_date($v): ?string {
   $v = trim((string)$v);
   return preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : null;
 }
+
+/* ---------- Filter / search / pagination / chart helpers ---------- */
+function pd_filter_form(string $action, array $hidden, array $fields, string $clearUrl): void {
+  echo '<form class="card filter-bar" method="get" action="'.e($action).'">';
+  foreach ($hidden as $k=>$v) echo '<input type="hidden" name="'.e($k).'" value="'.e($v).'">';
+  foreach ($fields as $f) {
+    [$name,$label,$type] = [$f[0],$f[1],$f[2]??'text'];
+    $val = $_GET[$name] ?? '';
+    echo '<label>'.e($label);
+    if ($type==='select') {
+      echo '<select name="'.e($name).'">';
+      foreach (($f[3]??[]) as $k=>$v) echo '<option value="'.e($k).'"'.((string)$val===(string)$k?' selected':'').'>'.e($v).'</option>';
+      echo '</select>';
+    } else {
+      echo '<input type="'.e($type).'" name="'.e($name).'" value="'.e($val).'" placeholder="'.e($f[3]??'').'">';
+    }
+    echo '</label>';
+  }
+  echo '<div class="filter-actions"><button class="btn">Filter / খুঁজুন</button> '
+     . '<a class="btn ghost" href="'.e($clearUrl).'">Clear</a></div></form>';
+}
+function pd_result_count(int $shown, ?int $total=null): void {
+  echo '<p class="muted result-count">দেখানো হচ্ছে <b>'.$shown.'</b>'.($total!==null?' / মোট <b>'.$total.'</b>':'').' টি রেকর্ড</p>';
+}
+function pd_pager(int $total, int $per, int $page, array $params): void {
+  $pages = max(1,(int)ceil($total/max(1,$per)));
+  if ($pages<=1) return;
+  echo '<p class="tabs pager">';
+  for ($i=1;$i<=$pages;$i++) {
+    if ($pages>12 && $i>3 && $i<$pages-2 && abs($i-$page)>2) { if ($i===4) echo '<span class="badge">…</span>'; continue; }
+    $params['p']=$i;
+    echo '<a class="btn '.($i===$page?'':'ghost').'" href="?'.e(http_build_query($params)).'">'.$i.'</a>';
+  }
+  echo '</p>';
+}
+function pd_chart_bars(string $title, array $data, bool $money=false): void {
+  echo '<div class="card chart-card"><h2>'.e($title).'</h2>';
+  if (!$data) { echo '<p class="muted">এখনো ডেটা নেই।</p></div>'; return; }
+  $max = max(1, max(array_map(fn($v)=>(float)$v,$data)));
+  foreach ($data as $label=>$v) {
+    $w = max(2,(int)round((float)$v/$max*100));
+    echo '<div class="chart-row"><span class="chart-label">'.e($label).'</span>'
+       . '<span class="chart-track"><span class="chart-fill" style="width:'.$w.'%"></span></span>'
+       . '<b>'.($money?taka($v):e(number_format((float)$v))).'</b></div>';
+  }
+  echo '</div>';
+}

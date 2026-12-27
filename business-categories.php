@@ -107,9 +107,14 @@ if ($edit) echo '<a class="btn ghost" href="business-categories.php">বাত�
 echo '</form>';
 
 // --- List ---
-$rows = $pdo->query("SELECT bc.*, COUNT(a.id) agents_count
-  FROM business_categories bc LEFT JOIN agents a ON a.business_category_id = bc.id
-  GROUP BY bc.id ORDER BY bc.`sort` ASC, bc.id ASC")->fetchAll();
+echo '<div>';
+pd_filter_form('business-categories.php',[],[['q','খুঁজুন (নাম/slug)','search'],['status','স্ট্যাটাস','select',[''=>'সব','active'=>'Active','inactive'=>'Inactive']]],'business-categories.php');
+$where=['1=1'];$pp=[];
+if(!empty($_GET['q'])){$where[]='(bc.name_bn LIKE ? OR bc.name_en LIKE ? OR bc.slug LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
+if(in_array($_GET['status']??'',['active','inactive'],true)){$where[]='bc.status=?';$pp[]=$_GET['status'];}
+$st=$pdo->prepare("SELECT bc.*, COUNT(a.id) agents_count FROM business_categories bc LEFT JOIN agents a ON a.business_category_id = bc.id WHERE ".implode(' AND ',$where)." GROUP BY bc.id ORDER BY bc.`sort` ASC, bc.id ASC");
+$st->execute($pp); $rows=$st->fetchAll();
+pd_result_count(count($rows));
 echo '<div class="tbl"><table><tr><th>ব্যবসার ধরন</th><th>ফিচার</th><th>এজেন্ট</th><th></th></tr>';
 foreach ($rows as $r) {
   echo '<tr><td><b>'.e($r['icon']).' '.e($r['name_bn']).'</b><br>'.e($r['name_en'])
@@ -124,5 +129,5 @@ foreach ($rows as $r) {
      . '<button class="btn ghost">Delete</button></form></td></tr>';
 }
 if (!$rows) echo '<tr><td colspan="4">এখনো কোনো ব্যবসার ধরন নেই।</td></tr>';
-echo '</table></div></div>';
+echo '</table></div></div></div>';
 foot();

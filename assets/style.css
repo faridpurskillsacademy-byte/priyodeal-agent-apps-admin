@@ -65,3 +65,14 @@ body.side-hide .top,body.side-hide .wrap,body.side-hide footer{margin-left:0}
 .card{border-radius:18px;box-shadow:0 6px 24px rgba(15,23,42,.07);border:1px solid #e8eef7}
 .stat-grid,.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
 @media(max-width:900px){.wrap{padding:16px 12px 32px}}
+
+/* Filter bar + charts */
+.filter-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;margin:14px 0}
+.filter-bar label{font-weight:700;font-size:14px}.filter-bar input,.filter-bar select{margin-bottom:0}
+.filter-actions{display:flex;gap:8px;flex-wrap:wrap}.result-count{margin:8px 0}
+.chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:14px}
+.chart-row{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center;margin:7px 0;font-size:14px}
+.chart-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chart-track{background:#eef4ff;border-radius:999px;height:16px;overflow:hidden}
+.chart-fill{display:block;height:100%;background:linear-gradient(90deg,#0047AB,#FF7300);border-radius:999px}
+@media(max-width:640px){.chart-row{grid-template-columns:82px 1fr auto}.filter-bar{grid-template-columns:1fr 1fr}}

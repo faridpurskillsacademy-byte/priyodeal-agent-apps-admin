@@ -165,17 +165,39 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
   echo '<button class="btn">সেভ করুন</button>';
   if ($edit) echo ' <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">বাতিল</a>';
   echo '</form>';
-  $search = trim($_GET['q'] ?? '');
-  echo '<div><form method="get"><input type="hidden" name="tab" value="'.e($tab).'"><input type="hidden" name="mod" value="'.e($key).'">'
-     . '<input name="q" placeholder="Search..." value="'.e($search).'"></form><div class="tbl"><table><tr><th>#</th>';
+  $search = trim($_GET['q'] ?? ''); $fStatus = trim($_GET['status'] ?? '');
+  $fFrom = pd_valid_date($_GET['from'] ?? ''); $fTo = pd_valid_date($_GET['to'] ?? '');
+  $hasStatus = isset($m['fields']['status']);
+  echo '<div><form class="card filter-bar" method="get"><input type="hidden" name="tab" value="'.e($tab).'"><input type="hidden" name="mod" value="'.e($key).'">'
+     . '<label>খুঁজুন<input type="search" name="q" placeholder="Search..." value="'.e($search).'"></label>';
+  if ($hasStatus) {
+    echo '<label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
+    foreach (($m['fields']['status'][2] ?? []) as $o) echo '<option'.($fStatus===$o?' selected':'').'>'.e($o).'</option>';
+    echo '</select></label>';
+  }
+  echo '<label>তারিখ থেকে<input type="date" name="from" value="'.e($fFrom ?? '').'"></label>'
+     . '<label>তারিখ পর্যন্ত<input type="date" name="to" value="'.e($fTo ?? '').'"></label>'
+     . '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab='.e($tab).'&mod='.e($key).'">Clear</a></div></form>';
   $cols = array_slice(array_keys($m['fields']), 0, 6);
+  try {
+    $all = $pdo->query("SELECT * FROM `{$m['table']}` ORDER BY id DESC LIMIT 1000")->fetchAll();
+  } catch (Throwable $ex) { $all = []; }
+  $filtered = [];
+  foreach ($all as $r) {
+    if ($search !== '' && stripos(json_encode($r, JSON_UNESCAPED_UNICODE), $search) === false) continue;
+    if ($hasStatus && $fStatus !== '' && (string)($r['status'] ?? '') !== $fStatus) continue;
+    $rd = substr((string)($r['created_at'] ?? ($r['entry_date'] ?? '')),0,10);
+    if ($fFrom && $rd !== '' && $rd < $fFrom) continue;
+    if ($fTo && $rd !== '' && $rd > $fTo) continue;
+    $filtered[] = $r;
+  }
+  $per=50; $pg=max(1,(int)($_GET['p']??1));
+  $list = array_slice($filtered, ($pg-1)*$per, $per);
+  pd_result_count(count($list), count($filtered));
+  echo '<div class="tbl"><table><tr><th>#</th>';
   foreach ($cols as $c) echo '<th>'.e($m['fields'][$c][0]).'</th>';
   echo '<th>তারিখ</th><th></th></tr>';
-  try {
-    $list = $pdo->query("SELECT * FROM `{$m['table']}` ORDER BY id DESC LIMIT 300")->fetchAll();
-  } catch (Throwable $ex) { $list = []; }
   foreach ($list as $r) {
-    if ($search !== '' && stripos(json_encode($r, JSON_UNESCAPED_UNICODE), $search) === false) continue;
     echo '<tr><td>'.e($r['id']).'</td>';
     foreach ($cols as $c) echo '<td>'.e(is_string($r[$c] ?? null) ? mb_strimwidth((string)$r[$c],0,60,'…') : ($r[$c] ?? '—')).'</td>';
     echo '<td>'.e($r['created_at'] ?? ($r['updated_at'] ?? '')).'</td><td>'
@@ -184,8 +206,10 @@ function pd_crud(PDO $pdo, string $key, array $m, string $tab): void {
        . '<input type="hidden" name="action" value="crud_delete"><input type="hidden" name="mod" value="'.e($key).'">'
        . '<input type="hidden" name="id" value="'.e($r['id']).'"><button class="btn ghost">Delete</button></form></td></tr>';
   }
-  if (!$list) echo '<tr><td colspan="9">কোনো রেকর্ড নেই — বামে ফর্ম থেকে যোগ করুন।</td></tr>';
-  echo '</table></div></div></div>';
+  if (!$list) echo '<tr><td colspan="9">কোনো রেকর্ড পাওয়া যায়নি।</td></tr>';
+  echo '</table></div>';
+  pd_pager(count($filtered),$per,$pg,array_merge(['tab'=>$tab,'mod'=>$key],array_intersect_key($_GET,array_flip(['q','status','from','to']))));
+  echo '</div></div>';
 }
 
 head('Super Admin', 'super-admin'); flash();
@@ -236,6 +260,15 @@ if ($tab === 'dashboard') {
     $w = max(2, (int)round((float)$r['s'] / $max * 100));
     echo '<p style="margin:4px 0"><small>'.e($r['d']).'</small> <span style="display:inline-block;height:14px;width:'.$w.'%;min-width:8px;background:#0047AB;border-radius:4px;vertical-align:middle"></span> '.taka($r['s']).'</p>';
   }
+  echo '</div><div class="chart-grid">';
+  $byStatus=[]; foreach($rows("SELECT status,COUNT(*)c FROM orders GROUP BY status ORDER BY c DESC") as $r) $byStatus[$r['status']]=(int)$r['c'];
+  pd_chart_bars('অর্ডার স্ট্যাটাস অনুযায়ী',$byStatus);
+  $byBook=[]; foreach($rows("SELECT type,COUNT(*)c FROM bookings GROUP BY type ORDER BY c DESC") as $r) $byBook[$r['type']]=(int)$r['c'];
+  pd_chart_bars('বুকিং টাইপ অনুযায়ী',$byBook);
+  $byAgent=[]; foreach($rows("SELECT account_type,COUNT(*)c FROM agents GROUP BY account_type") as $r) $byAgent[$r['account_type']]=(int)$r['c'];
+  pd_chart_bars('ইউজার টাইপ অনুযায়ী',$byAgent);
+  $top=[]; foreach($rows("SELECT product_name,SUM(subtotal)s FROM order_items GROUP BY product_name ORDER BY s DESC LIMIT 8") as $r) $top[$r['product_name']]=(float)$r['s'];
+  pd_chart_bars('Top পণ্য (বিক্রি)',$top,true);
   echo '</div>';
 } elseif ($tab === 'users' || $tab === 'merchants') {
   $type = $tab === 'merchants' ? 'business' : ($_GET['type'] ?? '');
@@ -252,7 +285,7 @@ if ($tab === 'dashboard') {
       echo '<option value="'.$k.'"'.($type === $k ? ' selected' : '').'>'.$v.'</option>';
     echo '</select> ';
   }
-  echo '<button class="btn">Filter</button></form>';
+  echo '<button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab='.e($tab).'">Clear</a></form>';
   $where = ['1=1']; $p = [];
   if ($type) { $where[] = 'a.account_type=?'; $p[] = $type; }
   if ($status) { $where[] = 'a.status=?'; $p[] = $status; }
@@ -266,6 +299,7 @@ if ($tab === 'dashboard') {
       (SELECT COALESCE(SUM(amount),0) FROM commissions c WHERE c.agent_id=a.id AND c.status='approved') comm
     FROM agents a LEFT JOIN business_categories bc ON bc.id=a.business_category_id
     WHERE ".implode(' AND ', $where)." ORDER BY a.id DESC LIMIT 300", $p);
+  pd_result_count(count($list));
   echo '<div class="tbl"><table><tr><th>নাম</th><th>মোবাইল/ইমেইল</th><th>দোকান/ক্যাটাগরি</th><th>পণ্য/অর্ডার</th><th>বিক্রি/বাকি/কমিশন</th><th>KYC/স্ট্যাটাস</th><th>অ্যাকশন</th></tr>';
   foreach ($list as $r) {
     echo '<tr><td><b>'.e($r['name']).'</b><br><small class="muted">#'.e($r['id']).' • '.e($r['account_type']).' • '.e($r['created_at']).'</small></td>'
@@ -305,7 +339,14 @@ if ($tab === 'dashboard') {
   foreach ($rows("SELECT product_name, SUM(qty) qty, SUM(subtotal) amt FROM order_items GROUP BY product_name ORDER BY qty DESC LIMIT 20") as $r)
     echo '<tr><td>'.e($r['product_name']).'</td><td>'.e($r['qty']).'</td><td>'.taka($r['amt']).'</td></tr>';
   echo '</table></div></div><div class="card" style="margin-top:14px"><h2>সব পণ্য — Featured / Stock</h2>';
-  foreach ($rows("SELECT p.*, a.name agent_name FROM products p LEFT JOIN agents a ON a.id=p.agent_id ORDER BY p.id DESC LIMIT 100") as $r) {
+  pd_filter_form('super-admin.php',['tab'=>'products'],[['q','খুঁজুন (পণ্য/এজেন্ট)','search'],['stock','স্টক','select',[''=>'সব স্টক','low'=>'Low (≤5)','out'=>'Out of stock']]],'super-admin.php?tab=products');
+  $pw=['1=1'];$pp=[];
+  if(!empty($_GET['q'])){$pw[]='(p.name LIKE ? OR a.name LIKE ?)';array_push($pp,pd_like($_GET['q']),pd_like($_GET['q']));}
+  if(($_GET['stock']??'')==='low')$pw[]='p.stock<=5 AND p.stock>0';
+  if(($_GET['stock']??'')==='out')$pw[]='p.stock<=0';
+  $prodList=$rows("SELECT p.*, a.name agent_name FROM products p LEFT JOIN agents a ON a.id=p.agent_id WHERE ".implode(' AND ',$pw)." ORDER BY p.id DESC LIMIT 100",$pp);
+  pd_result_count(count($prodList));
+  foreach ($prodList as $r) {
     echo '<p>'.e($r['name']).' — '.taka($r['price']).' • স্টক <b class="orange">'.e($r['stock']).'</b> ('.e($r['agent_name'] ?? 'Global').') '
        . '<form method="post" style="display:inline">'.csrf_field()
        . '<input type="hidden" name="action" value="product_featured"><input type="hidden" name="id" value="'.e($r['id']).'">'
@@ -318,9 +359,14 @@ if ($tab === 'dashboard') {
   foreach ([''=>'All','pending'=>'New','confirmed'=>'Confirmed','processing'=>'Processing','ready'=>'Ready','shipped'=>'Shipped','delivered'=>'Delivered','cancelled'=>'Cancelled','returned'=>'Return','exchanged'=>'Exchange','refunded'=>'Refund'] as $k => $v)
     echo '<a class="btn '.($status === $k ? '' : 'ghost').'" href="super-admin.php?tab=orders&status='.$k.'">'.$v.' ('.e($k ? $q("SELECT COUNT(*) FROM orders WHERE status=?",[$k]) : $q("SELECT COUNT(*) FROM orders")).')</a>';
   echo '<a class="btn ghost" href="returns.php">Return / Refund বিস্তারিত</a></p>';
-  $list = $status
-    ? $rows("SELECT o.*, a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE o.status=? ORDER BY o.id DESC LIMIT 200", [$status])
-    : $rows("SELECT o.*, a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id ORDER BY o.id DESC LIMIT 200");
+  pd_filter_form('super-admin.php',['tab'=>'orders','status'=>$status],[['q','খুঁজুন (#/কাস্টমার/মোবাইল)','search'],['from','তারিখ থেকে','date'],['to','তারিখ পর্যন্ত','date']],'super-admin.php?tab=orders');
+  $ow=['1=1'];$op=[];
+  if($status){$ow[]='o.status=?';$op[]=$status;}
+  if(!empty($_GET['q'])){$ow[]='(o.id=? OR o.customer_name LIKE ? OR o.customer_mobile LIKE ? OR a.name LIKE ?)';array_push($op,(int)$_GET['q'],pd_like($_GET['q']),pd_like($_GET['q']),pd_like($_GET['q']));}
+  if($d=pd_valid_date($_GET['from']??'')){$ow[]='DATE(o.created_at)>=?';$op[]=$d;}
+  if($d=pd_valid_date($_GET['to']??'')){$ow[]='DATE(o.created_at)<=?';$op[]=$d;}
+  $list = $rows("SELECT o.*, a.name agent FROM orders o LEFT JOIN agents a ON a.id=o.agent_id WHERE ".implode(' AND ',$ow)." ORDER BY o.id DESC LIMIT 200", $op);
+  pd_result_count(count($list));
   echo '<div class="tbl"><table><tr><th>#</th><th>মার্চেন্ট/কাস্টমার</th><th>মোট/বাকি</th><th>পেমেন্ট</th><th>স্ট্যাটাস</th><th>তারিখ</th><th></th></tr>';
   foreach ($list as $r) {
     echo '<tr><td>'.e($r['id']).'</td><td>'.e($r['agent'] ?? $r['customer_name']).'<br>'.e($r['customer_mobile']).'</td>'
