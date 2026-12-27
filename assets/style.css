@@ -145,3 +145,10 @@ input[type=file]{padding:8px;background:#fff}
 .pd-ss-list li:hover,.pd-ss-list li.cur{background:#f1f5f9}
 .pd-ss-list li.on{background:#fff1e6;font-weight:700}
 .pd-ss-empty{color:#94a3b8;cursor:default}
+
+/* AJAX search/filter loading state */
+main.wrap{position:relative}
+main.wrap.pd-loading{opacity:.55;pointer-events:none;transition:opacity .15s}
+main.wrap.pd-loading::after{content:"";position:fixed;top:76px;right:22px;width:26px;height:26px;border-radius:50%;border:3px solid #e2e8f0;border-top-color:#f97316;animation:pdspin .7s linear infinite;z-index:200}
+@keyframes pdspin{to{transform:rotate(360deg)}}
+.pd-ss-loading .pd-ss-input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23f97316' stroke-width='2' stroke-dasharray='28' stroke-dashoffset='10'%3E%3CanimateTransform attributeName='transform' type='rotate' from='0 8 8' to='360 8 8' dur='.7s' repeatCount='indefinite'/%3E%3C/circle%3E%3C/svg%3E")}

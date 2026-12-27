@@ -36,7 +36,7 @@ function pd_sidebar(string $page): void {
 function head(string $title, string $page=''): void {
   $a = admin();
   echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
-  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=searchdd27dec"></head><body class="'.($a?'has-side':'').'">';
+  echo '<title>'.e($title).' | PriyoDeal Admin</title><link rel="stylesheet" href="assets/style.css?v=ajax27dec"></head><body class="'.($a?'has-side':'').'">';
   if ($a) {
     pd_sidebar($page);
     echo '<header class="top"><button class="side-toggle" id="pdToggle" aria-label="Menu hide/open">☰</button>'
@@ -52,9 +52,9 @@ function head(string $title, string $page=''): void {
 }
 function foot(): void { echo <<<'PDSS'
 <script>
-/* Searchable dropdown: type inside the field, list filters live (no separate search box) */
-(function(){
-document.querySelectorAll('select.pd-searchable,select[name$="_id"]').forEach(function(sel){
+/* Searchable dropdown: type inside the field, AJAX live search (local fallback) */
+window.pdInitSearchable=function(root){
+(root||document).querySelectorAll('select.pd-searchable,select[name$="_id"]').forEach(function(sel){
   if(sel.dataset.pdSearch||sel.multiple) return; sel.dataset.pdSearch=1;
   var wrap=document.createElement('span'); wrap.className='pd-ss';
   sel.parentNode.insertBefore(wrap,sel); wrap.appendChild(sel);
@@ -84,7 +84,30 @@ document.querySelectorAll('select.pd-searchable,select[name$="_id"]').forEach(fu
   show();
   inp.addEventListener('focus',open);
   inp.addEventListener('click',function(){if(!wrap.classList.contains('open'))open();});
-  inp.addEventListener('input',function(){wrap.classList.add('open'); render(inp.value.trim());});
+  var ajaxTimer=null, ajaxSeq=0;
+  inp.addEventListener('input',function(){
+    wrap.classList.add('open'); var q=inp.value.trim(); render(q);
+    if(!/_id$/.test(sel.name)) return;
+    clearTimeout(ajaxTimer);
+    ajaxTimer=setTimeout(function(){
+      var seq=++ajaxSeq; wrap.classList.add('pd-ss-loading');
+      fetch('ajax-options.php?source='+encodeURIComponent(sel.name)+'&q='+encodeURIComponent(q),
+            {headers:{'X-Requested-With':'XMLHttpRequest'},credentials:'same-origin'})
+      .then(function(r){ if(!r.ok) throw 0; return r.json(); })
+      .then(function(rows){
+        if(seq!==ajaxSeq) return;
+        var keepVal=sel.value, keepOpt=sel.options[sel.selectedIndex];
+        var first=sel.options[0] && (sel.options[0].value===''||sel.options[0].value==='0') ? sel.options[0] : null;
+        sel.innerHTML='';
+        if(first) sel.appendChild(first);
+        if(keepOpt && keepVal!=='' && keepVal!=='0' && !rows.some(function(r){return String(r.value)===String(keepVal)})) sel.appendChild(keepOpt);
+        rows.forEach(function(r){ var o=document.createElement('option'); o.value=r.value; o.textContent=r.label; sel.appendChild(o); });
+        sel.value=keepVal; render(q);
+      })
+      .catch(function(){ /* local filter already shown */ })
+      .finally(function(){ if(seq===ajaxSeq) wrap.classList.remove('pd-ss-loading'); });
+    },300);
+  });
   inp.addEventListener('blur',function(){setTimeout(close,120);});
   inp.addEventListener('keydown',function(ev){
     var items=list.querySelectorAll('li:not(.pd-ss-empty)'), cur=list.querySelector('li.cur'), idx=Array.prototype.indexOf.call(items,cur);
@@ -96,16 +119,18 @@ document.querySelectorAll('select.pd-searchable,select[name$="_id"]').forEach(fu
   });
   sel.addEventListener('change',show);
 });
+};
 document.addEventListener('click',function(ev){
   document.querySelectorAll('.pd-ss.open').forEach(function(w){if(!w.contains(ev.target))w.classList.remove('open')});
 });
-})();
+pdInitSearchable(document);
 </script>
-PDSS; echo '</main><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>(function(){
+PDSS; echo '</main><footer>PriyoDeal | '.date('Y').'</footer>'; echo "<script>
+window.pdInitActions=function(root){
 /* Dot (⋯) action menu: hide table Edit/Delete/all action buttons behind dot */
-document.querySelectorAll('table td').forEach(function(td){
+(root||document).querySelectorAll('table td').forEach(function(td){
   var btns=td.querySelectorAll('a.btn,button.btn');
-  if(!btns.length) return;
+  if(!btns.length || td.querySelector('.pd-actions')) return;
   if(td.querySelector('select,textarea,input:not([type=hidden])')) return;
   var wrap=document.createElement('span'); wrap.className='pd-actions';
   var dot=document.createElement('button'); dot.type='button'; dot.className='pd-dot'; dot.innerHTML='&#8943;';
@@ -132,7 +157,7 @@ document.addEventListener('keydown',function(ev){
   if(ev.key==='Escape') document.querySelectorAll('.pd-actions.open').forEach(function(o){o.classList.remove('open','up')});
 });
 /* Image preview beside field + remove x at top corner (single + multiple) */
-document.querySelectorAll('.pd-img-field input[type=file]').forEach(function(inp){
+(root||document).querySelectorAll('.pd-img-field input[type=file]').forEach(function(inp){ if(inp.dataset.pdImg) return; inp.dataset.pdImg=1;
   inp.addEventListener('change',function(){
     var label=inp.closest('label'); if(!label) return;
     var flag=label.querySelector('.pd-img-remove-flag'); if(flag) flag.value='0';
@@ -162,7 +187,85 @@ document.addEventListener('click',function(ev){
   }
   if(prev) prev.style.display='none';
 });
-})();</script>"; echo '</body></html>'; }
+
+}; pdInitActions(document);
+</script>"; echo <<<'PDAJAX'
+<script>
+/* AJAX search/filter: GET filter forms + pagination, no page reload.
+   Debounce typing, loading state, shareable URL (pushState), JS-off = normal submit. */
+(function(){
+var main=document.querySelector('main.wrap'); if(!main || !window.fetch || !window.DOMParser) return;
+var seq=0, ctrl=null, timer=null;
+function isFilterForm(f){ return f && f.method.toLowerCase()==='get' && !f.hasAttribute('data-no-ajax') && !f.querySelector('input[type=file]'); }
+function formUrl(f){
+  var u=new URL(f.action||location.href, location.href), fd=new FormData(f);
+  u.search=''; fd.forEach(function(v,k){ if(v!==''&&v!=null) u.searchParams.append(k,v); });
+  return u;
+}
+function load(url, push){
+  var my=++seq;
+  if(ctrl) ctrl.abort();
+  ctrl=('AbortController' in window)?new AbortController():null;
+  var active=document.activeElement, aName=active&&active.name, aVal=active&&active.value,
+      aStart=(active&&active.selectionStart!=null)?active.selectionStart:null;
+  main.classList.add('pd-loading'); main.setAttribute('aria-busy','true');
+  fetch(url,{headers:{'X-Requested-With':'XMLHttpRequest'},credentials:'same-origin',
+             signal:ctrl?ctrl.signal:undefined})
+  .then(function(r){ if(!r.ok) throw 0; return r.text(); })
+  .then(function(html){
+    if(my!==seq) return;
+    var doc=new DOMParser().parseFromString(html,'text/html');
+    var fresh=doc.querySelector('main.wrap');
+    if(!fresh){ location.href=url; return; }
+    main.innerHTML=fresh.innerHTML;
+    if(doc.title) document.title=doc.title;
+    if(push!==false && location.href!==String(url)) history.pushState({pdAjax:1},'',url);
+    /* run inline scripts inside swapped content (e.g. date-preset hide) */
+    main.querySelectorAll('script').forEach(function(old){
+      var sc=document.createElement('script'); sc.textContent=old.textContent; old.replaceWith(sc);
+    });
+    if(window.pdInitSearchable) pdInitSearchable(main);
+    if(window.pdInitActions) pdInitActions(main);
+    if(aName){
+      var el=main.querySelector('[name="'+CSS.escape(aName)+'"]');
+      if(el && (el.tagName==='INPUT')){ el.focus(); if(aStart!=null&&el.setSelectionRange){try{el.setSelectionRange(aStart,aStart)}catch(e){}} }
+    }
+  })
+  .catch(function(e){ if(e&&e.name==='AbortError') return; if(my===seq) location.href=url; })
+  .finally(function(){ if(my===seq){ main.classList.remove('pd-loading'); main.removeAttribute('aria-busy'); } });
+}
+function schedule(f, delay){
+  clearTimeout(timer);
+  timer=setTimeout(function(){ load(formUrl(f)); }, delay==null?400:delay);
+}
+main.addEventListener('submit',function(ev){
+  var f=ev.target; if(!isFilterForm(f)) return;
+  ev.preventDefault(); schedule(f,0);
+});
+main.addEventListener('input',function(ev){
+  var el=ev.target, f=el.form; if(!isFilterForm(f)) return;
+  if(el.classList.contains('pd-ss-input')) return; /* dropdown typing = option search */
+  if(el.type==='text'||el.type==='search'||el.type==='number'||el.type==='tel') schedule(f,400);
+});
+main.addEventListener('change',function(ev){
+  var el=ev.target, f=el.form; if(!isFilterForm(f)) return;
+  if(el.type==='date' && f.querySelector('[name=preset]') && f.querySelector('[name=preset]').value!=='custom') return;
+  schedule(f,0);
+});
+main.addEventListener('click',function(ev){
+  var a=ev.target.closest('a'); if(!a) return;
+  var inPager=a.closest('.pager'), inFilter=a.closest('form.filter-bar,form[method="get"]');
+  if(!inPager && !inFilter) return;
+  if(a.href.indexOf('export.php')!==-1 || a.hasAttribute('download')) return;
+  var u; try{ u=new URL(a.href,location.href); }catch(e){ return; }
+  if(u.origin!==location.origin) return;
+  ev.preventDefault(); load(u);
+});
+window.addEventListener('popstate',function(){ load(location.href,false); });
+})();
+</script>
+PDAJAX;
+echo '</body></html>'; }
 function flash(): void { if(!empty($_SESSION['ok'])){echo '<p class="ok">'.e($_SESSION['ok']).'</p>';unset($_SESSION['ok']);} if(!empty($_SESSION['err'])){echo '<p class="err">'.e($_SESSION['err']).'</p>';unset($_SESSION['err']);} }
 
 /* ---------- Defensive schema helpers ----------
