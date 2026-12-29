@@ -7,6 +7,8 @@
 declare(strict_types=1);
 if(!function_exists('pd_table_exists')){
   function pd_table_exists(PDO $pdo,string $t):bool{try{$st=$pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?");$st->execute([$t]);return (int)$st->fetchColumn()>0;}catch(Throwable $ex){return false;}}
+}
+if(!function_exists('pd_has_col')){
   function pd_has_col(PDO $pdo,string $t,string $c):bool{try{$st=$pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?");$st->execute([$t,$c]);return (int)$st->fetchColumn()>0;}catch(Throwable $ex){return false;}}
 }
 
