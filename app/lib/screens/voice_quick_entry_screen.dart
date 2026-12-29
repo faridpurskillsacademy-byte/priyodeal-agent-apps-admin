@@ -268,7 +268,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
         titleSpacing: 0,
         title: const Text(
           'দ্রুত এন্ট্রি (কীবোর্ড মাইক/লেখা)',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
       ),
       body: SingleChildScrollView(
@@ -328,7 +328,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
                               _isListening ? 'কীবোর্ডের মাইকে বলুন বা লিখুন' : 'এক লাইনে লিখুন (কীবোর্ড মাইক ব্যবহার করা যাবে)',
                               style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -419,7 +419,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
                     'দ্রুত এন্ট্রি কনফার্ম করুন',
                     style: TextStyle(
                       fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -465,20 +465,20 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 26,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                       decoration: const InputDecoration(
                         border: InputBorder.none,
                         hintText: '৳ ০',
                         hintStyle: TextStyle(
                           fontSize: 26,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           color: Color(0xFF94A3B8),
                         ),
                         prefixText: '৳ ',
                         prefixStyle: TextStyle(
                           fontSize: 24,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
@@ -556,7 +556,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
                         'দ্রুত এন্ট্রি সেভ করুন',
                         style: TextStyle(
                           fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -577,7 +577,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
             // 3. Recent Entries
             const Text(
               'সাম্প্রতিক দ্রুত এন্ট্রি ও লেনদেন',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             ...recentTx.map((t) {
@@ -606,7 +606,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
                     t.customerName,
                     style: const TextStyle(
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   subtitle: Text(
@@ -617,7 +617,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
                     '${isIn ? '+' : '-'}${PartnerFinanceService.formatTaka(t.amount)}',
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w700,
                       color: isIn
                           ? PartnerTheme.primaryEmerald
                           : PartnerTheme.dangerRose,
@@ -639,7 +639,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
         label,
         style: TextStyle(
           fontSize: 11.5,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w600,
           color: selected ? Colors.white : null,
         ),
       ),
@@ -670,7 +670,7 @@ class _VoiceQuickEntryScreenState extends State<VoiceQuickEntryScreen> {
             label,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: selected
                   ? const Color(0xFF1E3A8A)
                   : const Color(0xFF475569),

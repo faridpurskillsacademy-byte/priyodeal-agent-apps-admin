@@ -1,7 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/widget_previews.dart';
+
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
+
+@Preview(name: 'Cash Closing Screen', size: Size(390, 844))
+Widget cashClosingPreview() {
+  return const MaterialApp(
+    debugShowCheckedModeBanner: false,
+    home: CashClosingScreen(),
+  );
+}
 
 class CashClosingScreen extends StatefulWidget {
   const CashClosingScreen({super.key});
@@ -31,9 +41,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
   @override
   void initState() {
     super.initState();
-    _noteCtrls = {
-      for (final d in _notesCount.keys) d: TextEditingController(),
-    };
+    _noteCtrls = {for (final d in _notesCount.keys) d: TextEditingController()};
     final cashBal = PartnerFinanceService.cashBalance;
     if (cashBal > 0) {
       _countedCtrl.text = cashBal.toStringAsFixed(0);
@@ -108,17 +116,27 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     final pageBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF3F6FA);
     final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
     final fieldBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F4F8);
-    final borderCol = isDark ? const Color(0xFF334155) : const Color(0xFFE5EAF0);
+    final borderCol = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFE5EAF0);
 
     final expected = PartnerFinanceService.cashBalance;
     final now0 = DateTime.now();
-    final cashTx = PartnerFinanceService.transactions.where((t) =>
-        t.accountType == 'cash' &&
-        t.timestamp.year == now0.year &&
-        t.timestamp.month == now0.month &&
-        t.timestamp.day == now0.day).toList();
-    final todayIn = cashTx.where((t) => t.type == TransactionType.cashIn).fold(0.0, (s, t) => s + t.amount);
-    final todayOut = cashTx.where((t) => t.type != TransactionType.cashIn).fold(0.0, (s, t) => s + t.amount);
+    final cashTx = PartnerFinanceService.transactions
+        .where(
+          (t) =>
+              t.accountType == 'cash' &&
+              t.timestamp.year == now0.year &&
+              t.timestamp.month == now0.month &&
+              t.timestamp.day == now0.day,
+        )
+        .toList();
+    final todayIn = cashTx
+        .where((t) => t.type == TransactionType.cashIn)
+        .fold(0.0, (s, t) => s + t.amount);
+    final todayOut = cashTx
+        .where((t) => t.type != TransactionType.cashIn)
+        .fold(0.0, (s, t) => s + t.amount);
 
     final accountedTotal = _counted + _drawings;
     final diff = accountedTotal - expected;
@@ -139,7 +157,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
         titleSpacing: 0,
         title: const Text(
           'ক্যাশবক্স মিলাই (দৈনিক ক্লোজিং)',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
         actions: [
           Container(
@@ -152,11 +170,19 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.calendar_today_rounded, size: 13, color: Color(0xFF1D4ED8)),
+                const Icon(
+                  Icons.calendar_today_rounded,
+                  size: 13,
+                  color: Color(0xFF1D4ED8),
+                ),
                 const SizedBox(width: 5),
                 Text(
                   dateStr,
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF1E3A8A)),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1E3A8A),
+                  ),
                 ),
               ],
             ),
@@ -191,15 +217,24 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                   width: 28,
                                   height: 28,
                                   decoration: BoxDecoration(
-                                    color: PartnerTheme.primaryBlue.withValues(alpha: 0.12),
+                                    color: PartnerTheme.primaryBlue.withValues(
+                                      alpha: 0.12,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.menu_book_rounded, size: 16, color: PartnerTheme.primaryBlue),
+                                  child: const Icon(
+                                    Icons.menu_book_rounded,
+                                    size: 16,
+                                    color: PartnerTheme.primaryBlue,
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 const Text(
                                   'খাতার হিসাব সারসংক্ষেপ',
-                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ],
                             ),
@@ -207,7 +242,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                               PartnerFinanceService.formatTaka(expected),
                               style: const TextStyle(
                                 fontSize: 18,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: PartnerTheme.primaryBlue,
                               ),
                             ),
@@ -219,18 +254,26 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                             Expanded(
                               child: _miniStatPill(
                                 label: 'নগদ জমা (+)',
-                                value: PartnerFinanceService.formatTaka(todayIn),
+                                value: PartnerFinanceService.formatTaka(
+                                  todayIn,
+                                ),
                                 color: PartnerTheme.primaryEmerald,
-                                bgColor: PartnerTheme.primaryEmerald.withValues(alpha: 0.08),
+                                bgColor: PartnerTheme.primaryEmerald.withValues(
+                                  alpha: 0.08,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: _miniStatPill(
                                 label: 'নগদ খরচ (-)',
-                                value: PartnerFinanceService.formatTaka(todayOut),
+                                value: PartnerFinanceService.formatTaka(
+                                  todayOut,
+                                ),
                                 color: PartnerTheme.dangerRose,
-                                bgColor: PartnerTheme.dangerRose.withValues(alpha: 0.08),
+                                bgColor: PartnerTheme.dangerRose.withValues(
+                                  alpha: 0.08,
+                                ),
                               ),
                             ),
                           ],
@@ -260,36 +303,65 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                   width: 28,
                                   height: 28,
                                   decoration: BoxDecoration(
-                                    color: PartnerTheme.primaryEmerald.withValues(alpha: 0.12),
+                                    color: PartnerTheme.primaryEmerald
+                                        .withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.point_of_sale_rounded, size: 16, color: PartnerTheme.primaryEmerald),
+                                  child: const Icon(
+                                    Icons.point_of_sale_rounded,
+                                    size: 16,
+                                    color: PartnerTheme.primaryEmerald,
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text('ক্যাশবক্সে কত আছে', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
-                                    Text(' *', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: PartnerTheme.dangerRose)),
+                                    Text(
+                                      'ক্যাশবক্সে কত আছে',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      ' *',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: PartnerTheme.dangerRose,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ],
                             ),
                             InkWell(
                               borderRadius: BorderRadius.circular(14),
-                              onTap: () => setState(() => _showDenomCounter = !_showDenomCounter),
+                              onTap: () => setState(
+                                () => _showDenomCounter = !_showDenomCounter,
+                              ),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: _showDenomCounter ? PartnerTheme.primaryEmerald : const Color(0xFFECFDF5),
+                                  color: _showDenomCounter
+                                      ? PartnerTheme.primaryEmerald
+                                      : const Color(0xFFECFDF5),
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                                 child: Text(
-                                  _showDenomCounter ? 'নোট গণনা বন্ধ' : 'নোট গণনা করুন',
+                                  _showDenomCounter
+                                      ? 'নোট গণনা বন্ধ'
+                                      : 'নোট গণনা করুন',
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: _showDenomCounter ? Colors.white : const Color(0xFF047857),
+                                    color: _showDenomCounter
+                                        ? Colors.white
+                                        : const Color(0xFF047857),
                                   ),
                                 ),
                               ),
@@ -306,16 +378,28 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                           ),
                           child: TextField(
                             controller: _countedCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             textAlign: TextAlign.center,
                             onChanged: (_) => setState(() {}),
-                            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                            ),
                             decoration: const InputDecoration(
                               border: InputBorder.none,
                               hintText: '৳ ০',
-                              hintStyle: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF94A3B8)),
+                              hintStyle: TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF94A3B8),
+                              ),
                               prefixText: '৳ ',
-                              prefixStyle: TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
+                              prefixStyle: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
@@ -325,7 +409,13 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                           runSpacing: 6,
                           children: [
                             ActionChip(
-                              label: Text('খাতার সমান (${PartnerFinanceService.formatTaka(expected)})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: Text(
+                                'খাতার সমান (${PartnerFinanceService.formatTaka(expected)})',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               backgroundColor: const Color(0xFFEEF2FF),
                               side: BorderSide.none,
                               onPressed: () {
@@ -334,17 +424,36 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                               },
                             ),
                             ActionChip(
-                              label: const Text('+৫০০', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: const Text(
+                                '+৫০০',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () => _addToField(_countedCtrl, 500),
                             ),
                             ActionChip(
-                              label: const Text('+১,০০০', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: const Text(
+                                '+১,০০০',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () => _addToField(_countedCtrl, 1000),
                             ),
                             ActionChip(
-                              label: const Text('খালি করুন', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PartnerTheme.dangerRose)),
+                              label: const Text(
+                                'খালি করুন',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: PartnerTheme.dangerRose,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () {
                                 _countedCtrl.clear();
@@ -359,7 +468,14 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                         ),
                         if (_showDenomCounter) ...[
                           const Divider(height: 20),
-                          const Text('ব্যাংক নোট গণনা (সংখ্যা লিখুন বা +/- চাপুন)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
+                          const Text(
+                            'ব্যাংক নোট গণনা (সংখ্যা লিখুন বা +/- চাপুন)',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           ..._notesCount.entries.map((e) {
                             final denom = e.key;
@@ -372,14 +488,20 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                     width: 66,
                                     child: Text(
                                       '৳ ${PartnerFinanceService.toBn(denom)} ×',
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                   IconButton(
                                     onPressed: count > 0
                                         ? () => _setDenomCount(denom, count - 1)
                                         : null,
-                                    icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline_rounded,
+                                      size: 20,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   SizedBox(
@@ -394,33 +516,62 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                         int.tryParse(val.trim()) ?? 0,
                                         syncTextCtrl: false,
                                       ),
-                                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900),
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                       decoration: InputDecoration(
                                         hintText: '০',
-                                        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                                        hintStyle: const TextStyle(
+                                          fontSize: 13,
+                                          color: Color(0xFF94A3B8),
+                                        ),
                                         filled: true,
                                         fillColor: fieldBg,
-                                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 4,
+                                            ),
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                          borderSide: BorderSide(color: borderCol),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: borderCol,
+                                          ),
                                         ),
                                         enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                          borderSide: BorderSide(color: borderCol),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: borderCol,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                   IconButton(
-                                    onPressed: () => _setDenomCount(denom, count + 1),
-                                    icon: const Icon(Icons.add_circle_outline_rounded, size: 20, color: PartnerTheme.primaryBlue),
+                                    onPressed: () =>
+                                        _setDenomCount(denom, count + 1),
+                                    icon: const Icon(
+                                      Icons.add_circle_outline_rounded,
+                                      size: 20,
+                                      color: PartnerTheme.primaryBlue,
+                                    ),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   const Spacer(),
                                   Text(
-                                    PartnerFinanceService.formatTaka((denom * count).toDouble()),
-                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: PartnerTheme.primaryEmerald),
+                                    PartnerFinanceService.formatTaka(
+                                      (denom * count).toDouble(),
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: PartnerTheme.primaryEmerald,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -452,19 +603,34 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                   width: 28,
                                   height: 28,
                                   decoration: BoxDecoration(
-                                    color: PartnerTheme.warningAmber.withValues(alpha: 0.16),
+                                    color: PartnerTheme.warningAmber.withValues(
+                                      alpha: 0.16,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: const Icon(Icons.person_outline_rounded, size: 16, color: Color(0xFFD97706)),
+                                  child: const Icon(
+                                    Icons.person_outline_rounded,
+                                    size: 16,
+                                    color: Color(0xFFD97706),
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 const Text(
                                   'মালিক কত নিলো (উত্তোলন)',
-                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ],
                             ),
-                            const Text('ঐচ্ছিক', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                            const Text(
+                              'ঐচ্ছিক',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -477,16 +643,28 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                           ),
                           child: TextField(
                             controller: _drawingsCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             textAlign: TextAlign.center,
                             onChanged: (_) => setState(() {}),
-                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                            ),
                             decoration: const InputDecoration(
                               border: InputBorder.none,
                               hintText: '৳ ০',
-                              hintStyle: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Color(0xFF94A3B8)),
+                              hintStyle: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF94A3B8),
+                              ),
                               prefixText: '৳ ',
-                              prefixStyle: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+                              prefixStyle: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
@@ -496,7 +674,13 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                           runSpacing: 6,
                           children: [
                             ActionChip(
-                              label: const Text('নেই (৳ ০)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: const Text(
+                                'নেই (৳ ০)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () {
                                 _drawingsCtrl.clear();
@@ -504,17 +688,35 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                               },
                             ),
                             ActionChip(
-                              label: const Text('+৫০০', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: const Text(
+                                '+৫০০',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () => _addToField(_drawingsCtrl, 500),
                             ),
                             ActionChip(
-                              label: const Text('+১,০০০', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: const Text(
+                                '+১,০০০',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () => _addToField(_drawingsCtrl, 1000),
                             ),
                             ActionChip(
-                              label: const Text('+২,০০০', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              label: const Text(
+                                '+২,০০০',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                               side: BorderSide(color: borderCol),
                               onPressed: () => _addToField(_drawingsCtrl, 2000),
                             ),
@@ -536,23 +738,47 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('সমন্বয় ও গরমিল হিসাব', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                        const Text(
+                          'সমন্বয় ও গরমিল হিসাব',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         const Divider(height: 18),
-                        _tallyRow('ক্যাশবক্সে আছে', PartnerFinanceService.formatTaka(_counted)),
+                        _tallyRow(
+                          'ক্যাশবক্সে আছে',
+                          PartnerFinanceService.formatTaka(_counted),
+                        ),
                         const SizedBox(height: 6),
-                        _tallyRow('মালিক নিলো (+)', PartnerFinanceService.formatTaka(_drawings)),
+                        _tallyRow(
+                          'মালিক নিলো (+)',
+                          PartnerFinanceService.formatTaka(_drawings),
+                        ),
                         const SizedBox(height: 6),
-                        _tallyRow('খাতার হিসাব (লক্ষ্য)', PartnerFinanceService.formatTaka(expected)),
+                        _tallyRow(
+                          'খাতার হিসাব (লক্ষ্য)',
+                          PartnerFinanceService.formatTaka(expected),
+                        ),
                         const Divider(height: 16),
                         Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
                           decoration: BoxDecoration(
                             color: diff == 0
-                                ? PartnerTheme.primaryEmerald.withValues(alpha: 0.1)
+                                ? PartnerTheme.primaryEmerald.withValues(
+                                    alpha: 0.1,
+                                  )
                                 : diff > 0
-                                    ? PartnerTheme.primaryBlue.withValues(alpha: 0.1)
-                                    : PartnerTheme.dangerRose.withValues(alpha: 0.1),
+                                ? PartnerTheme.primaryBlue.withValues(
+                                    alpha: 0.1,
+                                  )
+                                : PartnerTheme.dangerRose.withValues(
+                                    alpha: 0.1,
+                                  ),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -561,14 +787,14 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                 diff == 0
                                     ? Icons.check_circle_rounded
                                     : diff > 0
-                                        ? Icons.trending_up_rounded
-                                        : Icons.warning_amber_rounded,
+                                    ? Icons.trending_up_rounded
+                                    : Icons.warning_amber_rounded,
                                 size: 18,
                                 color: diff == 0
                                     ? PartnerTheme.primaryEmerald
                                     : diff > 0
-                                        ? PartnerTheme.primaryBlue
-                                        : PartnerTheme.dangerRose,
+                                    ? PartnerTheme.primaryBlue
+                                    : PartnerTheme.dangerRose,
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -576,16 +802,16 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                                   diff == 0
                                       ? 'হিসাব ১০০% মিলে গেছে! কোনো গরমিল নেই।'
                                       : diff > 0
-                                          ? 'বাড়তি ${PartnerFinanceService.formatTaka(diff)} "ক্যাশ বেচা (সমন্বিত)" হিসেবে যুক্ত হবে।'
-                                          : 'ঘাটতি ${PartnerFinanceService.formatTaka(diff.abs())} ক্যাশবক্স ঘাটতি হিসেবে সমন্বয় হবে।',
+                                      ? 'বাড়তি ${PartnerFinanceService.formatTaka(diff)} "ক্যাশ বেচা (সমন্বিত)" হিসেবে যুক্ত হবে।'
+                                      : 'ঘাটতি ${PartnerFinanceService.formatTaka(diff.abs())} ক্যাশবক্স ঘাটতি হিসেবে সমন্বয় হবে।',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w600,
                                     color: diff == 0
                                         ? const Color(0xFF047857)
                                         : diff > 0
-                                            ? PartnerTheme.primaryBlue
-                                            : PartnerTheme.dangerRose,
+                                        ? PartnerTheme.primaryBlue
+                                        : PartnerTheme.dangerRose,
                                   ),
                                 ),
                               ),
@@ -594,7 +820,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                         ),
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: fieldBg,
                             borderRadius: BorderRadius.circular(12),
@@ -604,7 +833,11 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                             style: const TextStyle(fontSize: 13),
                             decoration: const InputDecoration(
                               border: InputBorder.none,
-                              icon: Icon(Icons.edit_note_rounded, size: 20, color: Color(0xFF64748B)),
+                              icon: Icon(
+                                Icons.edit_note_rounded,
+                                size: 20,
+                                color: Color(0xFF64748B),
+                              ),
                               hintText: 'ক্লোজিং নোট (ঐচ্ছিক)',
                             ),
                           ),
@@ -631,16 +864,21 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                 height: 50,
                 child: ElevatedButton.icon(
                   onPressed: _submitting ? null : _submitClosing,
-                  icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 20,
+                  ),
                   label: const Text(
                     'ক্যাশবক্স সমন্বয় সম্পন্ন করুন',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF1D4ED8),
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                 ),
               ),
@@ -666,9 +904,23 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: color)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
         ],
       ),
     );
@@ -678,9 +930,28 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600)),
-        Text(val, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            color: Color(0xFF64748B),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        Text(
+          val,
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
       ],
     );
   }
+}
+
+@Preview(name: 'Cash Closing Screen', size: Size(390, 844))
+Widget cashClosingScreenPreview() {
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: PartnerTheme.lightTheme,
+    home: const CashClosingScreen(),
+  );
 }

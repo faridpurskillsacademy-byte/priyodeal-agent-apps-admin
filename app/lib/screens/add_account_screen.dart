@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
+
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/account_picker_sheet.dart';
+
+import 'package:flutter/widget_previews.dart';
+
+@Preview(name: 'Cash Closing Screen', size: Size(390, 844))
+Widget cashClosingPreview() {
+  return const MaterialApp(debugShowCheckedModeBanner: false);
+}
 
 class AddAccountScreen extends StatefulWidget {
   final String initialType; // 'bank' or 'mfs'
@@ -21,7 +29,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _numberCtrl = TextEditingController();
-  final TextEditingController _openingBalCtrl = TextEditingController(text: '0');
+  final TextEditingController _openingBalCtrl = TextEditingController(
+    text: '0',
+  );
 
   static const List<String> _bankProviders = [
     'ডাচ-বাংলা ব্যাংক (DBBL)',
@@ -65,9 +75,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     if (_saving) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('অ্যাকাউন্টের নাম লিখুন!')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('অ্যাকাউন্টের নাম লিখুন!')));
       return;
     }
     setState(() => _saving = true);
@@ -83,9 +93,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (!ok) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('অ্যাকাউন্ট সংরক্ষণ হয়েছে!')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('অ্যাকাউন্ট সংরক্ষণ হয়েছে!')));
     Navigator.pop(context, true);
   }
 
@@ -94,18 +104,26 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
     final fieldBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF3F5F7);
-    final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final borderCol = isDark
+        ? const Color(0xFF23304A)
+        : const Color(0xFFE6EBF4);
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    final accentColor = _accountType == 'bank' ? const Color(0xFF15803D) : PartnerTheme.primaryBlue;
-    final providerOptions = _accountType == 'bank' ? _bankProviders : _mfsProviders;
+    final accentColor = _accountType == 'bank'
+        ? const Color(0xFF15803D)
+        : PartnerTheme.primaryBlue;
+    final providerOptions = _accountType == 'bank'
+        ? _bankProviders
+        : _mfsProviders;
     final canSubmit = _nameCtrl.text.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _accountType == 'bank' ? 'ব্যাংক ম্যানেজমেন্ট' : 'এমএফএস (বিকাশ/নগদ) ম্যানেজমেন্ট',
-          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          _accountType == 'bank'
+              ? 'ব্যাংক ম্যানেজমেন্ট'
+              : 'এমএফএস (বিকাশ/নগদ) ম্যানেজমেন্ট',
+          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
       ),
       body: Column(
@@ -167,40 +185,79 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(color: accentColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                              child: Icon(Icons.person_outline_rounded, size: 15, color: accentColor),
+                              decoration: BoxDecoration(
+                                color: accentColor.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.person_outline_rounded,
+                                size: 15,
+                                color: accentColor,
+                              ),
                             ),
                             const SizedBox(width: 8),
-                            const Text('অ্যাকাউন্ট বিবরণ', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                            const Text(
+                              'অ্যাকাউন্ট বিবরণ',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
                         Container(
-                          decoration: BoxDecoration(color: fieldBg, borderRadius: BorderRadius.circular(14)),
+                          decoration: BoxDecoration(
+                            color: fieldBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                           child: TextField(
                             controller: _nameCtrl,
                             onChanged: (_) => setState(() {}),
                             decoration: InputDecoration(
-                              prefixIcon: Icon(Icons.person_outline_rounded, size: 19, color: mutedCol),
+                              prefixIcon: Icon(
+                                Icons.person_outline_rounded,
+                                size: 19,
+                                color: mutedCol,
+                              ),
                               hintText: 'অ্যাকাউন্টের নাম',
-                              hintStyle: TextStyle(fontSize: 12.5, color: mutedCol),
+                              hintStyle: TextStyle(
+                                fontSize: 12.5,
+                                color: mutedCol,
+                              ),
                               border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 10),
                         Container(
-                          decoration: BoxDecoration(color: fieldBg, borderRadius: BorderRadius.circular(14)),
+                          decoration: BoxDecoration(
+                            color: fieldBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                           child: TextField(
                             controller: _numberCtrl,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
-                              prefixIcon: Icon(Icons.confirmation_number_outlined, size: 19, color: mutedCol),
-                              hintText: _accountType == 'bank' ? 'অ্যাকাউন্ট নম্বর' : 'বিকাশ / নগদ মোবাইল নম্বর',
-                              hintStyle: TextStyle(fontSize: 12.5, color: mutedCol),
+                              prefixIcon: Icon(
+                                Icons.confirmation_number_outlined,
+                                size: 19,
+                                color: mutedCol,
+                              ),
+                              hintText: _accountType == 'bank'
+                                  ? 'অ্যাকাউন্ট নম্বর'
+                                  : 'বিকাশ / নগদ মোবাইল নম্বর',
+                              hintStyle: TextStyle(
+                                fontSize: 12.5,
+                                color: mutedCol,
+                              ),
                               border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                              ),
                             ),
                           ),
                         ),
@@ -224,36 +281,59 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(color: accentColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                              decoration: BoxDecoration(
+                                color: accentColor.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
                               child: Icon(
-                                _accountType == 'bank' ? Icons.account_balance_outlined : Icons.phone_android_rounded,
+                                _accountType == 'bank'
+                                    ? Icons.account_balance_outlined
+                                    : Icons.phone_android_rounded,
                                 size: 15,
                                 color: accentColor,
                               ),
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              _accountType == 'bank' ? 'ব্যাংক নির্বাচন' : 'মোবাইল ব্যাংকিং নির্বাচন',
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                              _accountType == 'bank'
+                                  ? 'ব্যাংক নির্বাচন'
+                                  : 'মোবাইল ব্যাংকিং নির্বাচন',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                             const Spacer(),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
                               decoration: BoxDecoration(
                                 color: accentColor.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 '${PartnerFinanceService.toBn(providerOptions.length)}টি ${_accountType == 'bank' ? 'ব্যাংক' : 'মাধ্যম'}',
-                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: accentColor),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: accentColor,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(color: fieldBg, borderRadius: BorderRadius.circular(14)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: fieldBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<String>(
                               value: _selectedProvider,
@@ -261,9 +341,23 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                               itemHeight: 54,
                               hint: Row(
                                 children: [
-                                  Icon(_accountType == 'bank' ? Icons.account_balance_outlined : Icons.wallet_rounded, size: 18, color: accentColor),
+                                  Icon(
+                                    _accountType == 'bank'
+                                        ? Icons.account_balance_outlined
+                                        : Icons.wallet_rounded,
+                                    size: 18,
+                                    color: accentColor,
+                                  ),
                                   const SizedBox(width: 8),
-                                  Text(_accountType == 'bank' ? 'ব্যাংক নির্বাচন করুন' : 'এমএফএস মাধ্যম নির্বাচন করুন', style: TextStyle(fontSize: 13, color: mutedCol)),
+                                  Text(
+                                    _accountType == 'bank'
+                                        ? 'ব্যাংক নির্বাচন করুন'
+                                        : 'এমএফএস মাধ্যম নির্বাচন করুন',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: mutedCol,
+                                    ),
+                                  ),
                                 ],
                               ),
                               items: providerOptions.map((b) {
@@ -277,12 +371,19 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                                   value: b,
                                   child: Row(
                                     children: [
-                                      buildAccountBrandLogo(previewAcc, _accountType == 'bank', size: 34),
+                                      buildAccountBrandLogo(
+                                        previewAcc,
+                                        _accountType == 'bank',
+                                        size: 34,
+                                      ),
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Text(
                                           b,
-                                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
@@ -290,7 +391,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                                   ),
                                 );
                               }).toList(),
-                              onChanged: (v) => setState(() => _selectedProvider = v),
+                              onChanged: (v) =>
+                                  setState(() => _selectedProvider = v),
                             ),
                           ),
                         ),
@@ -316,20 +418,46 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                               children: [
                                 Container(
                                   padding: const EdgeInsets.all(5),
-                                  decoration: BoxDecoration(color: accentColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                                  child: Icon(Icons.calendar_today_outlined, size: 14, color: accentColor),
+                                  decoration: BoxDecoration(
+                                    color: accentColor.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Icon(
+                                    Icons.calendar_today_outlined,
+                                    size: 14,
+                                    color: accentColor,
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
-                                const Text('ওপেনিং ব্যালেন্স', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                                const Text(
+                                  'ওপেনিং ব্যালেন্স',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ],
                             ),
                             InkWell(
                               onTap: _pickDate,
                               child: Row(
                                 children: [
-                                  Text(PartnerFinanceService.formatBnDate(_openingDate), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: accentColor)),
+                                  Text(
+                                    PartnerFinanceService.formatBnDate(
+                                      _openingDate,
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accentColor,
+                                    ),
+                                  ),
                                   const SizedBox(width: 4),
-                                  Icon(Icons.event_note_rounded, size: 15, color: accentColor),
+                                  Icon(
+                                    Icons.event_note_rounded,
+                                    size: 15,
+                                    color: accentColor,
+                                  ),
                                 ],
                               ),
                             ),
@@ -337,13 +465,22 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         ),
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                          decoration: BoxDecoration(color: fieldBg, borderRadius: BorderRadius.circular(14)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: fieldBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                           child: TextField(
                             controller: _openingBalCtrl,
                             keyboardType: TextInputType.number,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
+                            style: const TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w700,
+                            ),
                             decoration: const InputDecoration(
                               border: InputBorder.none,
                               prefixText: '৳ ',
@@ -371,11 +508,26 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(color: accentColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                              child: Icon(Icons.credit_card_outlined, size: 15, color: accentColor),
+                              decoration: BoxDecoration(
+                                color: accentColor.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.credit_card_outlined,
+                                size: 15,
+                                color: accentColor,
+                              ),
                             ),
                             const SizedBox(width: 8),
-                            Text(_accountType == 'bank' ? 'কার্ড অপশন' : 'অ্যাকাউন্টের ধরন', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                            Text(
+                              _accountType == 'bank'
+                                  ? 'কার্ড অপশন'
+                                  : 'অ্যাকাউন্টের ধরন',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -384,24 +536,34 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             Expanded(
                               child: _optionCard(
                                 selected: !_hasCardOrMerchant,
-                                icon: _accountType == 'bank' ? Icons.credit_card_off_outlined : Icons.person_outline_rounded,
-                                label: _accountType == 'bank' ? 'কার্ড নেই' : 'পার্সোনাল',
+                                icon: _accountType == 'bank'
+                                    ? Icons.credit_card_off_outlined
+                                    : Icons.person_outline_rounded,
+                                label: _accountType == 'bank'
+                                    ? 'কার্ড নেই'
+                                    : 'পার্সোনাল',
                                 accent: accentColor,
                                 fieldBg: fieldBg,
                                 borderCol: borderCol,
-                                onTap: () => setState(() => _hasCardOrMerchant = false),
+                                onTap: () =>
+                                    setState(() => _hasCardOrMerchant = false),
                               ),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: _optionCard(
                                 selected: _hasCardOrMerchant,
-                                icon: _accountType == 'bank' ? Icons.credit_card_rounded : Icons.storefront_outlined,
-                                label: _accountType == 'bank' ? 'কার্ড আছে' : 'মার্চেন্ট',
+                                icon: _accountType == 'bank'
+                                    ? Icons.credit_card_rounded
+                                    : Icons.storefront_outlined,
+                                label: _accountType == 'bank'
+                                    ? 'কার্ড আছে'
+                                    : 'মার্চেন্ট',
                                 accent: accentColor,
                                 fieldBg: fieldBg,
                                 borderCol: borderCol,
-                                onTap: () => setState(() => _hasCardOrMerchant = true),
+                                onTap: () =>
+                                    setState(() => _hasCardOrMerchant = true),
                               ),
                             ),
                           ],
@@ -416,16 +578,30 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
           // Bottom Full-Width Save Button (Exact Image 2 Bottom Pill)
           Container(
-            padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.of(context).padding.bottom + 14),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              10,
+              16,
+              MediaQuery.of(context).padding.bottom + 14,
+            ),
             child: ElevatedButton.icon(
               onPressed: _saving ? null : _saveAccount,
               icon: const Icon(Icons.check_rounded, size: 18),
-              label: const Text('সংরক্ষণ করুন', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              label: const Text(
+                'সংরক্ষণ করুন',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
-                backgroundColor: canSubmit ? accentColor : (isDark ? const Color(0xFF334155) : const Color(0xFFC6D5C7)),
+                backgroundColor: canSubmit
+                    ? accentColor
+                    : (isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFC6D5C7)),
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
             ),
           ),
@@ -451,14 +627,27 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         decoration: BoxDecoration(
           color: active ? accent.withValues(alpha: 0.1) : cardBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: active ? accent : borderCol, width: active ? 1.5 : 1.0),
+          border: Border.all(
+            color: active ? accent : borderCol,
+            width: active ? 1.5 : 1.0,
+          ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, size: 16, color: active ? accent : Colors.grey),
             const SizedBox(width: 6),
-            Flexible(child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: active ? accent : Colors.grey), overflow: TextOverflow.ellipsis)),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: active ? accent : Colors.grey,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
       ),
@@ -482,14 +671,28 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         decoration: BoxDecoration(
           color: selected ? accent.withValues(alpha: 0.08) : fieldBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: selected ? accent : borderCol, width: selected ? 1.5 : 1.0),
+          border: Border.all(
+            color: selected ? accent : borderCol,
+            width: selected ? 1.5 : 1.0,
+          ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 17, color: selected ? accent : Colors.grey.shade700),
+            Icon(
+              icon,
+              size: 17,
+              color: selected ? accent : Colors.grey.shade700,
+            ),
             const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: selected ? accent : null)),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: selected ? accent : null,
+              ),
+            ),
           ],
         ),
       ),

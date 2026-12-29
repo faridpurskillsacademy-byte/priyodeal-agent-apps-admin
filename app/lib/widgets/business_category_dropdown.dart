@@ -45,7 +45,6 @@ class _BusinessCategoryDropdownState extends State<BusinessCategoryDropdown> {
   String get _requiredText => widget.bn
       ? 'ব্যবসার ক্যাটাগরি বেছে নিন'
       : 'Select your business category';
-  String get _hintText => widget.bn ? 'ক্যাটাগরি বেছে নিন' : 'Select category';
 
   @override
   void initState() {
@@ -106,44 +105,196 @@ class _BusinessCategoryDropdownState extends State<BusinessCategoryDropdown> {
     );
   }
 
+  String _displayOf(BusinessCategory c) =>
+      c.icon.isNotEmpty && c.icon.length <= 2
+          ? '${c.icon} ${c.name(bn: widget.bn)}'
+          : c.name(bn: widget.bn);
+
+  Future<void> _openSearchablePicker(FormFieldState<int> field) async {
+    if (_loading || _failed) return;
+    String query = '';
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final q = query.trim().toLowerCase();
+          final matches = q.isEmpty
+              ? _categories
+              : _categories.where((c) {
+                  return c.name(bn: true).toLowerCase().contains(q) ||
+                      c.name(bn: false).toLowerCase().contains(q);
+                }).toList();
+          return DraggableScrollableSheet(
+            initialChildSize: 0.72,
+            minChildSize: 0.45,
+            maxChildSize: 0.9,
+            expand: false,
+            builder: (ctx, scrollCtrl) => Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 16,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _label,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    autofocus: true,
+                    onChanged: (v) => setSheetState(() => query = v),
+                    decoration: InputDecoration(
+                      hintText: widget.bn
+                          ? 'ক্যাটাগরি খুঁজুন (মুদি, ইলেকট্রনিক্স, বেবি শপ...)'
+                          : 'Search category (grocery, electronics, baby shop...)',
+                      prefixIcon: const Icon(Icons.search_rounded, color: _brand),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? Center(
+                            child: Text(
+                              widget.bn
+                                  ? 'কোনো ক্যাটাগরি পাওয়া যায়নি'
+                                  : 'No matching category found',
+                              style: TextStyle(color: Colors.grey.shade600),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: matches.length,
+                            separatorBuilder: (_, _) => const SizedBox(height: 6),
+                            itemBuilder: (_, i) {
+                              final c = matches[i];
+                              final sel = c.id == _selectedId;
+                              return ListTile(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                    color: sel
+                                        ? _brand
+                                        : const Color(0xFFD7E3F5),
+                                  ),
+                                ),
+                                tileColor: sel
+                                    ? _brand.withValues(alpha: 0.08)
+                                    : null,
+                                title: Text(
+                                  _displayOf(c),
+                                  style: TextStyle(
+                                    fontWeight: sel
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: sel ? _brand : null,
+                                  ),
+                                ),
+                                trailing: sel
+                                    ? const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: _brand,
+                                      )
+                                    : null,
+                                onTap: () => Navigator.pop(ctx, c.id),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedId = picked);
+      field.didChange(picked);
+      widget.onChanged(picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final selectedCat = _categories.where((c) => c.id == _selectedId).firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        DropdownButtonFormField<int>(
+        FormField<int>(
           key: const ValueKey('business-category-dropdown'),
           initialValue: _loading || _failed ? null : _selectedId,
-          isExpanded: true,
-          decoration: _decoration(),
-          hint: Text(_loading ? _loadingText : _hintText),
-          items: _categories
-              .map(
-                (c) => DropdownMenuItem<int>(
-                  value: c.id,
-                  child: Text(
-                    c.icon.isNotEmpty && c.icon.length <= 2
-                        ? '${c.icon} ${c.name(bn: widget.bn)}'
-                        : c.name(bn: widget.bn),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              )
-              .toList(),
-          onChanged: _loading || _failed
-              ? null
-              : (value) {
-                  setState(() => _selectedId = value);
-                  widget.onChanged(value);
-                },
           validator: (value) {
             if (!widget.required) return null;
-            // While loading / after a load failure the error row below
-            // explains it; still block submit until a category is chosen.
-            if (value == null) return _failed ? _errorText : _requiredText;
+            if ((value ?? _selectedId) == null) {
+              return _failed ? _errorText : _requiredText;
+            }
             return null;
           },
+          builder: (field) => InkWell(
+            onTap: () => _openSearchablePicker(field),
+            borderRadius: BorderRadius.circular(14),
+            child: InputDecorator(
+              decoration: _decoration().copyWith(
+                errorText: field.errorText,
+                suffixIcon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: _brand,
+                ),
+              ),
+              isEmpty: selectedCat == null && !_loading,
+              child: _loading
+                  ? Text(
+                      _loadingText,
+                      style: TextStyle(color: Colors.grey.shade600),
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : (selectedCat != null
+                      ? Text(
+                          _displayOf(selectedCat),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : const SizedBox.shrink()),
+            ),
+          ),
         ),
         if (_loading)
           const Padding(

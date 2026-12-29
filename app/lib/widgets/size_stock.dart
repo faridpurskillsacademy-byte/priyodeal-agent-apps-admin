@@ -8,29 +8,40 @@ import '../theme/app_theme.dart';
 /// Garments sizes, in display order.
 const List<String> garmentSizes = ['M', 'L', 'XL', 'XXL'];
 
+/// Baby Shop age-based sizes, in display order.
+const List<String> babyAgeSizes = [
+  '০–১ বছর',
+  '১–১.৫ বছর',
+  '১৮–২৪ মাস',
+  '২–৩ বছর',
+  '৩–৫ বছর',
+];
+
 /// Compact per-size stock label, e.g. 'M:10  L:5  XL:0  XXL:2'.
 String formatSizeStock(BusinessProduct p) => p.orderedSizes
     .map((s) => '$s:${PartnerFinanceService.toBn(p.sizeStock[s] ?? 0)}')
     .join('  ');
 
-/// Reads M/L/XL/XXL quantity controllers into a size_stock map.
-/// Empty fields count as 0; all four sizes are always sent so the
-/// server total (sum) matches what the user typed.
+/// Reads size/age quantity controllers into a size_stock map.
 Map<String, double> sizeStockFromControllers(
-  Map<String, TextEditingController> controllers,
-) {
+  Map<String, TextEditingController> controllers, {
+  List<String>? sizes,
+}) {
+  final keys = sizes ?? (controllers.isNotEmpty ? controllers.keys.toList() : garmentSizes);
   return {
-    for (final size in garmentSizes)
+    for (final size in keys)
       size: double.tryParse(controllers[size]?.text.trim() ?? '') ?? 0,
   };
 }
 
 /// Controllers prefilled from an existing size_stock map (edit form).
 Map<String, TextEditingController> sizeStockControllers(
-  Map<String, double> sizeStock,
-) {
+  Map<String, double> sizeStock, {
+  List<String>? sizes,
+}) {
+  final keys = sizes ?? garmentSizes;
   return {
-    for (final size in garmentSizes)
+    for (final size in keys)
       size: TextEditingController(
         text: (sizeStock[size] ?? 0) > 0
             ? (sizeStock[size]!).toStringAsFixed(0)
@@ -54,62 +65,83 @@ class SizeStockFields extends StatelessWidget {
   const SizeStockFields({
     super.key,
     required this.controllers,
+    this.sizes,
+    this.title = 'সাইজ অনুযায়ী স্টক',
     this.fillColor,
     this.onChanged,
   });
 
   final Map<String, TextEditingController> controllers;
+  final List<String>? sizes;
+  final String title;
   final Color? fillColor;
   final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final total = sizeStockFromControllers(controllers).values
+    final activeSizes =
+        sizes ?? (controllers.isNotEmpty ? controllers.keys.toList() : garmentSizes);
+    final total = sizeStockFromControllers(controllers, sizes: activeSizes)
+        .values
         .fold(0.0, (sum, q) => sum + q);
+    final useWrap = activeSizes.length > 4 || activeSizes.any((s) => s.length > 4);
+
+    Widget buildField(String size) {
+      return TextFormField(
+        key: ValueKey('size-stock-$size'),
+        controller: controllers[size],
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        textAlign: TextAlign.center,
+        onChanged: (_) => onChanged?.call(),
+        decoration: InputDecoration(
+          labelText: size,
+          labelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          hintText: '0',
+          filled: fillColor != null,
+          fillColor: fillColor,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(
+              fillColor != null ? 14 : 4,
+            ),
+            borderSide: fillColor != null
+                ? BorderSide.none
+                : const BorderSide(),
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'সাইজ অনুযায়ী স্টক',
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+        Text(
+          title,
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            for (var i = 0; i < garmentSizes.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  key: ValueKey('size-stock-${garmentSizes[i]}'),
-                  controller: controllers[garmentSizes[i]],
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  textAlign: TextAlign.center,
-                  onChanged: (_) => onChanged?.call(),
-                  decoration: InputDecoration(
-                    labelText: garmentSizes[i],
-                    hintText: '0',
-                    filled: fillColor != null,
-                    fillColor: fillColor,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        fillColor != null ? 14 : 4,
-                      ),
-                      borderSide: fillColor != null
-                          ? BorderSide.none
-                          : const BorderSide(),
-                    ),
-                  ),
-                ),
-              ),
+        if (useWrap)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: activeSizes
+                .map((s) => SizedBox(width: 102, child: buildField(s)))
+                .toList(),
+          )
+        else
+          Row(
+            children: [
+              for (var i = 0; i < activeSizes.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: buildField(activeSizes[i])),
+              ],
             ],
-          ],
-        ),
+          ),
         const SizedBox(height: 6),
         Text(
           'মোট স্টক: ${PartnerFinanceService.toBn(total)}',

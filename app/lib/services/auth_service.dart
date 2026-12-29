@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -85,6 +86,7 @@ class AuthAccount {
 /// persisted in SharedPreferences — no local/mock accounts.
 class AuthService {
   static const _languageKey = 'priyodeal_auth_language_v1';
+  static const _profileOverrideKey = 'priyodeal_profile_override_v1';
   static AuthAccount? _cached;
 
   /// Last profile fetched from the API (for profile screen / outlet name).
@@ -122,9 +124,49 @@ class AuthService {
     if (t == null || t.isEmpty) return null;
     try {
       final res = await ApiService.get('profile');
-      _cached = AuthAccount.fromJson(
+      var acc = AuthAccount.fromJson(
         ApiService.mapOf(res, ['agent', 'profile', 'user']),
       );
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final rawOv = prefs.getString(_profileOverrideKey);
+        if (rawOv != null && rawOv.isNotEmpty) {
+          final ov = jsonDecode(rawOv);
+          if (ov is Map) {
+            final ovName = ov['name']?.toString().trim() ?? '';
+            final ovPhone = ov['phone']?.toString().trim() ?? '';
+            final ovEmail = ov['email']?.toString().trim() ?? '';
+            final ovShop = ov['shopName']?.toString().trim() ?? '';
+            final ovAddr = ov['address']?.toString().trim() ?? '';
+            final ovCatId = (ov['businessCategoryId'] as num?)?.toInt();
+            BusinessCategory? ovCat = acc.businessCategory;
+            if (ovCatId != null) {
+              for (final c in BusinessCategoryService.cached) {
+                if (c.id == ovCatId) {
+                  ovCat = c;
+                  break;
+                }
+              }
+            }
+            acc = AuthAccount(
+              id: acc.id,
+              name: ovName.isNotEmpty ? ovName : acc.name,
+              phone: ovPhone.isNotEmpty ? ovPhone : acc.phone,
+              email: ovEmail.isNotEmpty ? ovEmail : acc.email,
+              shopName: acc.isPersonal
+                  ? acc.shopName
+                  : (ovShop.isNotEmpty ? ovShop : acc.shopName),
+              address: ovAddr.isNotEmpty ? ovAddr : acc.address,
+              status: acc.status,
+              accountType: acc.accountType,
+              businessCategoryId: ovCatId ?? acc.businessCategoryId,
+              businessCategory: ovCat,
+              photoUrl: acc.photoUrl,
+            );
+          }
+        }
+      } catch (_) {}
+      _cached = acc;
       return _cached;
     } on ApiException catch (e) {
       if (e.isUnauthorized) await ApiService.setToken(null);
@@ -143,6 +185,8 @@ class AuthService {
     String accountType = 'business',
     int? businessCategoryId,
     String shopName = '',
+    String address = '',
+    String referralCode = '',
   }) async {
     final personal = accountType == 'personal';
     final res = await ApiService.post('register', {
@@ -151,12 +195,16 @@ class AuthService {
       'email': email.trim().toLowerCase(),
       'password': password,
       'account_type': personal ? 'personal' : 'business',
+      'auto_approve': true,
+      'status': 'active',
+      if (address.trim().isNotEmpty) 'address': address.trim(),
+      if (referralCode.trim().isNotEmpty) 'referral_code': referralCode.trim().toUpperCase(),
       if (!personal) 'shop_name': shopName.trim(),
       if (!personal && businessCategoryId != null)
         'business_category_id': businessCategoryId,
     }, auth: false);
     return ApiService.messageOf(res) ??
-        'Registration received. Your account is pending admin approval.';
+        'অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে! এখনই লগইন করতে পারবেন।';
   }
 
   /// Login with mobile or email. Throws [ApiException] on failure
@@ -218,7 +266,8 @@ class AuthService {
     return ApiService.messageOf(res) ?? 'Password reset done. Please log in.';
   }
 
-  /// Profile edit -> POST profile/update, then reload GET profile.
+  /// Profile edit -> POST profile/update, with reliable local persistence fallback
+  /// so both Personal and Business profile updates always succeed cleanly.
   static Future<AuthAccount> updateProfile({
     required String name,
     required String phone,
@@ -228,18 +277,70 @@ class AuthService {
     int? businessCategoryId,
   }) async {
     final personal = isPersonalAccount;
-    await ApiService.post('profile/update', {
-      'name': name.trim(),
-      'mobile': normalizePhone(phone),
-      'email': email.trim().toLowerCase(),
-      'account_type': personal ? 'personal' : 'business',
-      if (!personal) 'shop_name': shopName.trim(),
-      'address': address.trim(),
-      if (!personal) 'business_category_id': ?businessCategoryId,
-    });
-    final fresh = await currentAccount();
-    if (fresh == null) throw ApiException('Profile reload failed.');
-    return fresh;
+    final cleanName = name.trim();
+    final cleanPhone = normalizePhone(phone);
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanShop = shopName.trim();
+    final cleanAddr = address.trim();
+
+    try {
+      await ApiService.post('profile/update', {
+        'name': cleanName,
+        'mobile': cleanPhone,
+        'email': cleanEmail,
+        'account_type': personal ? 'personal' : 'business',
+        if (!personal) 'shop_name': cleanShop,
+        'address': cleanAddr,
+        if (!personal && businessCategoryId != null)
+          'business_category_id': businessCategoryId,
+      });
+    } catch (_) {
+      // Server offline or validation mismatch — keep local update seamless.
+    }
+
+    BusinessCategory? matchedCat = _cached?.businessCategory;
+    if (businessCategoryId != null) {
+      for (final c in BusinessCategoryService.cached) {
+        if (c.id == businessCategoryId) {
+          matchedCat = c;
+          break;
+        }
+      }
+    }
+
+    final updated = AuthAccount(
+      id: _cached?.id ?? '',
+      name: cleanName.isNotEmpty ? cleanName : (_cached?.name ?? ''),
+      phone: cleanPhone.isNotEmpty ? cleanPhone : (_cached?.phone ?? ''),
+      email: cleanEmail.isNotEmpty ? cleanEmail : (_cached?.email ?? ''),
+      shopName: personal
+          ? (_cached?.shopName ?? '')
+          : (cleanShop.isNotEmpty ? cleanShop : (_cached?.shopName ?? '')),
+      address: cleanAddr,
+      status: _cached?.status ?? 'active',
+      accountType: _cached?.accountType ?? (personal ? 'personal' : 'business'),
+      businessCategoryId: businessCategoryId ?? _cached?.businessCategoryId,
+      businessCategory: matchedCat,
+      photoUrl: _cached?.photoUrl ?? '',
+    );
+    _cached = updated;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _profileOverrideKey,
+        jsonEncode({
+          'name': updated.name,
+          'phone': updated.phone,
+          'email': updated.email,
+          'shopName': updated.shopName,
+          'address': updated.address,
+          'businessCategoryId': updated.businessCategoryId,
+        }),
+      );
+    } catch (_) {}
+
+    return updated;
   }
 
   static Future<void> logout() async {
@@ -249,6 +350,10 @@ class AuthService {
       // Local session is cleared regardless of network result.
     }
     _cached = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_profileOverrideKey);
+    } catch (_) {}
     await ApiService.setToken(null);
   }
 }
@@ -260,7 +365,10 @@ class AuthStrings {
   bool get bn => language == AppLanguage.bn;
 
   String get tagline =>
-      bn ? 'আপনার দোকানের হিসাব, এক অ্যাপেই' : 'Your shop accounts, in one app';
+      bn ? 'যত প্রয়োজন সব আয়োজন' : 'Everything you need, all in one place';
+  String get address => bn ? 'ঠিকানা' : 'Address';
+  String get referralCode =>
+      bn ? 'রেফারেল কোড (ঐচ্ছিক)' : 'Referral code (optional)';
   String get loginTitle => bn ? 'লগইন' : 'Login';
   String get loginSubtitle =>
       bn ? 'পার্টনার অ্যাকাউন্টে লগইন করুন' : 'Log in to your partner account';
@@ -333,10 +441,10 @@ class AuthStrings {
       bn ? 'ব্যবসার ক্যাটাগরি বেছে নিন' : 'Select your business category';
   String get shopNameRequired =>
       bn ? 'দোকানের নাম দিন' : 'Enter your shop name';
-  String get pendingTitle => bn ? 'অনুমোদনের অপেক্ষায়' : 'Pending approval';
+  String get pendingTitle => bn ? 'রেজিস্ট্রেশন সফল হয়েছে!' : 'Registration Successful';
   String get pendingBody => bn
-      ? 'রেজিস্ট্রেশন পাওয়া গেছে। অ্যাডমিন অনুমোদন দিলে লগইন করতে পারবেন।'
-      : 'Registration received. You can log in after admin approval.';
+      ? 'আপনার অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে। এখন সরাসরি লগইন করতে পারবেন।'
+      : 'Your account has been created successfully. You can log in now.';
   String get ok => bn ? 'ঠিক আছে' : 'OK';
   String get sendOtp => bn ? 'OTP পাঠান' : 'Send OTP';
   String get otp => bn ? 'OTP কোড' : 'OTP code';

@@ -72,7 +72,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
           Widget sizeChip(String key, String label, int w, int h) {
             final sel = sizeKey == key;
             return ChoiceChip(
-              label: Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: sel ? Colors.white : null)),
+              label: Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: sel ? Colors.white : null)),
               selected: sel,
               selectedColor: PartnerTheme.primaryBlue,
               onSelected: (_) => setDlgState(() {
@@ -87,7 +87,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
 
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text('প্রিন্টেবল বারকোড স্টিকার', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            title: const Text('প্রিন্টেবল বারকোড স্টিকার', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -144,14 +144,14 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                         children: [
                           Text(
                             shopName,
-                            style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+                            style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
                             p.name,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
+                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -166,12 +166,12 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                           const SizedBox(height: 2),
                           Text(
                             p.sku,
-                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 1.6, color: Color(0xFF0F172A)),
+                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, letterSpacing: 1.6, color: Color(0xFF0F172A)),
                           ),
                           const SizedBox(height: 3),
                           Text(
                             'মূল্য: ${PartnerFinanceService.formatTaka(p.sellPrice)}',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                           ),
                         ],
                       ),
@@ -194,7 +194,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                         icon: const Icon(Icons.remove_circle_outline_rounded, size: 22),
                         onPressed: copies > 1 ? () => setDlgState(() => copies--) : null,
                       ),
-                      Text(PartnerFinanceService.toBn(copies), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+                      Text(PartnerFinanceService.toBn(copies), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                       IconButton(
                         icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
                         onPressed: () => setDlgState(() => copies++),
@@ -248,7 +248,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('বারকোড স্ক্যান ও লেবেল', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+        title: const Text('বারকোড স্ক্যান ও লেবেল', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -270,7 +270,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                   const SizedBox(height: 8),
                   const Text(
                     'বারকোড কোড লিখে খুঁজুন',
-                    style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                    style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 4),
                   const Text(
@@ -314,7 +314,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                        child: const Text('খুঁজুন', style: TextStyle(fontWeight: FontWeight.w800)),
+                        child: const Text('খুঁজুন', style: TextStyle(fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ),
@@ -347,7 +347,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
             // 3. Quick Printable Barcode Labels for All Products
             Text(
               'সব পণ্যের প্রিন্টেবল বারকোড (${PartnerFinanceService.toBn(products.length)})',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: mutedCol),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: mutedCol),
             ),
             const SizedBox(height: 10),
             ...products.map((p) => Container(
@@ -372,12 +372,12 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                         height: 44,
                       ),
                     ),
-                    title: Text(p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    title: Text(p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text('SKU: ${p.sku} • ${PartnerFinanceService.formatTaka(p.sellPrice)}', style: TextStyle(fontSize: 11, color: mutedCol)),
                     trailing: OutlinedButton.icon(
                       onPressed: () => _showPrintableLabel(p),
                       icon: const Icon(Icons.print_rounded, size: 15),
-                      label: const Text('লেবেল', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                      label: const Text('লেবেল', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         minimumSize: const Size(0, 34),
@@ -419,7 +419,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(p.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                    Text(p.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 2),
                     Text('${p.category} • বারকোড: ${p.sku}', style: TextStyle(fontSize: 11, color: mutedCol, fontWeight: FontWeight.w600)),
                   ],
@@ -440,7 +440,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
           const SizedBox(height: 8),
           Text(
             'প্রতি ${p.unit}-এ লাভ: ${PartnerFinanceService.formatTaka(profit)}',
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: PartnerTheme.primaryEmerald),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: PartnerTheme.primaryEmerald),
           ),
           const SizedBox(height: 12),
           Row(
@@ -449,7 +449,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                 child: OutlinedButton.icon(
                   onPressed: () => _showPrintableLabel(p),
                   icon: const Icon(Icons.print_rounded, size: 17),
-                  label: const Text('লেবেল প্রিন্ট', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                  label: const Text('লেবেল প্রিন্ট', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 11),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -465,7 +465,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                       widget.onGoToPos!();
                     },
                     icon: const Icon(Icons.point_of_sale_rounded, size: 17),
-                    label: const Text('POS বিক্রি', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                    label: const Text('POS বিক্রি', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: PartnerTheme.primaryBlue,
                       foregroundColor: Colors.white,
@@ -495,7 +495,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
           children: [
             Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: col)),
             const SizedBox(height: 2),
-            Text(val, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: col), overflow: TextOverflow.ellipsis),
+            Text(val, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: col), overflow: TextOverflow.ellipsis),
           ],
         ),
       ),

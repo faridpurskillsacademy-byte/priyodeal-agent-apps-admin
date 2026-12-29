@@ -3,9 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import '../services/auth_service.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 import 'party_history_screen.dart';
 
@@ -28,16 +32,60 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  String _dueFilter = 'all'; // all, has_due, settled
   bool _groupSelectMode = false;
   final Set<String> _selectedIds = {};
+
+  Future<void> _exportParties(
+    List<BusinessParty> list, {
+    required bool isExcel,
+  }) async {
+    final rows = list.map((p) {
+      return [
+        p.name,
+        p.phone,
+        p.type == 'supplier' ? 'সাপ্লায়ার' : 'কাস্টমার',
+        PartnerFinanceService.formatTaka(p.dueBalance.abs()),
+      ];
+    }).toList();
+    try {
+      if (isExcel) {
+        await ReportExport.shareExcel(
+          title: 'দেনা-পাওনা তালিকা (${PartnerFinanceService.activeOutletName})',
+          subtitle:
+              'মোট পাবো: ${PartnerFinanceService.formatTaka(PartnerFinanceService.totalCustomerDues)} • মোট দেবো: ${PartnerFinanceService.formatTaka(PartnerFinanceService.totalSupplierPayables)}',
+          headers: const ['নাম', 'মোবাইল', 'ধরন', 'বাকি (৳)'],
+          rows: rows,
+        );
+      } else {
+        await ReportExport.sharePdf(
+          title: 'দেনা-পাওনা তালিকা (${PartnerFinanceService.activeOutletName})',
+          subtitle:
+              'মোট পাবো: ${PartnerFinanceService.formatTaka(PartnerFinanceService.totalCustomerDues)} • মোট দেবো: ${PartnerFinanceService.formatTaka(PartnerFinanceService.totalSupplierPayables)}',
+          headers: const ['নাম', 'মোবাইল', 'ধরন', 'বাকি (৳)'],
+          rows: rows,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('রিপোর্ট তৈরি করা যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    final isPersonal = AuthService.isPersonalAccount;
+    final tabLen = isPersonal ? 2 : 3;
     _tabController = TabController(
-      length: 3,
+      length: tabLen,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 2),
+      initialIndex: widget.initialTab.clamp(0, tabLen - 1),
     );
     _tabController.addListener(() {
       if (mounted) setState(() {});
@@ -71,60 +119,25 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
     if (added == true && mounted) setState(() {});
   }
 
-  void _settlePayment(BusinessParty party, bool isSupplier) {
-    final amtCtrl = TextEditingController(
-      text: party.dueBalance.abs().toStringAsFixed(0),
-    );
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          isSupplier ? '${party.name}-কে পরিশোধ' : '${party.name}-এর থেকে আদায়',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        content: TextField(
-          controller: amtCtrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'টাকার পরিমাণ (৳)',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('বাতিল'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-              if (amt <= 0) return;
-              final ok = await PartnerFinanceService.recordDuePayment(
-                partyId: party.id,
-                amount: amt,
-                isSupplierPayment: isSupplier,
-              );
-              if (ok && ctx.mounted) {
-                Navigator.pop(ctx);
-                setState(() {});
-              }
-            },
-            child: const Text('নিশ্চিত'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final qLow = _searchQuery.toLowerCase();
+
+    bool matchesDueFilter(BusinessParty p) {
+      if (_dueFilter == 'has_due') return p.dueBalance.abs() > 0;
+      if (_dueFilter == 'settled') return p.dueBalance.abs() == 0;
+      return true;
+    }
+
     final customers = PartnerFinanceService.parties
         .where(
           (p) =>
               p.type == 'customer' &&
+              matchesDueFilter(p) &&
               (p.name.toLowerCase().contains(qLow) ||
                   p.phone.contains(_searchQuery)),
         )
@@ -133,6 +146,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
         .where(
           (p) =>
               p.type == 'supplier' &&
+              matchesDueFilter(p) &&
               (p.name.toLowerCase().contains(qLow) ||
                   p.phone.contains(_searchQuery)),
         )
@@ -145,22 +159,89 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
         )
         .toList();
 
-    final fabLabel = _tabController.index == 0
-        ? 'নতুন কাস্টমার'
-        : (_tabController.index == 1 ? 'নতুন সাপ্লায়ার' : 'নতুন কর্মচারী');
+    final isPersonal = AuthService.isPersonalAccount;
+    final allCustomers = PartnerFinanceService.parties
+        .where((p) => p.type == 'customer')
+        .toList();
+    final allSuppliers = PartnerFinanceService.parties
+        .where((p) => p.type == 'supplier')
+        .toList();
+
+    double totalReceivable = 0;
+    double totalPayable = 0;
+    if (_tabController.index == 0) {
+      // কাস্টমার (বা পার্সোনাল 'পাবো' ট্যাব) — শুধু কাস্টমারের পাবো ও দেবো
+      totalReceivable = allCustomers
+          .where((p) => p.dueBalance > 0)
+          .fold(0.0, (s, p) => s + p.dueBalance);
+      totalPayable = allCustomers
+          .where((p) => p.dueBalance < 0)
+          .fold(0.0, (s, p) => s + p.dueBalance.abs());
+    } else if (_tabController.index == 1) {
+      // সাপ্লায়ার (বা পার্সোনাল 'দিবো' ট্যাব) — শুধু সাপ্লায়ারের পাবো ও দেবো
+      totalReceivable = allSuppliers
+          .where((p) => p.dueBalance > 0)
+          .fold(0.0, (s, p) => s + p.dueBalance);
+      totalPayable = allSuppliers
+          .where((p) => p.dueBalance < 0)
+          .fold(0.0, (s, p) => s + p.dueBalance.abs());
+    } else {
+      // কর্মচারী ট্যাব — শুধু কর্মচারীদের অগ্রিম (পাবো) ও বকেয়া বেতন (দেবো)
+      final now = DateTime.now();
+      for (final s in PartnerFinanceService.staffMembers) {
+        final nameLow = s.name.trim().toLowerCase();
+        final monthPays = PartnerFinanceService.transactions.where((t) {
+          if (t.timestamp.year != now.year || t.timestamp.month != now.month) {
+            return false;
+          }
+          final cLow = t.customerName.toLowerCase();
+          final nLow = t.note.toLowerCase();
+          final idMatch = t.partyId != null && t.partyId == s.id;
+          final textMatch = nameLow.isNotEmpty &&
+              (cLow.contains(nameLow) || nLow.contains(nameLow)) &&
+              (cLow.contains('বেতন') ||
+                  cLow.contains('অগ্রিম') ||
+                  nLow.contains('বেতন') ||
+                  nLow.contains('অগ্রিম') ||
+                  nLow.contains('salary'));
+          return idMatch || textMatch;
+        }).toList();
+        final paid = monthPays.fold(0.0, (sum, t) => sum + t.amount);
+        final adv = monthPays
+            .where((t) =>
+                t.customerName.contains('অগ্রিম') || t.note.contains('অগ্রিম'))
+            .fold(0.0, (sum, t) => sum + t.amount);
+        final due =
+            s.salary > 0 ? (s.salary - paid).clamp(0.0, double.infinity) : 0.0;
+        final extraAdv =
+            s.salary > 0 && paid > s.salary ? (paid - s.salary) : 0.0;
+        totalReceivable += adv > 0 ? adv : extraAdv;
+        totalPayable += due;
+      }
+      for (final p in PartnerFinanceService.parties
+          .where((p) => p.type == 'employee')) {
+        if (p.dueBalance > 0) {
+          totalReceivable += p.dueBalance;
+        } else if (p.dueBalance < 0) {
+          totalPayable += p.dueBalance.abs();
+        }
+      }
+    }
+
+    final activeParties = _tabController.index == 1 ? suppliers : customers;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'সদস্য লিস্ট',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+        title: Text(
+          isPersonal ? 'দেনা-পাওনা (পাবো / দিবো)' : 'দেনা-পাওনা ও সদস্য',
+          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
         actions: [
           if (_tabController.index == 0)
             IconButton(
               icon: Icon(
                 _groupSelectMode ? Icons.check_box : Icons.campaign_rounded,
-                color: PartnerTheme.dangerRose,
+                color: PartnerTheme.brandOrange,
               ),
               tooltip: 'গ্রুপ তাগাদা',
               onPressed: () =>
@@ -169,44 +250,239 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
-          labelColor: PartnerTheme.primaryIndigo,
-          indicatorColor: PartnerTheme.primaryIndigo,
+          labelColor: PartnerTheme.primaryBlue,
+          indicatorColor: PartnerTheme.primaryBlue,
           labelStyle: const TextStyle(
             fontSize: 12.5,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
           ),
-          tabs: [
-            Tab(
-              text:
-                  'কাস্টমার (${PartnerFinanceService.toBn(customers.length)})',
-            ),
-            Tab(
-              text:
-                  'সাপ্লায়ার (${PartnerFinanceService.toBn(suppliers.length)})',
-            ),
-            Tab(
-              text:
-                  'কর্মচারী (${PartnerFinanceService.toBn(employees.length)})',
-            ),
-          ],
+          tabs: isPersonal
+              ? [
+                  Tab(
+                    text:
+                        'পাবো (${PartnerFinanceService.toBn(customers.length)})',
+                  ),
+                  Tab(
+                    text:
+                        'দিবো (${PartnerFinanceService.toBn(suppliers.length)})',
+                  ),
+                ]
+              : [
+                  Tab(
+                    text:
+                        'কাস্টমার (${PartnerFinanceService.toBn(customers.length)})',
+                  ),
+                  Tab(
+                    text:
+                        'সাপ্লায়ার (${PartnerFinanceService.toBn(suppliers.length)})',
+                  ),
+                  Tab(
+                    text:
+                        'কর্মচারী (${PartnerFinanceService.toBn(employees.length)})',
+                  ),
+                ],
         ),
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Column(
+          // Top Summary Header: মোট পাবো | মোট দেবো (Blue & Orange Brand Style)
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: borderCol),
+            ),
+            child: Row(
               children: [
-                TextField(
-                  controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                  decoration: InputDecoration(
-                    hintText: 'নাম বা মোবাইল দিয়ে খুঁজুন...',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        PartnerFinanceService.formatTaka(totalReceivable),
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: PartnerTheme.brandOrange,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'মোট পাবো',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(width: 1, height: 38, color: borderCol),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        PartnerFinanceService.formatTaka(totalPayable),
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: PartnerTheme.primaryBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'মোট দেবো',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Rounded Pill Search Bar + Circular Filter Icon + Circular Download Icon
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        alignment: Alignment.center,
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: (v) =>
+                              setState(() => _searchQuery = v.trim()),
+                          style: const TextStyle(fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: 'খোঁজ (নাম বা মোবাইল)',
+                            hintStyle: TextStyle(fontSize: 13, color: mutedCol),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 20,
+                              color: PartnerTheme.primaryBlue,
+                            ),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close_rounded,
+                                        size: 17),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(vertical: 11),
+                          ),
+                        ),
+                      ),
                     ),
+                    const SizedBox(width: 8),
+                    // Circular Filter Button
+                    PopupMenuButton<String>(
+                      tooltip: 'ফিল্টার',
+                      initialValue: _dueFilter,
+                      onSelected: (v) => setState(() => _dueFilter = v),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'all', child: Text('সব সদস্য')),
+                        PopupMenuItem(
+                            value: 'has_due', child: Text('শুধু বাকি আছে')),
+                        PopupMenuItem(
+                            value: 'settled', child: Text('পরিশোধিত (৳ ০)')),
+                      ],
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: _dueFilter != 'all'
+                              ? PartnerTheme.primaryBlue.withValues(alpha: 0.14)
+                              : (isDark
+                                  ? const Color(0xFF1E293B)
+                                  : const Color(0xFFF1F5F9)),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.tune_rounded,
+                          size: 20,
+                          color: _dueFilter != 'all'
+                              ? PartnerTheme.primaryBlue
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Circular Download Button (PDF / Excel)
+                    PopupMenuButton<bool>(
+                      tooltip: 'রিপোর্ট ডাউনলোড',
+                      onSelected: (isExcel) =>
+                          _exportParties(activeParties, isExcel: isExcel),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: false,
+                          child: ListTile(
+                            leading: Icon(Icons.picture_as_pdf_outlined,
+                                color: PartnerTheme.brandOrange),
+                            title: Text('PDF ডাউনলোড'),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: true,
+                          child: ListTile(
+                            leading: Icon(Icons.table_chart_outlined,
+                                color: PartnerTheme.primaryBlue),
+                            title: Text('Excel ডাউনলোড'),
+                          ),
+                        ),
+                      ],
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFFF1F5F9),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.download_rounded,
+                          size: 20,
+                          color: PartnerTheme.primaryBlue,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  isPersonal
+                      ? (_tabController.index == 0
+                          ? 'মোট পাবো তালিকা: ${PartnerFinanceService.toBn(customers.length)} জন'
+                          : 'মোট দিবো তালিকা: ${PartnerFinanceService.toBn(suppliers.length)} জন')
+                      : (_tabController.index == 0
+                          ? 'মোট কাস্টমার: ${PartnerFinanceService.toBn(customers.length)} জন'
+                          : (_tabController.index == 1
+                              ? 'মোট সাপ্লায়ার: ${PartnerFinanceService.toBn(suppliers.length)} জন'
+                              : 'মোট কর্মচারী: ${PartnerFinanceService.toBn(employees.length)} জন')),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (_groupSelectMode && _tabController.index == 0) ...[
@@ -214,7 +490,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                   ElevatedButton.icon(
                     onPressed: () {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
+                        const SnackBar(
                           content: Text(
                             'SMS পাঠানোর API এখনো আসেনি (API pending)',
                           ),
@@ -226,7 +502,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                       'নির্বাচিত (${PartnerFinanceService.toBn(_selectedIds.length)}) জনে গ্রুপ তাগাদা SMS পাঠান',
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: PartnerTheme.dangerRose,
+                      backgroundColor: PartnerTheme.brandOrange,
                       minimumSize: const Size.fromHeight(40),
                     ),
                   ),
@@ -237,24 +513,26 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [
-                _buildPartyList(customers, false),
-                _buildPartyList(suppliers, true),
-                _buildEmployeeList(employees),
-              ],
+              children: isPersonal
+                  ? [
+                      _buildPartyList(customers, false),
+                      _buildPartyList(suppliers, true),
+                    ]
+                  : [
+                      _buildPartyList(customers, false),
+                      _buildPartyList(suppliers, true),
+                      _buildEmployeeList(employees),
+                    ],
             ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton(
         onPressed: _openAddMemberPage,
-        backgroundColor: PartnerTheme.primaryIndigo,
+        backgroundColor: PartnerTheme.brandOrange,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.person_add_alt_1_rounded),
-        label: Text(
-          fabLabel,
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
+        shape: const CircleBorder(),
+        child: const Icon(Icons.person_add_alt_1_rounded, size: 24),
       ),
     );
   }
@@ -325,7 +603,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                         Text(
                           p.name,
                           style: const TextStyle(
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             fontSize: 13.5,
                           ),
                         ),
@@ -339,128 +617,40 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                       ],
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        PartnerFinanceService.formatTaka(due),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: isSupplier
-                              ? const Color(0xFF0284C7)
-                              : PartnerTheme.dangerRose,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          InkWell(
-                            onTap: () async {
-                              final updated = await Navigator.push<bool>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => AddMemberScreen(
-                                    initialType: p.type,
-                                    existingParty: p,
-                                  ),
-                                ),
-                              );
-                              if (updated == true && mounted) setState(() {});
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: PartnerTheme.primaryBlue.withValues(
-                                  alpha: 0.12,
-                                ),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.edit_outlined,
-                                    size: 11,
-                                    color: PartnerTheme.primaryBlue,
-                                  ),
-                                  SizedBox(width: 2),
-                                  Text(
-                                    'এডিট',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: PartnerTheme.primaryBlue,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          Text(
+                            PartnerFinanceService.formatTaka(due),
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: isSupplier
+                                  ? PartnerTheme.primaryBlue
+                                  : PartnerTheme.brandOrange,
                             ),
                           ),
-                          if (due > 0) ...[
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () => _settlePayment(p, isSupplier),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: PartnerTheme.primaryEmerald.withValues(
-                                    alpha: 0.15,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  isSupplier ? 'পরিশোধ' : 'আদায়',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: PartnerTheme.primaryEmerald,
-                                  ),
-                                ),
-                              ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isSupplier ? 'দেবো' : 'পাবো',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: isSupplier
+                                  ? PartnerTheme.primaryBlue
+                                  : PartnerTheme.brandOrange,
                             ),
-                          ],
-                          if (!isSupplier && due > 0) ...[
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'SMS পাঠানোর API এখনো আসেনি (API pending)',
-                                    ),
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: PartnerTheme.warningAmber.withValues(
-                                    alpha: 0.16,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text(
-                                  'তাগাদা',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFFB45309),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ],
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: Colors.grey,
                       ),
                     ],
                   ),
@@ -471,6 +661,109 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
         );
       },
     );
+  }
+
+  Future<void> _openEmployeeWithPin(StaffMember s) async {
+    const pinKey = 'employee_access_pin_v1';
+    final prefs = await SharedPreferences.getInstance();
+    final savedPin = prefs.getString(pinKey);
+    if (!mounted) return;
+
+    final pinCtrl = TextEditingController();
+    String? errorMsg;
+    final isSetup = savedPin == null || savedPin.isEmpty;
+
+    final verified = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              const Icon(Icons.lock_outline_rounded, color: PartnerTheme.primaryBlue),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isSetup
+                      ? 'কর্মচারী প্রোফাইল পিন সেট করুন'
+                      : 'কর্মচারী প্রোফাইল পিন দিন',
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isSetup
+                    ? '${s.name}-এর প্রোফাইল সুরক্ষিত রাখতে ৪ সংখ্যার একটি পিন সেট করুন।'
+                    : '${s.name}-এর বেতন ও হিসাব দেখতে আপনার ৪ সংখ্যার পিন দিন।',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                autofocus: true,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                onChanged: (_) {
+                  if (errorMsg != null) setDlg(() => errorMsg = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'পিন নাম্বার',
+                  hintText: '৪ সংখ্যার পিন',
+                  errorText: errorMsg,
+                  prefixIcon: const Icon(Icons.pin_outlined, size: 18),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('বাতিল'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final entered = pinCtrl.text.trim();
+                if (entered.length < 4) {
+                  setDlg(() => errorMsg = 'কমপক্ষে ৪ সংখ্যার পিন দিন');
+                  return;
+                }
+                if (isSetup) {
+                  await prefs.setString(pinKey, entered);
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } else if (entered == savedPin) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  setDlg(() => errorMsg = 'ভুল পিন! আবার চেষ্টা করুন');
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: PartnerTheme.primaryBlue,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(isSetup ? 'পিন সেভ ও প্রবেশ' : 'প্রবেশ করুন'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+    if (verified != true || !mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EmployeePaymentScreen(employee: s),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   Widget _buildEmployeeList(List<StaffMember> list) {
@@ -492,15 +785,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
         return Card(
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => EmployeePaymentScreen(employee: s),
-                ),
-              );
-              if (mounted) setState(() {});
-            },
+            onTap: () => _openEmployeeWithPin(s),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
@@ -519,7 +804,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                             s.name.isNotEmpty ? s.name[0] : 'ক',
                             style: const TextStyle(
                               color: PartnerTheme.primaryEmerald,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                   ),
@@ -532,7 +817,7 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                           s.name,
                           style: const TextStyle(
                             fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -548,53 +833,23 @@ class _DenaPawnaScreenState extends State<DenaPawnaScreen>
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
+                      horizontal: 9,
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: PartnerTheme.primaryEmerald.withValues(
-                        alpha: 0.12,
-                      ),
+                      color: PartnerTheme.primaryBlue.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       s.role,
                       style: const TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: PartnerTheme.primaryEmerald,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  InkWell(
-                    onTap: () async {
-                      final updated = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AddMemberScreen(
-                            initialType: 'employee',
-                            existingEmployee: s,
-                          ),
-                        ),
-                      );
-                      if (updated == true && mounted) setState(() {});
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.edit_outlined,
-                        size: 16,
+                        fontWeight: FontWeight.w600,
                         color: PartnerTheme.primaryBlue,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 2),
+                  const SizedBox(width: 4),
                   const Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
@@ -677,7 +932,7 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
           children: [
             const Text(
               'প্রোফাইল ছবি যুক্ত করুন',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 16),
             Row(
@@ -772,8 +1027,9 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
       if (phoneMatch != null) _phoneCtrl.text = phoneMatch.group(0)!;
       final addrMatch = RegExp(r'ঠিকানা:\s*([^•]+)')
           .firstMatch(s.permissionsSummary);
-      if (addrMatch != null)
+      if (addrMatch != null) {
         _addressCtrl.text = addrMatch.group(1)?.trim() ?? '';
+      }
       final salMatch = RegExp(r'স্যালারি:\s*৳?\s*([0-9০-৯,]+)')
           .firstMatch(s.permissionsSummary);
       if (salMatch != null) {
@@ -916,7 +1172,7 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
       appBar: AppBar(
         title: Text(
           widget.isEditMode ? 'সদস্যের তথ্য এডিট করুন' : 'নতুন সদস্য যোগ করুন',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
       body: Form(
@@ -986,8 +1242,8 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
               ),
               const SizedBox(height: 10),
 
-              // Member Type Dropdown (only when adding a new member)
-              if (!widget.isEditMode) ...[
+              // Member Type Dropdown (only for Business accounts when adding a new member)
+              if (!widget.isEditMode && !AuthService.isPersonalAccount) ...[
                 Container(
                   decoration: BoxDecoration(
                     color: cardBg,
@@ -1037,7 +1293,7 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
                 ),
                 child: Column(
                   children: [
-                    if (_type == 'supplier') ...[
+                    if (_type == 'supplier' && !AuthService.isPersonalAccount) ...[
                       TextFormField(
                         controller: _companyCtrl,
                         autofocus: true,
@@ -1064,9 +1320,11 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
                     ],
                     TextFormField(
                       controller: _nameCtrl,
-                      autofocus: _type != 'supplier',
+                      autofocus:
+                          _type != 'supplier' || AuthService.isPersonalAccount,
                       decoration: InputDecoration(
-                        labelText: _type == 'supplier'
+                        labelText: (_type == 'supplier' &&
+                                !AuthService.isPersonalAccount)
                             ? 'সাপ্লায়ারের নাম'
                             : 'নাম *',
                         prefixIcon: const Icon(
@@ -1080,7 +1338,8 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
                         ),
                       ),
                       validator: (v) =>
-                          (_type != 'supplier' &&
+                          ((_type != 'supplier' ||
+                                  AuthService.isPersonalAccount) &&
                               (v == null || v.trim().isEmpty))
                           ? 'নাম লিখুন'
                           : null,
@@ -1199,7 +1458,7 @@ class _AddMemberScreenState extends State<AddMemberScreen> {
                   widget.isEditMode ? 'আপডেট' : 'সংরক্ষণ করুন',
                   style: const TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -1236,8 +1495,16 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
   final _amtCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   String _accType = 'cash';
-  bool _showHistory = false; // Hidden by default; revealed on tapping রিপোর্ট
+  String _paymentKind = 'salary'; // salary | advance
+  String _periodMode = 'month'; // month | year (ONLY Month & Year)
+  DateTime _anchor = DateTime.now();
+  bool _showHistory = true;
   bool _saving = false;
+
+  static const List<String> _bnMonths = [
+    'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+    'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+  ];
 
   @override
   void dispose() {
@@ -1246,12 +1513,277 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
     super.dispose();
   }
 
+  double get _monthlySalary {
+    final salMatch = RegExp(r'স্যালারি:\s*৳?\s*([0-9০-৯,]+)')
+        .firstMatch(widget.employee.permissionsSummary);
+    if (salMatch == null) return 0.0;
+    const bn = '০১২৩৪৫৬৭৮৯';
+    final raw = salMatch.group(1)!.replaceAll(',', '').split('').map((ch) {
+      final i = bn.indexOf(ch);
+      return i != -1 ? i.toString() : ch;
+    }).join();
+    return double.tryParse(raw) ?? 0.0;
+  }
+
+  String _bnYear(int year) {
+    const en = '0123456789';
+    const bn = '০১২৩৪৫৬৭৮৯';
+    final s = year.toString();
+    final buf = StringBuffer();
+    for (final ch in s.split('')) {
+      final idx = en.indexOf(ch);
+      buf.write(idx == -1 ? ch : bn[idx]);
+    }
+    return buf.toString();
+  }
+
+  String get _periodLabel => _periodMode == 'month'
+      ? '${_bnMonths[_anchor.month - 1]} ${_bnYear(_anchor.year)}'
+      : '${_bnYear(_anchor.year)} সাল';
+
+  String? _selectedPayAccountId;
+
+  List<dynamic> get _matchingPayAccounts =>
+      PartnerFinanceService.accounts.where((a) => a.type == _accType).toList();
+
+  void _stepAnchor(int dir) {
+    setState(() {
+      if (_periodMode == 'month') {
+        _anchor = DateTime(_anchor.year, _anchor.month + dir, 1);
+      } else {
+        _anchor = DateTime(_anchor.year + dir, 1, 1);
+      }
+    });
+  }
+
   List<LedgerTransaction> get _employeePayments {
     final nameLow = widget.employee.name.toLowerCase();
     return PartnerFinanceService.transactions.where((t) {
-      return t.customerName.toLowerCase().contains(nameLow) ||
+      final nameMatch = t.customerName.toLowerCase().contains(nameLow) ||
           t.note.toLowerCase().contains(nameLow);
-    }).toList();
+      if (!nameMatch) return false;
+      if (_periodMode == 'month') {
+        return t.timestamp.year == _anchor.year &&
+            t.timestamp.month == _anchor.month;
+      }
+      return t.timestamp.year == _anchor.year;
+    }).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+
+  Future<void> _exportEmployeeReport(
+    List<LedgerTransaction> history,
+    double totalSalary,
+    double advanceAmt,
+    double dueAmt,
+    double totalPaid, {
+    required bool isExcel,
+  }) async {
+    try {
+      final title = '${widget.employee.name} — বেতন রিপোর্ট ($_periodLabel)';
+      final headers = ['আইডি', 'ধরণ / বিবরণ', 'মাধ্যম', 'তারিখ', 'টাকা'];
+      final rows = history
+          .map((t) => [
+                t.id,
+                t.note.isEmpty ? t.customerName : t.note,
+                PartnerFinanceService.accountTypeLabel(t.accountType),
+                PartnerFinanceService.formatBnDateTime(t.timestamp),
+                PartnerFinanceService.formatTaka(t.amount),
+              ])
+          .toList();
+      final totals = [
+        'মোট বেতন: ${PartnerFinanceService.formatTaka(totalSalary)}',
+        'অগ্রিম: ${PartnerFinanceService.formatTaka(advanceAmt)}',
+        'বকেয়া: ${PartnerFinanceService.formatTaka(dueAmt)}',
+        'মোট পরিশোধিত: ${PartnerFinanceService.formatTaka(totalPaid)}',
+      ];
+      if (isExcel) {
+        await ReportExport.shareExcel(
+          title: title,
+          headers: headers,
+          rows: rows,
+          totals: totals,
+          filePrefix: 'employee-salary',
+        );
+      } else {
+        await ReportExport.sharePdf(
+          title: title,
+          subtitle: '${widget.employee.role} • মোট এন্ট্রি: ${PartnerFinanceService.toBn(history.length)}টি',
+          headers: headers,
+          rows: rows,
+          totals: totals,
+          filePrefix: 'employee-salary',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('রিপোর্ট তৈরি করা যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showSalaryVoucher({
+    required double paidAmt,
+    required bool isAdvance,
+    required double periodSalary,
+    required double totalPaidNow,
+    required double dueNow,
+    required String note,
+  }) async {
+    final now = DateTime.now();
+    final voucherId = 'SAL-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final dateStr = PartnerFinanceService.formatBnDateTime(now);
+    final kindLabel = isAdvance ? 'অগ্রিম বেতন' : 'বেতন পরিশোধ';
+    final shareText = [
+      'লেনদেনটি রেকর্ড করা হয়েছে।',
+      'ভাউচার আইডি: $voucherId',
+      'তারিখ: $dateStr',
+      'কর্মচারী: ${widget.employee.name} (${widget.employee.role})',
+      '--------------------',
+      'মোট বেতন ($_periodLabel): ${PartnerFinanceService.formatTaka(periodSalary)}',
+      '$kindLabel: ${PartnerFinanceService.formatTaka(paidAmt)}',
+      'মোট পরিশোধিত: ${PartnerFinanceService.formatTaka(totalPaidNow)}',
+      'বকেয়া বেতন: ${PartnerFinanceService.formatTaka(dueNow)}',
+      if (note.isNotEmpty) 'বিবরণ: $note',
+    ].join('\n');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: PartnerTheme.primaryEmerald.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.check_circle_rounded,
+                      color: PartnerTheme.primaryEmerald,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'বেতন ভাউচার',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          'ID: $voucherId • $dateStr',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: PartnerTheme.primaryBlue,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              Text(
+                '${widget.employee.name} (${widget.employee.role})',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 10),
+              _empVoucherRow('মোট বেতন ($_periodLabel)', PartnerFinanceService.formatTaka(periodSalary)),
+              _empVoucherRow(kindLabel, PartnerFinanceService.formatTaka(paidAmt), color: PartnerTheme.primaryEmerald),
+              _empVoucherRow('মোট পরিশোধিত', PartnerFinanceService.formatTaka(totalPaidNow)),
+              _empVoucherRow('বকেয়া বেতন', PartnerFinanceService.formatTaka(dueNow), color: PartnerTheme.dangerRose, bold: true),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => SharePlus.instance.share(
+                        ShareParams(text: shareText, subject: 'বেতন ভাউচার - ${widget.employee.name}'),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: PartnerTheme.primaryEmerald,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.share_rounded, size: 17),
+                      label: const Text('শেয়ার করুন', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await ReportExport.sharePdf(
+                          title: 'বেতন ভাউচার ($voucherId)',
+                          subtitle: '${widget.employee.name} • $dateStr',
+                          headers: ['বিবরণ', 'টাকা'],
+                          rows: [
+                            ['মোট বেতন ($_periodLabel)', PartnerFinanceService.formatTaka(periodSalary)],
+                            [kindLabel, PartnerFinanceService.formatTaka(paidAmt)],
+                            ['মোট পরিশোধিত', PartnerFinanceService.formatTaka(totalPaidNow)],
+                            ['বকেয়া বেতন', PartnerFinanceService.formatTaka(dueNow)],
+                          ],
+                          filePrefix: 'salary-voucher-$voucherId',
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: PartnerTheme.primaryBlue,
+                        side: const BorderSide(color: PartnerTheme.primaryBlue),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                      label: const Text('PDF ভাউচার', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _empVoucherRow(String label, String val, {Color? color, bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.w600 : FontWeight.w600)),
+          Text(
+            val,
+            style: TextStyle(
+              fontSize: bold ? 14.5 : 13,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _payEmployee() async {
@@ -1260,13 +1792,21 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
 
     setState(() => _saving = true);
     final note = _noteCtrl.text.trim();
+    final isAdv = _paymentKind == 'advance';
     final ok = await PartnerFinanceService.addExpense(
-      title: '${widget.employee.name} (বেতন/পেমেন্ট)',
+      title: isAdv
+          ? '${widget.employee.name} (অগ্রিম বেতন)'
+          : '${widget.employee.name} (বেতন/পেমেন্ট)',
       amount: amt,
       accountType: _accType,
+      accountId: (_accType == 'bank' || _accType == 'mfs')
+          ? _selectedPayAccountId
+          : null,
       note: note.isEmpty
-          ? 'কর্মচারী বেতন/পেমেন্ট: ${widget.employee.name}'
-          : note,
+          ? (isAdv
+              ? 'কর্মচারী অগ্রিম বেতন: ${widget.employee.name}'
+              : 'কর্মচারী বেতন/পেমেন্ট: ${widget.employee.name}')
+          : (isAdv ? 'অগ্রিম: $note' : note),
     );
 
     if (!mounted) return;
@@ -1277,13 +1817,20 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
     _amtCtrl.clear();
     _noteCtrl.clear();
     setState(() => _saving = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${widget.employee.name}-কে ${PartnerFinanceService.formatTaka(amt)} পেমেন্ট সংরক্ষণ হয়েছে!',
-        ),
-        backgroundColor: PartnerTheme.primaryEmerald,
-      ),
+
+    final periodSalary =
+        _periodMode == 'year' ? _monthlySalary * 12 : _monthlySalary;
+    final totalPaidNow = _employeePayments.fold(0.0, (s, t) => s + t.amount);
+    final dueNow = periodSalary > 0
+        ? (periodSalary - totalPaidNow).clamp(0.0, double.infinity)
+        : 0.0;
+    await _showSalaryVoucher(
+      paidAmt: amt,
+      isAdvance: isAdv,
+      periodSalary: periodSalary,
+      totalPaidNow: totalPaidNow,
+      dueNow: dueNow,
+      note: note,
     );
   }
 
@@ -1300,7 +1847,20 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
         : const Color(0xFFF5F7FB);
 
     final history = _employeePayments;
+    final periodSalary =
+        _periodMode == 'year' ? _monthlySalary * 12 : _monthlySalary;
     final totalPaid = history.fold(0.0, (s, t) => s + t.amount);
+    final advancePaid = history
+        .where((t) =>
+            t.customerName.contains('অগ্রিম') || t.note.contains('অগ্রিম'))
+        .fold(0.0, (s, t) => s + t.amount);
+    final dueSalary = periodSalary > 0
+        ? (periodSalary - totalPaid).clamp(0.0, double.infinity)
+        : 0.0;
+    final extraAdvance = periodSalary > 0 && totalPaid > periodSalary
+        ? (totalPaid - periodSalary)
+        : 0.0;
+    final displayAdvance = advancePaid > 0 ? advancePaid : extraAdvance;
     final amtVal = double.tryParse(_amtCtrl.text.trim()) ?? 0;
 
     return Scaffold(
@@ -1313,7 +1873,7 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
               widget.employee.name,
               style: const TextStyle(
                 fontSize: 15.5,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
               ),
             ),
             Text(
@@ -1323,38 +1883,58 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: TextButton.icon(
-              onPressed: () => setState(() => _showHistory = !_showHistory),
-              icon: Icon(
-                _showHistory
-                    ? Icons.visibility_off_outlined
-                    : Icons.assessment_outlined,
-                size: 17,
-                color: PartnerTheme.primaryIndigo,
-              ),
-              label: const Text(
-                'রিপোর্ট',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: PartnerTheme.primaryIndigo,
-                ),
-              ),
-              style: TextButton.styleFrom(
-                backgroundColor: PartnerTheme.primaryIndigo.withValues(
-                  alpha: 0.1,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
+          IconButton(
+            tooltip: 'PDF ডাউনলোড',
+            icon: const Icon(Icons.picture_as_pdf_outlined, color: PartnerTheme.dangerRose),
+            onPressed: () => _exportEmployeeReport(
+              history,
+              periodSalary,
+              displayAdvance,
+              dueSalary,
+              totalPaid,
+              isExcel: false,
             ),
+          ),
+          IconButton(
+            tooltip: 'Excel ডাউনলোড',
+            icon: const Icon(Icons.table_chart_outlined, color: PartnerTheme.primaryEmerald),
+            onPressed: () => _exportEmployeeReport(
+              history,
+              periodSalary,
+              displayAdvance,
+              dueSalary,
+              totalPaid,
+              isExcel: true,
+            ),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (v) async {
+              if (v == 'edit') {
+                final updated = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AddMemberScreen(
+                      initialType: 'employee',
+                      existingEmployee: widget.employee,
+                    ),
+                  ),
+                );
+                if (updated == true && mounted) setState(() {});
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'edit',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_outlined, size: 18, color: PartnerTheme.primaryBlue),
+                    SizedBox(width: 8),
+                    Text('এডিট করুন', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1364,65 +1944,140 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: Column(
               children: [
-                // Summary Strip
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: borderCol),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'মোট পেমেন্ট করা হয়েছে',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: mutedCol,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            PartnerFinanceService.formatTaka(totalPaid),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: PartnerTheme.primaryEmerald,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
+                // Month & Year Filter ONLY (মাস | বছর + < > stepper)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                         decoration: BoxDecoration(
-                          color: PartnerTheme.primaryIndigo.withValues(
-                            alpha: 0.1,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
+                          color: PartnerTheme.primaryBlue,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(
-                          '${PartnerFinanceService.toBn(history.length)}টি পেমেন্ট',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: PartnerTheme.primaryIndigo,
-                          ),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _stepAnchor(-1),
+                              icon: const Icon(Icons.chevron_left_rounded, color: Colors.white, size: 22),
+                            ),
+                            Expanded(
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (_periodMode == 'month') ...[
+                                    DropdownButtonHideUnderline(
+                                      child: DropdownButton<int>(
+                                        value: _anchor.month,
+                                        dropdownColor: PartnerTheme.primaryBlue,
+                                        icon: const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          color: Colors.white70,
+                                          size: 16,
+                                        ),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        isDense: true,
+                                        items: List.generate(
+                                          12,
+                                          (i) => DropdownMenuItem<int>(
+                                            value: i + 1,
+                                            child: Text(_bnMonths[i]),
+                                          ),
+                                        ),
+                                        onChanged: (m) {
+                                          if (m != null) {
+                                            setState(() => _anchor = DateTime(_anchor.year, m, 1));
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  DropdownButtonHideUnderline(
+                                    child: DropdownButton<int>(
+                                      value: _anchor.year,
+                                      dropdownColor: PartnerTheme.primaryBlue,
+                                      icon: const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        color: Colors.white70,
+                                        size: 16,
+                                      ),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      isDense: true,
+                                      items: List.generate(7, (i) => DateTime.now().year - 4 + i)
+                                          .map(
+                                            (y) => DropdownMenuItem<int>(
+                                              value: y,
+                                              child: Text(_bnYear(y)),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (y) {
+                                        if (y != null) {
+                                          setState(() => _anchor = DateTime(y, _anchor.month, 1));
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _stepAnchor(1),
+                              icon: const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 22),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(
+                        'মাস',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _periodMode == 'month' ? Colors.white : null,
+                        ),
+                      ),
+                      selected: _periodMode == 'month',
+                      selectedColor: PartnerTheme.primaryBlue,
+                      onSelected: (_) => setState(() {
+                        _periodMode = 'month';
+                        _anchor = DateTime.now();
+                      }),
+                    ),
+                    const SizedBox(width: 4),
+                    ChoiceChip(
+                      label: Text(
+                        'বছর',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _periodMode == 'year' ? Colors.white : null,
+                        ),
+                      ),
+                      selected: _periodMode == 'year',
+                      selectedColor: PartnerTheme.primaryBlue,
+                      onSelected: (_) => setState(() {
+                        _periodMode = 'year';
+                        _anchor = DateTime.now();
+                      }),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // Payment Entry Box
+                // Summary Strip: মোট বেতন | অগ্রিম | বকেয়া + মোট পরিশোধিত
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -1435,70 +2090,287 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
                       Row(
                         children: [
                           Expanded(
-                            child: TextField(
-                              controller: _amtCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'মোট বেতন',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: mutedCol,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                              onChanged: (_) => setState(() {}),
-                              decoration: InputDecoration(
-                                labelText: 'পেমেন্ট পরিমাণ (৳)',
-                                prefixText: '৳ ',
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                isDense: true,
+                                const SizedBox(height: 2),
+                                Text(
+                                  PartnerFinanceService.formatTaka(periodSalary),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: PartnerTheme.primaryBlue,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'অগ্রিম',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: mutedCol,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  PartnerFinanceService.formatTaka(displayAdvance),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: PartnerTheme.warningAmber,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  'বকেয়া',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: mutedCol,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  PartnerFinanceService.formatTaka(dueSalary),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: PartnerTheme.dangerRose,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      Divider(height: 16, color: borderCol),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'মোট পরিশোধিত: ${PartnerFinanceService.formatTaka(totalPaid)}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: PartnerTheme.primaryEmerald,
+                            ),
+                          ),
+                          Text(
+                            '${PartnerFinanceService.toBn(history.length)}টি পেমেন্ট',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: PartnerTheme.primaryBlue,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Payment Entry Box (বেতন পরিশোধ | অগ্রিম বেতন)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: borderCol),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Center(
+                                child: Text(
+                                  'বেতন পরিশোধ',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
                               ),
+                              selected: _paymentKind == 'salary',
+                              selectedColor: PartnerTheme.primaryBlue.withValues(alpha: 0.16),
+                              onSelected: (_) => setState(() => _paymentKind = 'salary'),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _accType,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                labelText: 'মাধ্যম',
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                            child: ChoiceChip(
+                              label: const Center(
+                                child: Text(
+                                  'অগ্রিম বেতন',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
-                                isDense: true,
                               ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'cash',
-                                  child: Text(
-                                    'ক্যাশ',
-                                    style: TextStyle(fontSize: 12.5),
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'bank',
-                                  child: Text(
-                                    'ব্যাংক',
-                                    style: TextStyle(fontSize: 12.5),
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'mfs',
-                                  child: Text(
-                                    'বিকাশ / নগদ',
-                                    style: TextStyle(fontSize: 12.5),
-                                  ),
-                                ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) setState(() => _accType = v);
-                              },
+                              selected: _paymentKind == 'advance',
+                              selectedColor: PartnerTheme.warningAmber.withValues(alpha: 0.18),
+                              onSelected: (_) => setState(() => _paymentKind = 'advance'),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
                       TextField(
+                        controller: _amtCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: 'পরিমাণ (৳)',
+                          prefixText: '৳ ',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: _accType,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'মাধ্যম',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'cash',
+                            child: Text(
+                              'ক্যাশ',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'bank',
+                            child: Text(
+                              'ব্যাংক',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'mfs',
+                            child: Text(
+                              'বিকাশ / নগদ',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _accType = v;
+                              final accs = _matchingPayAccounts;
+                              _selectedPayAccountId = accs.isNotEmpty
+                                  ? accs.first.id as String?
+                                  : null;
+                            });
+                          }
+                        },
+                      ),
+                      if (_accType == 'bank' || _accType == 'mfs') ...[
+                        const SizedBox(height: 10),
+                        Builder(
+                          builder: (_) {
+                            final accs = _matchingPayAccounts;
+                            if (accs.isEmpty) {
+                              return Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: PartnerTheme.brandOrange.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  _accType == 'bank'
+                                      ? 'কোনো ব্যাংক অ্যাকাউন্ট যুক্ত নেই — ব্যাংক ও MFS থেকে যুক্ত করুন'
+                                      : 'কোনো মোবাইল ব্যাংকিং নাম্বার যুক্ত নেই — ব্যাংক ও MFS থেকে যুক্ত করুন',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: PartnerTheme.brandOrange,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              );
+                            }
+                            final curVal = accs.any((a) => a.id == _selectedPayAccountId)
+                                ? _selectedPayAccountId
+                                : accs.first.id as String;
+                            return DropdownButtonFormField<String>(
+                              key: ValueKey('emp_acc_${_accType}_$curVal'),
+                              initialValue: curVal,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: _accType == 'bank'
+                                    ? 'প্রতিষ্ঠানের ব্যাংক অ্যাকাউন্ট নির্বাচন করুন'
+                                    : 'মোবাইল ব্যাংকিং নাম্বার নির্বাচন করুন',
+                                prefixIcon: Icon(
+                                  _accType == 'bank'
+                                      ? Icons.account_balance_outlined
+                                      : Icons.phone_android_rounded,
+                                  size: 18,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                isDense: true,
+                              ),
+                              items: accs.map((a) {
+                                final numStr = (a.accountNumber != null &&
+                                        '${a.accountNumber}'.trim().isNotEmpty)
+                                    ? ' (${a.accountNumber})'
+                                    : '';
+                                final balStr = PartnerFinanceService.formatTaka(
+                                    (a.balance as double?) ?? 0);
+                                return DropdownMenuItem<String>(
+                                  value: a.id as String,
+                                  child: Text(
+                                    '${a.name}$numStr • $balStr',
+                                    style: const TextStyle(fontSize: 12.5),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedPayAccountId = v);
+                                }
+                              },
+                            );
+                          },
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      TextField(
                         controller: _noteCtrl,
                         decoration: InputDecoration(
-                          labelText: 'বিবরণ (যেমন: ডিসেম্বর মাসের বেতন)',
+                          labelText: 'নোট',
+                          hintText: 'যেমন: ডিসেম্বর মাসের বেতন',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -1517,7 +2389,7 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
                             'পেমেন্ট নিশ্চিত করুন',
                             style: TextStyle(
                               fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           style: ElevatedButton.styleFrom(
@@ -1618,7 +2490,7 @@ class _EmployeePaymentScreenState extends State<EmployeePaymentScreen> {
                               PartnerFinanceService.formatTaka(t.amount),
                               style: const TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: PartnerTheme.primaryEmerald,
                               ),
                             ),

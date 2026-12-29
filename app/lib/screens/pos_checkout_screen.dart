@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/calc.dart';
@@ -7,7 +8,6 @@ import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_image_thumb.dart';
 import '../widgets/account_picker_sheet.dart';
-import '../widgets/customer_search_picker_screen.dart';
 
 class PosCheckoutScreen extends StatefulWidget {
   final Map<String, int> cart;
@@ -23,6 +23,9 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
   final Map<String, double> _customSellPrices = {};
 
   String _selectedCustomerId = 'walking';
+  bool _customerPickerExpanded = false;
+  final TextEditingController _custSearchCtrl = TextEditingController();
+  String _custSearchQuery = '';
   bool _showDiscount = false;
   bool _isPercentDiscount = false; // false = ৳, true = %
   bool _showDeliveryCharge = false;
@@ -149,7 +152,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(size != null ? '${p.name} (সাইজ $size)' : p.name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+        title: Text(size != null ? '${p.name} (সাইজ $size)' : p.name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -195,17 +198,85 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
     );
   }
 
-  Future<void> _openCustomerSearchPicker() async {
-    final pickedId = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CustomerSearchPickerScreen(
-          selectedCustomerId: _selectedCustomerId,
-        ),
-      ),
-    );
-    if (pickedId != null && mounted) {
-      setState(() => _selectedCustomerId = pickedId);
+  @override
+  void dispose() {
+    _custSearchCtrl.dispose();
+    _discountCtrl.dispose();
+    _deliveryChargeCtrl.dispose();
+    _paidCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickFromPhonebook() async {
+    try {
+      final perm = await FlutterContacts.permissions.request(PermissionType.read);
+      if (perm != PermissionStatus.granted && perm != PermissionStatus.limited) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('ফোনবুক অ্যাক্সেসের অনুমতি প্রয়োজন')),
+          );
+        }
+        return;
+      }
+      final picked = await FlutterContacts.native.showPicker();
+      if (picked == null || !mounted) return;
+      final contact = (picked.id != null && picked.id!.isNotEmpty)
+          ? (await FlutterContacts.get(
+                picked.id!,
+                properties: {ContactProperty.name, ContactProperty.phone},
+              ) ??
+              picked)
+          : picked;
+      if (!mounted) return;
+      final name = (contact.displayName ?? '').trim();
+      final rawPhone = contact.phones.isNotEmpty
+          ? contact.phones.first.number.replaceAll(RegExp(r'[^0-9]'), '')
+          : '';
+      final phone = rawPhone.length > 11
+          ? rawPhone.substring(rawPhone.length - 11)
+          : rawPhone;
+      if (name.isEmpty && phone.isEmpty) return;
+
+      final existing = PartnerFinanceService.parties.where(
+        (p) =>
+            p.type == 'customer' &&
+            ((phone.isNotEmpty && p.phone.contains(phone)) ||
+                (name.isNotEmpty && p.name.toLowerCase() == name.toLowerCase())),
+      );
+      if (existing.isNotEmpty) {
+        setState(() {
+          _selectedCustomerId = existing.first.id;
+          _customerPickerExpanded = false;
+        });
+        return;
+      }
+
+      final beforeIds = PartnerFinanceService.parties
+          .where((p) => p.type == 'customer')
+          .map((p) => p.id)
+          .toSet();
+      await PartnerFinanceService.addParty(
+        type: 'customer',
+        name: name.isNotEmpty ? name : phone,
+        phone: phone,
+      );
+      if (!mounted) return;
+      final latest = PartnerFinanceService.parties
+          .where((p) => p.type == 'customer')
+          .toList();
+      final added = latest.where((p) => !beforeIds.contains(p.id)).firstOrNull;
+      if (added != null) {
+        setState(() {
+          _selectedCustomerId = added.id;
+          _customerPickerExpanded = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ফোনবুক থেকে কন্টাক্ট নেওয়া যায়নি')),
+        );
+      }
     }
   }
 
@@ -216,7 +287,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('নতুন কাস্টমার যোগ', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        title: const Text('নতুন কাস্টমার যোগ', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -291,7 +362,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_step == 0 ? 'কার্টের পণ্য তালিকা' : 'ক্রেতা ও বিল চেকআউট', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            Text(_step == 0 ? 'কার্টের পণ্য তালিকা' : 'ক্রেতা ও বিল চেকআউট', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             Text('${PartnerFinanceService.toBn(totalItems)}টি পণ্য • ${PartnerFinanceService.activeOutletName}', style: TextStyle(fontSize: 10.5, color: mutedCol)),
           ],
         ),
@@ -364,7 +435,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(lineSize != null ? '${p.name} (সাইজ $lineSize)' : p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                Text(lineSize != null ? '${p.name} (সাইজ $lineSize)' : p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
                                 const SizedBox(height: 3),
                                 Row(
                                   children: [
@@ -374,7 +445,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                   ],
                                 ),
                                 const SizedBox(height: 2),
-                                Text('মোট: ${PartnerFinanceService.formatTaka(lineTot)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: PartnerTheme.primaryBlue)),
+                                Text('মোট: ${PartnerFinanceService.formatTaka(lineTot)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PartnerTheme.primaryBlue)),
                               ],
                             ),
                           ),
@@ -405,7 +476,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                                      child: Text(PartnerFinanceService.toBn(e.value), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
+                                      child: Text(PartnerFinanceService.toBn(e.value), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                                     ),
                                     InkWell(
                                       onTap: () => _adjustQty(p, 1, size: lineSize),
@@ -435,7 +506,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. Clean Customer Search Bar Card (opens Full-Screen Customer Search + Phonebook)
+                    // 1. Same-Page Customer Picker + Phonebook + Quick Add (No Page Navigation!)
                     Builder(
                       builder: (_) {
                         final selectedCust = _selectedCustomerId == 'walking'
@@ -444,87 +515,257 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                   (c) => c?.id == _selectedCustomerId,
                                   orElse: () => null,
                                 );
+                        final cq = _custSearchQuery.toLowerCase();
+                        final matchingCustomers = customers.where((c) {
+                          if (cq.isEmpty) return true;
+                          return c.name.toLowerCase().contains(cq) ||
+                              c.phone.toLowerCase().contains(cq);
+                        }).toList();
+
                         return Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: cardBg,
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: borderCol),
+                            border: Border.all(
+                              color: _customerPickerExpanded
+                                  ? PartnerTheme.primaryBlue
+                                  : borderCol,
+                            ),
                           ),
-                          child: Row(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: _openCustomerSearchPicker,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                                    decoration: BoxDecoration(
-                                      color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF6F9FC),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: selectedCust != null
-                                            ? PartnerTheme.primaryBlue.withValues(alpha: 0.45)
-                                            : borderCol,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.search_rounded, size: 19, color: PartnerTheme.primaryBlue),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                selectedCust?.name ?? 'সাধারণ ক্রেতা',
-                                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              Text(
-                                                selectedCust != null
-                                                    ? selectedCust.phone
-                                                    : 'ক্রেতার নাম বা মোবাইল দিয়ে খুঁজুন...',
-                                                style: TextStyle(fontSize: 11, color: mutedCol),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ],
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _custSearchCtrl,
+                                      onTap: () {
+                                        if (!_customerPickerExpanded) {
+                                          setState(() => _customerPickerExpanded = true);
+                                        }
+                                      },
+                                      onChanged: (v) => setState(() {
+                                        _custSearchQuery = v.trim();
+                                        _customerPickerExpanded = true;
+                                      }),
+                                      decoration: InputDecoration(
+                                        hintText: selectedCust != null
+                                            ? '${selectedCust.name} (${selectedCust.phone})'
+                                            : 'ক্রেতা খুঁজুন (সাধারণ ক্রেতা / নাম / ফোন)...',
+                                        hintStyle: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: selectedCust != null
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                          color: selectedCust != null
+                                              ? PartnerTheme.primaryBlue
+                                              : mutedCol,
+                                        ),
+                                        prefixIcon: const Icon(
+                                          Icons.search_rounded,
+                                          size: 19,
+                                          color: PartnerTheme.primaryBlue,
+                                        ),
+                                        suffixIcon: (_custSearchQuery.isNotEmpty ||
+                                                selectedCust != null ||
+                                                _customerPickerExpanded)
+                                            ? IconButton(
+                                                icon: Icon(
+                                                  (_custSearchQuery.isNotEmpty ||
+                                                          selectedCust != null)
+                                                      ? Icons.close_rounded
+                                                      : Icons.keyboard_arrow_up_rounded,
+                                                  size: 18,
+                                                  color: mutedCol,
+                                                ),
+                                                onPressed: () => setState(() {
+                                                  if (_custSearchQuery.isNotEmpty ||
+                                                      selectedCust != null) {
+                                                    _custSearchCtrl.clear();
+                                                    _custSearchQuery = '';
+                                                    _selectedCustomerId = 'walking';
+                                                  } else {
+                                                    _customerPickerExpanded = false;
+                                                  }
+                                                }),
+                                              )
+                                            : null,
+                                        filled: true,
+                                        fillColor: isDark
+                                            ? const Color(0xFF1E293B)
+                                            : const Color(0xFFF6F9FC),
+                                        isDense: true,
+                                        contentPadding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 12,
+                                        ),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                          borderSide: BorderSide(color: borderCol),
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                          borderSide: BorderSide(
+                                            color: selectedCust != null
+                                                ? PartnerTheme.primaryBlue
+                                                    .withValues(alpha: 0.45)
+                                                : borderCol,
                                           ),
                                         ),
-                                        if (selectedCust != null)
-                                          InkWell(
-                                            onTap: () => setState(() => _selectedCustomerId = 'walking'),
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(4),
-                                              child: Icon(Icons.close_rounded, size: 17, color: mutedCol),
-                                            ),
-                                          )
-                                        else
-                                          Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: mutedCol),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Tooltip(
-                                message: 'নতুন কাস্টমার যোগ',
-                                child: InkWell(
-                                  onTap: _addQuickCustomer,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Container(
-                                    width: 46,
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                                  const SizedBox(width: 6),
+                                  Tooltip(
+                                    message: 'ফোনবুক থেকে বাছুন',
+                                    child: InkWell(
+                                      onTap: _pickFromPhonebook,
                                       borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: PartnerTheme.primaryBlue.withValues(alpha: 0.3)),
+                                      child: Container(
+                                        width: 44,
+                                        height: 46,
+                                        decoration: BoxDecoration(
+                                          color: PartnerTheme.primaryEmerald
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: PartnerTheme.primaryEmerald
+                                                .withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                            Icons.contacts_rounded,
+                                            size: 20,
+                                            color: PartnerTheme.primaryEmerald),
+                                      ),
                                     ),
-                                    child: const Icon(Icons.person_add_alt_1_rounded, size: 20, color: PartnerTheme.primaryBlue),
                                   ),
-                                ),
+                                  const SizedBox(width: 6),
+                                  Tooltip(
+                                    message: 'নতুন কাস্টমার যোগ',
+                                    child: InkWell(
+                                      onTap: _addQuickCustomer,
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        width: 44,
+                                        height: 46,
+                                        decoration: BoxDecoration(
+                                          color: PartnerTheme.primaryBlue
+                                              .withValues(alpha: 0.1),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: PartnerTheme.primaryBlue
+                                                .withValues(alpha: 0.3),
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                            Icons.person_add_alt_1_rounded,
+                                            size: 20,
+                                            color: PartnerTheme.primaryBlue),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              AnimatedSize(
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeInOut,
+                                child: _customerPickerExpanded
+                                    ? Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                  maxHeight: 210),
+                                              child: ListView(
+                                                shrinkWrap: true,
+                                                children: [
+                                                  ListTile(
+                                                    dense: true,
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    leading: Icon(
+                                                      _selectedCustomerId ==
+                                                              'walking'
+                                                          ? Icons
+                                                              .check_circle_rounded
+                                                          : Icons
+                                                              .person_outline_rounded,
+                                                      size: 18,
+                                                      color:
+                                                          PartnerTheme.primaryBlue,
+                                                    ),
+                                                    title: const Text(
+                                                      'সাধারণ ক্রেতা (Walk-in)',
+                                                      style: TextStyle(
+                                                          fontSize: 12.5,
+                                                          fontWeight:
+                                                              FontWeight.w600),
+                                                    ),
+                                                    onTap: () => setState(() {
+                                                      _selectedCustomerId =
+                                                          'walking';
+                                                      _customerPickerExpanded =
+                                                          false;
+                                                    }),
+                                                  ),
+                                                  ...matchingCustomers.map(
+                                                    (c) => ListTile(
+                                                      dense: true,
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      leading: Icon(
+                                                        _selectedCustomerId ==
+                                                                c.id
+                                                            ? Icons
+                                                                .check_circle_rounded
+                                                            : Icons
+                                                                .account_circle_outlined,
+                                                        size: 18,
+                                                        color:
+                                                            _selectedCustomerId ==
+                                                                    c.id
+                                                                ? PartnerTheme
+                                                                    .primaryBlue
+                                                                : mutedCol,
+                                                      ),
+                                                      title: Text(
+                                                        c.name,
+                                                        style: const TextStyle(
+                                                            fontSize: 12.5,
+                                                            fontWeight:
+                                                                FontWeight.w700),
+                                                      ),
+                                                      subtitle: c.phone.isNotEmpty
+                                                          ? Text(
+                                                              c.phone,
+                                                              style: TextStyle(
+                                                                  fontSize: 11,
+                                                                  color:
+                                                                      mutedCol),
+                                                            )
+                                                          : null,
+                                                      onTap: () => setState(() {
+                                                        _selectedCustomerId =
+                                                            c.id;
+                                                        _customerPickerExpanded =
+                                                            false;
+                                                      }),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
                               ),
                             ],
                           ),
@@ -557,7 +798,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                             keyboardType: TextInputType.number,
                             textAlign: TextAlign.center,
                             onChanged: (_) => setState(() {}),
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                             decoration: InputDecoration(
                               labelText: 'পেলাম (৳)',
                               floatingLabelAlignment: FloatingLabelAlignment.center,
@@ -567,7 +808,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Text('প্রদানকারী / মাধ্যম', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: mutedCol)),
+                          Text('প্রদানকারী / মাধ্যম', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: mutedCol)),
                           const SizedBox(height: 6),
                           Row(
                             children: [
@@ -746,7 +987,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                 alignment: Alignment.centerRight,
                                 child: Text(
                                   '-${PartnerFinanceService.formatTaka(discountTaka)}',
-                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: PartnerTheme.primaryEmerald),
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: PartnerTheme.primaryEmerald),
                                 ),
                               ),
                             ],
@@ -795,7 +1036,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                                   : 'সর্বমোট বিল'),
                           style: TextStyle(fontSize: 11, color: mutedCol),
                         ),
-                        Text(PartnerFinanceService.formatTaka(_step == 0 ? subtotal : total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                        Text(PartnerFinanceService.formatTaka(_step == 0 ? subtotal : total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                       ],
                     ),
                     if (_step == 1)
@@ -805,7 +1046,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                           Text(change > 0 ? 'ফেরত দিতে হবে' : 'বাকি থাকবে', style: TextStyle(fontSize: 11, color: mutedCol)),
                           Text(
                             PartnerFinanceService.formatTaka(change > 0 ? change : due),
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: due > 0 ? PartnerTheme.dangerRose : PartnerTheme.primaryEmerald),
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: due > 0 ? PartnerTheme.dangerRose : PartnerTheme.primaryEmerald),
                           ),
                         ],
                       ),
@@ -822,7 +1063,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                       minimumSize: const Size.fromHeight(48),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                    child: const Text('পরবর্তী ধাপ: ক্রেতা ও পেমেন্ট →', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    child: const Text('পরবর্তী ধাপ: ক্রেতা ও পেমেন্ট →', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   )
                 else
                   ElevatedButton(
@@ -847,92 +1088,144 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                       final confirmed = await showDialog<bool>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                          title: const Text('বিক্রি নিশ্চিত করুন', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                          content: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'পণ্যের তালিকা (${PartnerFinanceService.toBn(totalItems)}টি):',
-                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: mutedCol),
+                          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                          contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                          title: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: PartnerTheme.primaryBlue.withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
                                 ),
-                                const SizedBox(height: 6),
-                                ...reviewLines.map((line) => Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 3),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              '${line.name} (${PartnerFinanceService.toBn(line.qty)} ${line.unit})',
-                                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                                              overflow: TextOverflow.ellipsis,
+                                child: const Icon(
+                                  Icons.receipt_long_rounded,
+                                  color: PartnerTheme.primaryBlue,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'বিক্রি নিশ্চিত করুন',
+                                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                          content: SizedBox(
+                            width: MediaQuery.of(ctx).size.width,
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'পণ্যের তালিকা (${PartnerFinanceService.toBn(totalItems)}টি):',
+                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: mutedCol),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  ...reviewLines.map((line) => Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 5),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${line.name} (${PartnerFinanceService.toBn(line.qty)} ${line.unit})',
+                                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            PartnerFinanceService.formatTaka(line.lineTotal),
-                                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
-                                          ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              PartnerFinanceService.formatTaka(line.lineTotal),
+                                              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                                            ),
+                                          ],
+                                        ),
+                                      )),
+                                  const Divider(height: 22),
+                                  if (discountTaka > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text('ছাড়', style: TextStyle(fontSize: 14)),
+                                          Text('-${PartnerFinanceService.formatTaka(discountTaka)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PartnerTheme.primaryEmerald)),
                                         ],
                                       ),
-                                    )),
-                                const Divider(height: 16),
-                                if (discountTaka > 0)
+                                    ),
+                                  if (deliveryCharge > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text('ডেলিভারি চার্জ', style: TextStyle(fontSize: 14)),
+                                          Text('+${PartnerFinanceService.formatTaka(deliveryCharge)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                                        ],
+                                      ),
+                                    ),
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Text('ছাড়', style: TextStyle(fontSize: 12)),
-                                      Text('-${PartnerFinanceService.formatTaka(discountTaka)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: PartnerTheme.primaryEmerald)),
+                                      const Text('সর্বমোট বিল', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                                      Text(PartnerFinanceService.formatTaka(total), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PartnerTheme.primaryBlue)),
                                     ],
                                   ),
-                                if (deliveryCharge > 0)
+                                  const SizedBox(height: 8),
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Text('ডেলিভারি চার্জ', style: TextStyle(fontSize: 12)),
-                                      Text('+${PartnerFinanceService.formatTaka(deliveryCharge)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                      Text('পরিশোধ (${_selectedAccount?.name ?? (_accType == 'cash' ? 'ক্যাশ' : _accType == 'bank' ? 'ব্যাংক' : 'মোবাইল ব্যাংকিং')})', style: TextStyle(fontSize: 14, color: mutedCol, fontWeight: FontWeight.w600)),
+                                      Text(PartnerFinanceService.formatTaka(paid), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PartnerTheme.primaryEmerald)),
                                     ],
                                   ),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text('সর্বমোট বিল', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
-                                    Text(PartnerFinanceService.formatTaka(total), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: PartnerTheme.primaryBlue)),
+                                  if (due > 0) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text('বাকি থাকবে', style: TextStyle(fontSize: 14, color: mutedCol, fontWeight: FontWeight.w600)),
+                                        Text(PartnerFinanceService.formatTaka(due), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PartnerTheme.dangerRose)),
+                                      ],
+                                    ),
                                   ],
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text('পরিশোধ (${_selectedAccount?.name ?? (_accType == 'cash' ? 'ক্যাশ' : _accType == 'bank' ? 'ব্যাংক' : 'মোবাইল ব্যাংকিং')})', style: TextStyle(fontSize: 12, color: mutedCol)),
-                                    Text(PartnerFinanceService.formatTaka(paid), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: PartnerTheme.primaryEmerald)),
-                                  ],
-                                ),
-                                if (due > 0)
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text('বাকি থাকবে', style: TextStyle(fontSize: 12, color: mutedCol)),
-                                      Text(PartnerFinanceService.formatTaka(due), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: PartnerTheme.dangerRose)),
-                                    ],
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                           actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('না'),
-                            ),
-                            ElevatedButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: PartnerTheme.primaryBlue,
-                                foregroundColor: Colors.white,
-                              ),
-                              child: const Text('হ্যাঁ, নিশ্চিত'),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 46),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                    child: const Text('না', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 2,
+                                  child: ElevatedButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: PartnerTheme.primaryBlue,
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(0, 46),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                    child: const Text('হ্যাঁ, নিশ্চিত', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -999,7 +1292,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
                     ),
                     child: const Text(
                       'বিক্রি সম্পন্ন করুন ও রসিদ দেখুন ✓',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                     ),
                   ),
               ],
@@ -1036,7 +1329,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
             label,
             style: TextStyle(
               fontSize: 11.5,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: active ? const Color(0xFF1D438A) : null,
             ),
             maxLines: 1,
@@ -1063,7 +1356,7 @@ class _PosCheckoutScreenState extends State<PosCheckoutScreen> {
           symbol,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
             color: active ? Colors.white : PartnerTheme.primaryBlue,
           ),
         ),

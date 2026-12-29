@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 
 class PartnerTheme {
-  // Brand Colors straight from the PriyoDeal P Logo
+  // Default PriyoDeal Brand Colors (high-contrast & easy on the eyes)
   static const Color navyBlue = Color(0xFF052668);
   static const Color primaryBlue = Color(0xFF0057FF);
-  static const Color cyanAccent = Color(0xFF00B4FF);
+  static const Color brandOrange = Color(0xFFD97706);
+  static const Color cyanAccent = Color(0xFF0EA5E9);
   static const Color primaryIndigo = primaryBlue; // seamless alias across modules
   static const Color primaryEmerald = Color(0xFF059669);
   static const Color darkEmerald = Color(0xFF047857);
   static const Color accentTeal = Color(0xFF0284C7);
   static const Color dangerRose = Color(0xFFE11D48);
-  static const Color warningAmber = Color(0xFFF59E0B);
+  static const Color warningAmber = Color(0xFFD97706);
 
   static ThemeData get lightTheme {
     return ThemeData(
@@ -25,7 +26,14 @@ class PartnerTheme {
         surface: Colors.white,
         error: dangerRose,
         onPrimary: Colors.white,
+        onSecondary: Colors.white,
         onSurface: Color(0xFF0F172A),
+      ),
+      textTheme: const TextTheme(
+        bodyLarge: TextStyle(color: Color(0xFF0F172A)),
+        bodyMedium: TextStyle(color: Color(0xFF0F172A)),
+        bodySmall: TextStyle(color: Color(0xFF334155)),
+        titleMedium: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
@@ -73,6 +81,7 @@ class PartnerTheme {
         surface: Color(0xFF151E32),
         error: dangerRose,
         onPrimary: Colors.white,
+        onSecondary: Colors.white,
         onSurface: Colors.white,
       ),
       appBarTheme: const AppBarTheme(

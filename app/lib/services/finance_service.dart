@@ -31,7 +31,18 @@ class CatalogProductTemplate {
 /// SharedPreferences. Modules without an endpoint call [_pending]:
 /// they show "API pending" and never fake-save.
 class PartnerFinanceService {
+  static String? _selectedOutletOverride;
+
+  static void setActiveOutlet(String name) {
+    final trimmed = name.trim();
+    _selectedOutletOverride = trimmed.isEmpty ? null : trimmed;
+  }
+
   static String get activeOutletName {
+    if (_selectedOutletOverride != null &&
+        _selectedOutletOverride!.isNotEmpty) {
+      return _selectedOutletOverride!;
+    }
     final shop = AuthService.cachedAccount?.shopName ?? '';
     return shop.isNotEmpty ? shop : 'আমার দোকান';
   }
@@ -270,8 +281,8 @@ class PartnerFinanceService {
       final name = apiStr(m, ['name', 'title']);
       if (name.isEmpty) continue;
       final type = apiStr(m, ['type', 'category_type']).toLowerCase();
-      // Income/expense categories are not product categories.
-      if (type == 'income' || type == 'expense') continue;
+      // Income/expense/supplier categories are not product categories.
+      if (type == 'income' || type == 'expense' || type == 'supplier') continue;
       if (!categories.contains(name)) categories.add(name);
       final id = apiStr(m, ['id']);
       if (id.isNotEmpty) _categoryIds[name] = id;
@@ -280,22 +291,37 @@ class PartnerFinanceService {
 
   static String categoryIdFor(String name) => _categoryIds[name] ?? '';
 
-  /// API income/expense category records (type-tagged).
+  /// API category records filtered by type ('product', 'supplier', 'expense', 'income').
   static List<Map<String, dynamic>> categoriesOfType(String type) =>
-      categoryRecords
-          .where(
-            (m) =>
-                (apiStr(m, ['type', 'category_type']).toLowerCase() == type ||
-                    apiStr(m, ['name_bn']).toLowerCase() == type) &&
-                apiStr(m, ['name', 'title']).isNotEmpty,
-          )
-          .toList();
+      categoryRecords.where((m) {
+        if (apiStr(m, ['name', 'title']).isEmpty) return false;
+        final t = apiStr(m, ['type', 'category_type']).toLowerCase();
+        final bn = apiStr(m, ['name_bn']).toLowerCase();
+        if (type == 'product') {
+          return t == 'product' ||
+              (t.isEmpty &&
+                  bn != 'income' &&
+                  bn != 'expense' &&
+                  bn != 'supplier');
+        }
+        return t == type || bn == type;
+      }).toList();
+
+  /// Local active/inactive overrides keyed by category id so toggles
+  /// always reflect immediately even if the backend omits `is_active`.
+  static final Map<String, bool> _categoryActiveOverrides = {};
 
   static bool categoryIsActive(Map<String, dynamic> m) {
+    final id = apiStr(m, ['id']);
+    if (id.isNotEmpty && _categoryActiveOverrides.containsKey(id)) {
+      return _categoryActiveOverrides[id]!;
+    }
     final status = apiStr(m, ['status']).toLowerCase();
-    if (status.isNotEmpty) return status == 'active';
+    if (status.isNotEmpty) {
+      return status == 'active' || status == '1' || status == 'true';
+    }
     final v = m['is_active'] ?? m['active'] ?? m['enabled'];
-    return v != 0 && v != false && v != '0';
+    return v != 0 && v != false && v != '0' && v != 'false';
   }
 
   static List<String> get expenseCategoryNames =>
@@ -354,6 +380,8 @@ class PartnerFinanceService {
       barcode: apiStr(m, ['barcode', 'sku']),
       imageUrl: imageUrl,
       categoryId: apiStr(m, ['category_id']),
+      supplierId: apiStr(m, ['supplier_id']),
+      supplierName: apiStr(m, ['supplier_name', 'supplier']),
       sizeStock: BusinessProduct.parseSizeStock(m['size_stock']),
     );
   }
@@ -647,6 +675,21 @@ class PartnerFinanceService {
         balance: balance,
       );
     }).toList();
+    if (!accounts.any((a) => a.type == 'cash')) {
+      final derivedCash = cashbookSum((t) => t.accountType == 'cash');
+      final cashBal = dashboard.containsKey('cash_balance')
+          ? apiNum(dashboard, ['cash_balance'], derivedCash)
+          : derivedCash;
+      accounts.insert(
+        0,
+        PaymentAccount(
+          id: 'cash',
+          name: 'ক্যাশ (হাতে নগদ)',
+          type: 'cash',
+          balance: cashBal,
+        ),
+      );
+    }
   }
 
   /// Dena-pawna parties derived from real order/purchase dues
@@ -833,13 +876,36 @@ class PartnerFinanceService {
         .fold(0.0, (s, t) => s + t.amount),
   );
 
-  // ---- Home period filter (আজ/গতকাল/৭ দিন/এই মাস/সব) ----
-  static bool inPeriod(DateTime t, String period, [DateTime? now]) {
+  /// Strict income check: ONLY pure cash-in entries (never expenses, drawings, or transfers).
+  static bool isStrictIncome(LedgerTransaction t) =>
+      t.type == TransactionType.cashIn && countsAsFlow(t);
+
+  /// Strict expense check: ONLY pure expense/purchase-out entries (never income, drawings, or transfers).
+  static bool isStrictExpense(LedgerTransaction t) =>
+      t.type == TransactionType.dueOut && countsAsFlow(t);
+
+  /// Strict sales transaction check: ONLY sale receipts (never expenses, purchases, or due collections).
+  static bool isStrictSaleTransaction(LedgerTransaction t) =>
+      t.type == TransactionType.cashIn &&
+      countsAsFlow(t) &&
+      !t.customerName.contains('আদায়') &&
+      !t.category.contains('আদায়') &&
+      !t.category.toLowerCase().contains('collection');
+
+  // ---- Home period filter (আজ/গতকাল/৭ দিন/এই মাস/সব/কাস্টম তারিখ) ----
+  static bool inPeriod(
+    DateTime t,
+    String period, [
+    DateTime? now,
+    DateTime? startDate,
+    DateTime? endDate,
+  ]) {
     final n = now ?? DateTime.now();
     final today = DateTime(n.year, n.month, n.day);
     switch (period) {
       case 'today':
-        return !t.isBefore(today) && t.isBefore(today.add(const Duration(days: 1)));
+        return !t.isBefore(today) &&
+            t.isBefore(today.add(const Duration(days: 1)));
       case 'yesterday':
         final y = today.subtract(const Duration(days: 1));
         return !t.isBefore(y) && t.isBefore(today);
@@ -848,31 +914,162 @@ class PartnerFinanceService {
             t.isBefore(today.add(const Duration(days: 1)));
       case 'month':
         return t.year == n.year && t.month == n.month;
+      case 'custom':
+        if (startDate == null || endDate == null) return true;
+        final s = DateTime(startDate.year, startDate.month, startDate.day);
+        final e = DateTime(
+          endDate.year,
+          endDate.month,
+          endDate.day,
+          23,
+          59,
+          59,
+        );
+        return !t.isBefore(s) && !t.isAfter(e);
       default: // all
         return true;
     }
   }
 
-  static double incomeForPeriod(String period) => transactions
-      .where((t) =>
-          t.type == TransactionType.cashIn &&
-          countsAsFlow(t) &&
-          inPeriod(t.timestamp, period))
+  static double incomeForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) => transactions
+      .where(
+        (t) =>
+            isStrictIncome(t) &&
+            inPeriod(t.timestamp, period, null, startDate, endDate),
+      )
       .fold(0.0, (s, t) => s + t.amount);
 
-  static double expenseForPeriod(String period) => transactions
-      .where((t) =>
-          t.type == TransactionType.dueOut &&
-          countsAsFlow(t) &&
-          inPeriod(t.timestamp, period))
+  static double expenseForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) => transactions
+      .where(
+        (t) =>
+            isOperatingExpense(t) &&
+            inPeriod(t.timestamp, period, null, startDate, endDate),
+      )
       .fold(0.0, (s, t) => s + t.amount);
 
-  static double salesForPeriod(String period) => activeInvoices
-      .where((i) => inPeriod(i.date, period))
+  static DateTime _purchaseDate(Map<String, dynamic> p) {
+    final raw = (p['date'] ?? p['created_at'] ?? p['purchase_date'] ?? '')
+        .toString();
+    return DateTime.tryParse(raw) ?? DateTime.now();
+  }
+
+  static double purchasesForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    if (purchases.isNotEmpty) {
+      return purchases
+          .where(
+            (p) => inPeriod(_purchaseDate(p), period, null, startDate, endDate),
+          )
+          .fold(
+            0.0,
+            (s, p) => s + apiNum(p, ['total', 'total_amount', 'amount'], 0),
+          );
+    }
+    return transactions
+        .where(
+          (t) =>
+              isStrictExpense(t) &&
+              !isOperatingExpense(t) &&
+              inPeriod(t.timestamp, period, null, startDate, endDate),
+        )
+        .fold(0.0, (s, t) => s + t.amount);
+  }
+
+  static int purchaseCountForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    if (purchases.isNotEmpty) {
+      return purchases
+          .where(
+            (p) => inPeriod(_purchaseDate(p), period, null, startDate, endDate),
+          )
+          .length;
+    }
+    return transactions
+        .where(
+          (t) =>
+              isStrictExpense(t) &&
+              !isOperatingExpense(t) &&
+              inPeriod(t.timestamp, period, null, startDate, endDate),
+        )
+        .length;
+  }
+
+  /// Strict Net Profit (নিট আয়) for the selected period:
+  /// (Sales Revenue - COGS - Delivery + True Other Income) - Operating Expenses.
+  /// Principal due collections (বাকি আদায়) are never counted as profit.
+  static double netProfitForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    final periodInvs = activeInvoices
+        .where((i) => inPeriod(i.date, period, null, startDate, endDate))
+        .toList();
+    final periodTxs = transactions
+        .where((t) => inPeriod(t.timestamp, period, null, startDate, endDate))
+        .toList();
+
+    final rev = revenueFor(periodInvs);
+    final cogs = cogsFor(periodInvs);
+    final deliv = periodInvs.fold(0.0, (s, i) => s + i.deliveryCharge);
+    final salesProfit = rev - cogs - deliv;
+
+    final otherIncome = periodTxs
+        .where((t) {
+          if (!isStrictIncome(t)) return false;
+          final txt = '${t.category} ${t.customerName} ${t.note}'.toLowerCase();
+          if (txt.contains('বিক্র') ||
+              txt.contains('sale') ||
+              txt.contains('pos') ||
+              txt.contains('আদায়') ||
+              txt.contains('আদায়') ||
+              txt.contains('বাকি') ||
+              txt.contains('collection') ||
+              txt.contains('due') ||
+              txt.contains('জমা') ||
+              t.id.startsWith('INV-')) {
+            return false;
+          }
+          return true;
+        })
+        .fold(0.0, (s, t) => s + t.amount);
+
+    final opex = periodTxs
+        .where(isOperatingExpense)
+        .fold(0.0, (s, t) => s + t.amount);
+
+    return (salesProfit + otherIncome) - opex;
+  }
+
+  static double salesForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) => activeInvoices
+      .where((i) => inPeriod(i.date, period, null, startDate, endDate))
       .fold(0.0, (s, i) => s + i.total);
 
-  static int invoiceCountForPeriod(String period) =>
-      activeInvoices.where((i) => inPeriod(i.date, period)).length;
+  static int invoiceCountForPeriod(
+    String period, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) => activeInvoices
+      .where((i) => inPeriod(i.date, period, null, startDate, endDate))
+      .length;
 
   /// COGS for invoices: item cost from API when present, else matched
   /// product buy price (by id, then name). Unmatched items cost 0.
@@ -1023,6 +1220,19 @@ class PartnerFinanceService {
     }
   }
 
+  /// Converts integer digits to Bangla digits WITHOUT thousand commas (e.g. years: ২০২৬).
+  static String toBnDigits(num val) {
+    const en = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+    const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+    final s = val.round().toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      final idx = en.indexOf(s[i]);
+      buf.write(idx >= 0 ? bn[idx] : s[i]);
+    }
+    return buf.toString();
+  }
+
   static String formatBnDate(DateTime dt) {
     const months = [
       'জানু',
@@ -1038,7 +1248,7 @@ class PartnerFinanceService {
       'নভে',
       'ডিসে',
     ];
-    return '${toBn(dt.day)} ${months[dt.month - 1]} ${toBn(dt.year)}';
+    return '${toBnDigits(dt.day)} ${months[dt.month - 1]} ${toBnDigits(dt.year)}';
   }
 
   static String formatBnDateTime(DateTime dt) {
@@ -1794,8 +2004,12 @@ class PartnerFinanceService {
         'name': trimmed,
         if (type.isNotEmpty) 'type': type,
         // Backend categories have no type column; name_bn carries the
-        // income/expense marker so it survives a refresh.
-        if (type == 'income' || type == 'expense') 'name_bn': type,
+        // category type marker so it survives a refresh.
+        if (type == 'income' ||
+            type == 'expense' ||
+            type == 'supplier' ||
+            type == 'product')
+          'name_bn': type,
       });
       await refresh();
     });
@@ -1808,6 +2022,16 @@ class PartnerFinanceService {
     bool? isActive,
     String? type,
   }) async {
+    if (isActive != null && id.isNotEmpty) {
+      _categoryActiveOverrides[id] = isActive;
+      for (final rec in categoryRecords) {
+        if (apiStr(rec, ['id']) == id) {
+          rec['is_active'] = isActive ? 1 : 0;
+          rec['status'] = isActive ? 'active' : 'inactive';
+        }
+      }
+      revision.value++;
+    }
     return _run(() async {
       await ApiService.post('categories/update', {
         'id': int.tryParse(id) ?? id,
@@ -1815,7 +2039,11 @@ class PartnerFinanceService {
         if (isActive != null) 'is_active': isActive ? 1 : 0,
         if (isActive != null) 'status': isActive ? 'active' : 'inactive',
         if (type != null && type.isNotEmpty) 'type': type,
-        if (type == 'income' || type == 'expense') 'name_bn': type,
+        if (type == 'income' ||
+            type == 'expense' ||
+            type == 'supplier' ||
+            type == 'product')
+          'name_bn': type,
       });
       await refresh();
     });
@@ -1847,6 +2075,8 @@ class PartnerFinanceService {
       'weight',
       'barcode',
       'image_url',
+      'supplier_id',
+      'supplier_name',
     ]) {
       final v = extra[k]?.toString().trim() ?? '';
       if (v.isNotEmpty) out[k] = v;
@@ -1887,7 +2117,7 @@ class PartnerFinanceService {
         'cost_price': buyPrice,
         'buy_price': buyPrice,
         'warranty': warranty,
-        if (minAlertStock != null) 'min_stock': minAlertStock,
+        'min_stock': ?minAlertStock,
         if (imageAsset != null && imageAsset.startsWith('http'))
           'image_url': imageAsset,
         ...ex,
@@ -1975,9 +2205,9 @@ class PartnerFinanceService {
       await ApiService.post('accounts/update', {
         'id': int.tryParse(id) ?? id,
         if (name != null) 'name': name.trim(),
-        if (provider != null) 'provider': provider,
-        if (accountNumber != null) 'account_number': accountNumber,
-        if (balance != null) 'balance': balance,
+        'provider': ?provider,
+        'account_number': ?accountNumber,
+        'balance': ?balance,
       });
       await refresh();
     });
@@ -2051,8 +2281,8 @@ class PartnerFinanceService {
         'name': name.trim(),
         'phone': _cleanPhone(phone),
         'mobile': _cleanPhone(phone),
-        if (address != null) 'address': address,
-        if (dueBalance != null) 'due_balance': dueBalance,
+        'address': ?address,
+        'due_balance': ?dueBalance,
       });
       await refresh();
     });
@@ -2131,8 +2361,12 @@ class PartnerFinanceService {
     required String name,
     required String role,
     required String permissionsSummary,
+    String? avatarPath,
     String? phone,
+    String? address,
     double? salary,
+    String? username,
+    String? password,
   }) async {
     return _run(() async {
       await ApiService.post('staff', {
@@ -2140,9 +2374,14 @@ class PartnerFinanceService {
         'role': role,
         'permissions': permissionsSummary,
         'permission': permissionsSummary,
+        if (avatarPath != null && avatarPath.isNotEmpty) 'avatar': avatarPath,
         if (phone != null && phone.isNotEmpty) 'phone': _cleanPhone(phone),
         if (phone != null && phone.isNotEmpty) 'mobile': _cleanPhone(phone),
-        if (salary != null) 'salary': salary,
+        if (address != null && address.isNotEmpty) 'address': address.trim(),
+        'salary': ?salary,
+        if (username != null && username.isNotEmpty)
+          'username': username.trim(),
+        if (password != null && password.isNotEmpty) 'password': password,
       });
       await refresh();
     });
@@ -2156,7 +2395,10 @@ class PartnerFinanceService {
     required String permissionsSummary,
     String? avatarPath,
     String? phone,
+    String? address,
     double? salary,
+    String? username,
+    String? password,
   }) async {
     return _run(() async {
       await ApiService.post('staff/update', {
@@ -2165,9 +2407,14 @@ class PartnerFinanceService {
         'role': role,
         'permissions': permissionsSummary,
         'permission': permissionsSummary,
+        if (avatarPath != null && avatarPath.isNotEmpty) 'avatar': avatarPath,
         if (phone != null && phone.isNotEmpty) 'phone': _cleanPhone(phone),
         if (phone != null && phone.isNotEmpty) 'mobile': _cleanPhone(phone),
-        if (salary != null) 'salary': salary,
+        if (address != null && address.isNotEmpty) 'address': address.trim(),
+        'salary': ?salary,
+        if (username != null && username.isNotEmpty)
+          'username': username.trim(),
+        if (password != null && password.isNotEmpty) 'password': password,
       });
       await refresh();
     });
@@ -2198,6 +2445,50 @@ class PartnerFinanceService {
     });
   }
 
+  /// Directly set an online order status (e.g. confirmed, packing, on_the_way, delivered, cancelled).
+  static Future<bool> setOrderStatus(
+    OnlineOrder order,
+    String apiStatus, {
+    String reason = '',
+  }) async {
+    if (apiStatus.trim().isEmpty) return false;
+    return _run(() async {
+      final numericId =
+          int.tryParse(order.orderId.replaceAll(RegExp(r'[^0-9]'), '')) ??
+          order.orderId;
+      await ApiService.post('orders/status', {
+        'id': numericId,
+        'order_id': numericId,
+        'status': apiStatus.trim(),
+        if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
+      await refresh();
+    });
+  }
+
+  /// Cancel an online order via orders/status endpoint.
+  static Future<bool> cancelOrder(
+    OnlineOrder order, {
+    String reason = '',
+  }) async {
+    if (order.status == OrderStatus.completed ||
+        order.status == OrderStatus.cancelled) {
+      return false;
+    }
+    return _run(() async {
+      final numericId =
+          int.tryParse(order.orderId.replaceAll(RegExp(r'[^0-9]'), '')) ??
+          order.orderId;
+      await ApiService.post('orders/status', {
+        'id': numericId,
+        'order_id': numericId,
+        'status': 'cancelled',
+        if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
+      await refresh();
+    });
+  }
+
   /// Fund transfer between own accounts: two real cashbook entries
   /// (out of source, into destination) tagged as transfer so income/
   /// expense reports exclude them.
@@ -2220,6 +2511,10 @@ class PartnerFinanceService {
       ApiService.showNotice('অ্যাকাউন্ট পাওয়া যায়নি');
       return false;
     }
+    final oldFromBal = from.balance;
+    final oldToBal = to.balance;
+    final fromIsNumeric = int.tryParse(from.id) != null;
+    final toIsNumeric = int.tryParse(to.id) != null;
     return _run(() async {
       await ApiService.post(
         'cashbook',
@@ -2229,7 +2524,7 @@ class PartnerFinanceService {
           category: 'অ্যাকাউন্ট ট্রান্সফার',
           amount: amount,
           accountType: from.type,
-          accountId: from.id,
+          accountId: fromIsNumeric ? from.id : null,
           note: note,
           date: timestamp,
         ),
@@ -2242,12 +2537,47 @@ class PartnerFinanceService {
           category: 'অ্যাকাউন্ট ট্রান্সফার',
           amount: amount,
           accountType: to.type,
-          accountId: to.id,
+          accountId: toIsNumeric ? to.id : null,
           note: note,
           date: timestamp,
         ),
       );
       await refresh();
+
+      // Ensure source & destination account balances reflect the transfer even if
+      // the backend's POST cashbook endpoint does not mutate stored account.balance.
+      final afterFrom = byId(from.id);
+      final afterTo = byId(to.id);
+      bool updatedServer = false;
+      if (afterFrom != null && (afterFrom.balance - oldFromBal).abs() < 0.01) {
+        final nextFromBal = (oldFromBal - amount).clamp(0.0, double.infinity);
+        if (fromIsNumeric) {
+          try {
+            await ApiService.post('accounts/update', {
+              'id': int.parse(from.id),
+              'balance': nextFromBal,
+            });
+            updatedServer = true;
+          } catch (_) {}
+        }
+        afterFrom.balance = nextFromBal;
+      }
+      if (afterTo != null && (afterTo.balance - oldToBal).abs() < 0.01) {
+        final nextToBal = oldToBal + amount;
+        if (toIsNumeric) {
+          try {
+            await ApiService.post('accounts/update', {
+              'id': int.parse(to.id),
+              'balance': nextToBal,
+            });
+            updatedServer = true;
+          } catch (_) {}
+        }
+        afterTo.balance = nextToBal;
+      }
+      if (updatedServer) {
+        await refresh();
+      }
     });
   }
 
@@ -2266,6 +2596,7 @@ class PartnerFinanceService {
     double exchangeRate = 0,
     required String reason,
     String adjustmentMode = 'due',
+    String? accountId,
     DateTime? timestamp,
   }) async {
     return _run(() async {
@@ -2291,6 +2622,9 @@ class PartnerFinanceService {
         'reason': reason,
         'adjustment_mode': adjustmentMode,
         'payment_method': adjustmentMode,
+        if (adjustmentMode != 'due') 'account_type': adjustmentMode,
+        if (accountId != null && accountId.isNotEmpty)
+          'account_id': int.tryParse(accountId) ?? accountId,
         'date': _dateStr(timestamp),
       });
       await refresh();
@@ -2309,6 +2643,7 @@ class PartnerFinanceService {
     double exchangeRate = 0,
     required String reason,
     String adjustmentMode = 'due',
+    String? accountId,
     DateTime? timestamp,
   }) => _recordReturn(
     isPurchase: false,
@@ -2323,6 +2658,7 @@ class PartnerFinanceService {
     exchangeRate: exchangeRate,
     reason: reason,
     adjustmentMode: adjustmentMode,
+    accountId: accountId,
     timestamp: timestamp,
   );
 
@@ -2338,6 +2674,7 @@ class PartnerFinanceService {
     double exchangeRate = 0,
     required String reason,
     String adjustmentMode = 'due',
+    String? accountId,
     DateTime? timestamp,
   }) => _recordReturn(
     isPurchase: true,
@@ -2352,6 +2689,7 @@ class PartnerFinanceService {
     exchangeRate: exchangeRate,
     reason: reason,
     adjustmentMode: adjustmentMode,
+    accountId: accountId,
     timestamp: timestamp,
   );
 }

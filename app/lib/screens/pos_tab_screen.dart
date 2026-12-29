@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
@@ -18,13 +20,83 @@ class PosTabScreen extends StatefulWidget {
 
 class _PosTabScreenState extends State<PosTabScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final stt.SpeechToText _speech = stt.SpeechToText();
   final Map<String, int> _cart = {};
-  Map<String, int>? _heldCart;
   String _searchQuery = '';
   String _selectedCat = 'সব';
   bool _catExpanded = false;
   bool _stockOnly = false;
-  bool _fastSellMode = false;
+  bool _speechReady = false;
+  bool _isListening = false;
+
+  @override
+  void dispose() {
+    _speech.stop();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleVoiceSearch() async {
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+
+    if (!_speechReady) {
+      _speechReady = await _speech.initialize(
+        onStatus: (status) {
+          if (status == 'done' || status == 'notListening') {
+            if (mounted) setState(() => _isListening = false);
+          }
+        },
+        onError: (err) {
+          if (!mounted) return;
+          setState(() => _isListening = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('ভয়েস সার্চ চালু করা যায়নি: ${err.errorMsg}')),
+          );
+        },
+      );
+    }
+
+    if (!_speechReady) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('এই ডিভাইসে ভয়েস সার্চ সাপোর্ট নেই বা মাইক্রোফোন অনুমতি নেই!')),
+      );
+      return;
+    }
+
+    String? localeId;
+    try {
+      final locales = await _speech.locales();
+      final bn = locales.where((l) => l.localeId.toLowerCase().startsWith('bn'));
+      if (bn.isNotEmpty) localeId = bn.first.localeId;
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() => _isListening = true);
+    await _speech.listen(
+      listenOptions: stt.SpeechListenOptions(
+        localeId: localeId,
+        partialResults: true,
+        cancelOnError: true,
+      ),
+      onResult: (res) {
+        if (!mounted) return;
+        final words = res.recognizedWords.trim();
+        setState(() {
+          _searchCtrl.text = words;
+          _searchCtrl.selection = TextSelection.collapsed(offset: words.length);
+          _searchQuery = words;
+          if (res.finalResult) {
+            _isListening = false;
+          }
+        });
+      },
+    );
+  }
 
   static const List<Color> _badgeColors = [
     Color(0xFFE11D48),
@@ -104,87 +176,63 @@ class _PosTabScreenState extends State<PosTabScreen> {
     });
   }
 
-  void _toggleHoldCart() {
-    if (_cart.isNotEmpty) {
-      setState(() {
-        _heldCart = Map<String, int>.from(_cart);
-        _cart.clear();
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('বর্তমান কার্ট হোল্ড রাখা হয়েছে!')),
-      );
-    } else if (_heldCart != null && _heldCart!.isNotEmpty) {
-      setState(() {
-        _cart.addAll(_heldCart!);
-        _heldCart = null;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('হোল্ড করা কার্ট পুনরায় চালু হয়েছে!')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('হোল্ড করার জন্য আগে পণ্য যোগ করুন')),
-      );
-    }
+  Future<void> _openBarcodeScanner() async {
+    final scannedCode = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const _PosBarcodeScannerPage()),
+    );
+    if (scannedCode == null || scannedCode.trim().isEmpty || !mounted) return;
+    await _handleScannedCode(scannedCode.trim());
   }
 
-  void _openBarcodeModal() {
-    final codeCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('বারকোড স্ক্যান / কোড', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              height: 110,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F172A),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: PartnerTheme.primaryBlue, width: 2),
-              ),
-              child: const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.qr_code_scanner_rounded, color: Colors.white, size: 40),
-                  SizedBox(height: 6),
-                  Text('ফ্রেমের ভেতর বারকোড ধরুন', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: codeCtrl,
-              decoration: const InputDecoration(
-                labelText: 'SKU বা পণ্যের কোড লিখুন (যেমন: OIL-101)',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বন্ধ')),
-          ElevatedButton(
-            onPressed: () {
-              final q = codeCtrl.text.trim().toLowerCase();
-              final match = PartnerFinanceService.products.where(
-                (p) => p.sku.toLowerCase() == q || p.name.toLowerCase().contains(q),
-              );
-              final target = match.isNotEmpty
-                  ? match.first
-                  : PartnerFinanceService.products.firstWhere((p) => p.stock > 0, orElse: () => PartnerFinanceService.products.first);
-              Navigator.pop(ctx);
-              _adjustCart(target, 1);
-            },
-            child: const Text('কার্টে যোগ'),
-          ),
-        ],
-      ),
+  Future<void> _handleScannedCode(String rawCode) async {
+    final q = rawCode.toLowerCase();
+    final exact = PartnerFinanceService.products.where(
+      (p) => p.barcode.toLowerCase() == q || p.sku.toLowerCase() == q,
     );
+    final partial = PartnerFinanceService.products.where(
+      (p) =>
+          p.barcode.toLowerCase().contains(q) ||
+          p.sku.toLowerCase().contains(q) ||
+          p.name.toLowerCase().contains(q),
+    );
+    final target = exact.isNotEmpty
+        ? exact.first
+        : (partial.isNotEmpty ? partial.first : null);
+
+    if (target == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"$rawCode" কোডের কোনো পণ্য পাওয়া যায়নি!'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+
+    if (target.stock <= 0) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${target.name} স্টকে নেই!'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+
+    final beforeQty = _cartQtyTotal(target);
+    await _adjustCart(target, 1);
+    if (!mounted) return;
+    if (_cartQtyTotal(target) > beforeQty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${target.name} কার্টে যোগ হয়েছে!'),
+          backgroundColor: PartnerTheme.primaryEmerald,
+        ),
+      );
+    }
   }
 
   Future<void> _openFullCheckoutPage() async {
@@ -247,7 +295,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
       children: [
         Column(
           children: [
-            // Image 3 Header: বিক্রি + Outlet + 3 Right Icon Buttons (⚡, II, Barcode)
+            // Header: বিক্রি + Outlet + Stock Filter Pill + Barcode Scanner Button
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
               child: Row(
@@ -256,30 +304,34 @@ class _PosTabScreenState extends State<PosTabScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('বিক্রি', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                        const Text('বিক্রি', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                         Text(PartnerFinanceService.activeOutletName, style: const TextStyle(fontSize: 11, color: Colors.grey), overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
-                  _headerToolBtn(
-                    icon: Icons.bolt_rounded,
-                    active: _fastSellMode,
-                    onTap: () {
-                      setState(() => _fastSellMode = !_fastSellMode);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(_fastSellMode ? 'ফাস্ট সেল মোড চালু হয়েছে!' : 'ফাস্ট সেল বন্ধ')),
-                      );
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  _headerToolBtn(
-                    icon: Icons.pause_rounded,
-                    active: _heldCart != null && _heldCart!.isNotEmpty,
-                    onTap: _toggleHoldCart,
+                  InkWell(
+                    onTap: () => setState(() => _stockOnly = !_stockOnly),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: _stockOnly ? PartnerTheme.primaryBlue.withValues(alpha: 0.12) : cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _stockOnly ? PartnerTheme.primaryBlue : borderCol),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.inventory_2_outlined, size: 15, color: _stockOnly ? PartnerTheme.primaryBlue : null),
+                          const SizedBox(width: 4),
+                          Text('স্টকে আছে', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: _stockOnly ? PartnerTheme.primaryBlue : null)),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   InkWell(
-                    onTap: _openBarcodeModal,
+                    onTap: _openBarcodeScanner,
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       width: 40,
@@ -295,175 +347,222 @@ class _PosTabScreenState extends State<PosTabScreen> {
               ),
             ),
 
-            // Collapsible Category Selector ABOVE Search Bar (click to expand/minimize list)
+            // Single-Line Pill Row (Left = Category Pill showing selected name, Right = Rounded Search Pill with Mic Icon inside)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _catExpanded ? PartnerTheme.primaryBlue : borderCol,
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkWell(
-                      onTap: () => setState(() => _catExpanded = !_catExpanded),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.category_outlined, size: 16, color: PartnerTheme.primaryBlue),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'ক্যাটাগরি:',
-                              style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w600),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      // Left Pill: Category Dropdown Trigger (displays selected category name directly)
+                      InkWell(
+                        onTap: () => setState(() => _catExpanded = !_catExpanded),
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          height: 44,
+                          constraints: const BoxConstraints(maxWidth: 136),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: _catExpanded ? PartnerTheme.primaryBlue : borderCol,
                             ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                _selectedCat,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: PartnerTheme.primaryBlue,
+                            boxShadow: isDark
+                                ? null
+                                : const [
+                                    BoxShadow(
+                                      color: Color(0x0A0F172A),
+                                      blurRadius: 8,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.category_outlined, size: 16, color: PartnerTheme.primaryBlue),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  _selectedCat,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: PartnerTheme.primaryBlue,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                overflow: TextOverflow.ellipsis,
                               ),
-                            ),
-                            Text(
-                              '${PartnerFinanceService.toBn(filtered.length)}টি',
-                              style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              _catExpanded
-                                  ? Icons.keyboard_arrow_up_rounded
-                                  : Icons.keyboard_arrow_down_rounded,
-                              size: 20,
-                              color: PartnerTheme.primaryBlue,
-                            ),
-                          ],
+                              const SizedBox(width: 2),
+                              Icon(
+                                _catExpanded
+                                    ? Icons.keyboard_arrow_up_rounded
+                                    : Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: PartnerTheme.primaryBlue,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeInOut,
-                      child: _catExpanded
-                          ? ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 220),
-                              child: Column(
+                      const SizedBox(width: 8),
+                      // Right Pill: Rounded Search Bar with Voice Mic Icon inside on the right
+                      Expanded(
+                        child: Container(
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: _isListening ? PartnerTheme.dangerRose : borderCol,
+                            ),
+                            boxShadow: isDark
+                                ? null
+                                : const [
+                                    BoxShadow(
+                                      color: Color(0x0A0F172A),
+                                      blurRadius: 8,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                          ),
+                          alignment: Alignment.center,
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                            style: const TextStyle(fontSize: 12.5),
+                            decoration: InputDecoration(
+                              hintText: _isListening ? 'শুনছি... বলুন' : 'পণ্য খুঁজুন...',
+                              hintStyle: TextStyle(
+                                fontSize: 12.5,
+                                color: _isListening ? PartnerTheme.dangerRose : Colors.grey,
+                                fontWeight: _isListening ? FontWeight.w700 : null,
+                              ),
+                              prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Colors.grey),
+                              prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                              suffixIcon: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Divider(height: 1, color: borderCol),
-                                  Flexible(
-                                    child: ListView.separated(
-                                      shrinkWrap: true,
-                                      padding: const EdgeInsets.symmetric(vertical: 4),
-                                      itemCount: cats.length,
-                                      separatorBuilder: (_, _) => Divider(height: 1, color: borderCol.withValues(alpha: 0.6)),
-                                      itemBuilder: (_, i) {
-                                        final c = cats[i];
-                                        final sel = c == _selectedCat;
-                                        final count = c == 'সব'
-                                            ? PartnerFinanceService.products.length
-                                            : PartnerFinanceService.products.where((p) => p.category == c).length;
-                                        return InkWell(
-                                          onTap: () => setState(() {
-                                            _selectedCat = c;
-                                            _catExpanded = false;
-                                          }),
-                                          child: Container(
-                                            color: sel ? PartnerTheme.primaryBlue.withValues(alpha: 0.08) : null,
-                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  sel ? Icons.check_circle_rounded : Icons.circle_outlined,
-                                                  size: 16,
-                                                  color: sel ? PartnerTheme.primaryBlue : Colors.grey,
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Text(
-                                                    c,
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
-                                                      color: sel ? PartnerTheme.primaryBlue : null,
-                                                    ),
-                                                  ),
-                                                ),
-                                                Text(
-                                                  '${PartnerFinanceService.toBn(count)}টি',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: sel ? PartnerTheme.primaryBlue : Colors.grey,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      },
+                                  if (_searchQuery.isNotEmpty)
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _searchCtrl.clear();
+                                        _searchQuery = '';
+                                      }),
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(6),
+                                        child: Icon(Icons.close_rounded, size: 16, color: Colors.grey),
+                                      ),
+                                    ),
+                                  InkWell(
+                                    onTap: _toggleVoiceSearch,
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: Container(
+                                      margin: const EdgeInsets.only(right: 6),
+                                      padding: const EdgeInsets.all(6),
+                                      decoration: BoxDecoration(
+                                        color: _isListening
+                                            ? PartnerTheme.dangerRose.withValues(alpha: 0.14)
+                                            : Colors.transparent,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                                        size: 20,
+                                        color: _isListening ? PartnerTheme.dangerRose : const Color(0xFF475569),
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Image 3 Search Bar + Stock Toggle Pill
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                      decoration: InputDecoration(
-                        hintText: 'পণ্যের নাম, বারকোড বা SKU...',
-                        hintStyle: const TextStyle(fontSize: 12),
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        filled: true,
-                        fillColor: cardBg,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: borderCol)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: borderCol)),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () => setState(() => _stockOnly = !_stockOnly),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _stockOnly ? PartnerTheme.primaryBlue.withValues(alpha: 0.12) : cardBg,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: _stockOnly ? PartnerTheme.primaryBlue : borderCol),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.inventory_2_outlined, size: 15, color: _stockOnly ? PartnerTheme.primaryBlue : null),
-                          const SizedBox(width: 4),
-                          Text('স্টকে আছে', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: _stockOnly ? PartnerTheme.primaryBlue : null)),
-                        ],
-                      ),
-                    ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOut,
+                    child: _catExpanded
+                        ? Container(
+                            margin: const EdgeInsets.only(top: 6),
+                            constraints: const BoxConstraints(maxHeight: 220),
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: PartnerTheme.primaryBlue.withValues(alpha: 0.4)),
+                              boxShadow: isDark
+                                  ? null
+                                  : const [
+                                      BoxShadow(
+                                        color: Color(0x140F172A),
+                                        blurRadius: 12,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              itemCount: cats.length,
+                              separatorBuilder: (_, _) => Divider(height: 1, color: borderCol.withValues(alpha: 0.6)),
+                              itemBuilder: (_, i) {
+                                final c = cats[i];
+                                final sel = c == _selectedCat;
+                                final count = c == 'সব'
+                                    ? PartnerFinanceService.products.length
+                                    : PartnerFinanceService.products.where((p) => p.category == c).length;
+                                return InkWell(
+                                  onTap: () => setState(() {
+                                    _selectedCat = c;
+                                    _catExpanded = false;
+                                  }),
+                                  child: Container(
+                                    color: sel ? PartnerTheme.primaryBlue.withValues(alpha: 0.08) : null,
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          sel ? Icons.check_circle_rounded : Icons.circle_outlined,
+                                          size: 16,
+                                          color: sel ? PartnerTheme.primaryBlue : Colors.grey,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            c,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: sel ? FontWeight.w600 : FontWeight.w600,
+                                              color: sel ? PartnerTheme.primaryBlue : null,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${PartnerFinanceService.toBn(count)}টি',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: sel ? PartnerTheme.primaryBlue : Colors.grey,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ],
               ),
@@ -478,7 +577,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                   crossAxisCount: 3,
                   crossAxisSpacing: 8,
                   mainAxisSpacing: 8,
-                  mainAxisExtent: 158,
+                  mainAxisExtent: 152,
                 ),
                 itemCount: filtered.length,
                 itemBuilder: (_, i) {
@@ -533,7 +632,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                                         alignment: Alignment.center,
                                         child: Text(
                                           p.name.isNotEmpty ? p.name[0] : 'P',
-                                          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900),
+                                          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
                                         ),
                                       ),
                                     ),
@@ -552,7 +651,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                                       '${PartnerFinanceService.toBn(p.stock)}টি',
                                       style: TextStyle(
                                         fontSize: 8.5,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w600,
                                         color: out ? Colors.white : const Color(0xFF92400E),
                                       ),
                                     ),
@@ -571,23 +670,53 @@ class _PosTabScreenState extends State<PosTabScreen> {
                                       ),
                                       child: Text(
                                         PartnerFinanceService.toBn(qty),
-                                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900),
+                                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
                                       ),
                                     ),
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 5),
+                            const SizedBox(height: 4),
 
-                            // Compact Product Name
-                            Expanded(
-                              child: Text(
-                                p.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.2),
+                            // Tight Product Name + Size + Price block
+                            Text(
+                              p.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.15,
                               ),
                             ),
+                            Builder(
+                              builder: (_) {
+                                final sizeLabel = p.hasSizeStock
+                                    ? p.orderedSizes
+                                        .where((s) => (p.sizeStock[s] ?? 0) > 0)
+                                        .join(', ')
+                                    : (p.size.trim().isNotEmpty
+                                        ? p.size.trim()
+                                        : p.weight.trim());
+                                if (sizeLabel.isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 1.5),
+                                  child: Text(
+                                    'সাইজ: $sizeLabel',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: PartnerTheme.primaryBlue,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 3),
 
                             // Bottom Row: Price + Compact - / + Controls
                             Row(
@@ -597,7 +726,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                                   child: Text(
                                     PartnerFinanceService.formatTaka(p.sellPrice),
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900),
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                                   ),
                                 ),
                                 if (qty > 0) ...[
@@ -619,7 +748,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                                           padding: const EdgeInsets.symmetric(horizontal: 3),
                                           child: Text(
                                             PartnerFinanceService.toBn(qty),
-                                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: PartnerTheme.primaryBlue),
+                                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: PartnerTheme.primaryBlue),
                                           ),
                                         ),
                                         InkWell(
@@ -685,7 +814,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text('${PartnerFinanceService.toBn(_totalItemsCount)}টি পণ্য', style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
-                              Text(PartnerFinanceService.formatTaka(_cartSubtotal), style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900)),
+                              Text(PartnerFinanceService.formatTaka(_cartSubtotal), style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
                             ],
                           ),
                           Container(
@@ -693,7 +822,7 @@ class _PosTabScreenState extends State<PosTabScreen> {
                             decoration: BoxDecoration(color: PartnerTheme.primaryBlue, borderRadius: BorderRadius.circular(12)),
                             child: const Row(
                               children: [
-                                Text('কার্ট', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                                Text('কার্ট', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
                                 SizedBox(width: 4),
                                 Icon(Icons.chevron_right_rounded, color: Colors.white, size: 18),
                               ],
@@ -710,21 +839,194 @@ class _PosTabScreenState extends State<PosTabScreen> {
       ],
     );
   }
+}
 
-  Widget _headerToolBtn({required IconData icon, required bool active, required VoidCallback onTap}) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: active ? PartnerTheme.primaryBlue.withValues(alpha: 0.14) : Theme.of(context).cardTheme.color,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: active ? PartnerTheme.primaryBlue : (isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4))),
+class _PosBarcodeScannerPage extends StatefulWidget {
+  const _PosBarcodeScannerPage();
+
+  @override
+  State<_PosBarcodeScannerPage> createState() => _PosBarcodeScannerPageState();
+}
+
+class _PosBarcodeScannerPageState extends State<_PosBarcodeScannerPage> {
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
+  final TextEditingController _manualCtrl = TextEditingController();
+  bool _handled = false;
+  bool _torchOn = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _manualCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_handled) return;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue?.trim();
+      if (raw != null && raw.isNotEmpty) {
+        _handled = true;
+        Navigator.pop(context, raw);
+        return;
+      }
+    }
+  }
+
+  void _submitManual() {
+    final code = _manualCtrl.text.trim();
+    if (code.isEmpty || _handled) return;
+    _handled = true;
+    Navigator.pop(context, code);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text(
+          'বারকোড স্ক্যান করুন',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
-        child: Icon(icon, size: 20, color: active ? PartnerTheme.primaryBlue : null),
+        actions: [
+          IconButton(
+            tooltip: 'ফ্ল্যাশ',
+            icon: Icon(
+              _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+              color: _torchOn ? Colors.amber : Colors.white,
+            ),
+            onPressed: () async {
+              await _controller.toggleTorch();
+              if (mounted) setState(() => _torchOn = !_torchOn);
+            },
+          ),
+          IconButton(
+            tooltip: 'ক্যামেরা বদলান',
+            icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+            onPressed: () => _controller.switchCamera(),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                MobileScanner(
+                  controller: _controller,
+                  onDetect: _onDetect,
+                  errorBuilder: (context, error) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.videocam_off_rounded,
+                            color: Colors.white70,
+                            size: 48,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'ক্যামেরা চালু করা যায়নি: ${error.errorDetails?.message ?? error.errorCode.name}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'নিচের বক্সে ম্যানুয়ালি বারকোড বা SKU লিখতে পারেন।',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white54, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      width: 260,
+                      height: 160,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: PartnerTheme.primaryBlue,
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 20,
+                  child: IgnorePointer(
+                    child: Text(
+                      'ফ্রেমের ভেতর পণ্যের বারকোড বা QR কোড ধরুন',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        shadows: [Shadow(color: Colors.black87, blurRadius: 8)],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            color: const Color(0xFF0F172A),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _manualCtrl,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _submitManual(),
+                      decoration: InputDecoration(
+                        hintText: 'অথবা বারকোড / SKU লিখুন...',
+                        hintStyle: const TextStyle(color: Colors.white54, fontSize: 12.5),
+                        filled: true,
+                        fillColor: const Color(0xFF1E293B),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: _submitManual,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: PartnerTheme.primaryBlue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('যোগ করুন', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

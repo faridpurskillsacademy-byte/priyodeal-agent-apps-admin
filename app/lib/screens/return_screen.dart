@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_image_thumb.dart';
+import 'invoice_voucher_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RETURN LIST SCREEN (clean product picker + history)
@@ -19,9 +21,38 @@ class ReturnScreen extends StatefulWidget {
 class _ReturnScreenState extends State<ReturnScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
-  String _datePreset = 'all';
+  String _datePreset = 'month'; // day, month, year, custom
+  DateTime _anchor = DateTime.now();
   DateTimeRange? _customRange;
   late String _selectedPartyId;
+
+  static const List<String> _bnMonths = [
+    'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+    'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+  ];
+
+  String _bn2(int n) => PartnerFinanceService.toBn(n).padLeft(2, '০');
+
+  String _fmtBnDayMonthYear(DateTime d) =>
+      '${_bn2(d.day)} ${_bnMonths[d.month - 1]}, ${PartnerFinanceService.toBn(d.year % 100)}';
+
+  String get _rangeHeaderText {
+    switch (_datePreset) {
+      case 'day':
+        return _fmtBnDayMonthYear(_anchor);
+      case 'month':
+        final first = DateTime(_anchor.year, _anchor.month, 1);
+        final last = DateTime(_anchor.year, _anchor.month + 1, 0);
+        return '${_fmtBnDayMonthYear(first)} - ${_fmtBnDayMonthYear(last)}';
+      case 'year':
+        return 'জানুয়ারি - ডিসেম্বর, ${PartnerFinanceService.toBn(_anchor.year)}';
+      case 'custom':
+        if (_customRange == null) return 'কাস্টম তারিখ';
+        return '${_fmtBnDayMonthYear(_customRange!.start)} - ${_fmtBnDayMonthYear(_customRange!.end)}';
+      default:
+        return 'সব সময়';
+    }
+  }
 
   @override
   void initState() {
@@ -39,9 +70,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
 
   void _syncDefaultParty() {
     if (widget.isPurchaseReturn) {
-      final sups =
-          PartnerFinanceService.parties.where((p) => p.type == 'supplier').toList();
-      _selectedPartyId = sups.isNotEmpty ? sups.first.id : '';
+      _selectedPartyId = '';
     } else {
       _selectedPartyId = 'walking';
     }
@@ -54,18 +83,19 @@ class _ReturnScreenState extends State<ReturnScreen> {
   }
 
   ({DateTime? start, DateTime? end}) _resolveDateBounds(DateTime now) {
-    final todayStart = DateTime(now.year, now.month, now.day);
-    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
     switch (_datePreset) {
-      case 'today':
-        return (start: todayStart, end: todayEnd);
-      case 'yesterday':
-        final y = todayStart.subtract(const Duration(days: 1));
-        return (start: y, end: DateTime(y.year, y.month, y.day, 23, 59, 59, 999));
-      case 'week':
-        return (start: todayStart.subtract(const Duration(days: 6)), end: todayEnd);
+      case 'day':
+        final s = DateTime(_anchor.year, _anchor.month, _anchor.day);
+        return (start: s, end: DateTime(s.year, s.month, s.day, 23, 59, 59, 999));
       case 'month':
-        return (start: DateTime(now.year, now.month, 1), end: todayEnd);
+        final s = DateTime(_anchor.year, _anchor.month, 1);
+        final last = DateTime(_anchor.year, _anchor.month + 1, 0);
+        return (start: s, end: DateTime(last.year, last.month, last.day, 23, 59, 59, 999));
+      case 'year':
+        return (
+          start: DateTime(_anchor.year, 1, 1),
+          end: DateTime(_anchor.year, 12, 31, 23, 59, 59, 999),
+        );
       case 'custom':
         if (_customRange != null) {
           final s = DateTime(_customRange!.start.year, _customRange!.start.month,
@@ -100,18 +130,429 @@ class _ReturnScreenState extends State<ReturnScreen> {
     }
   }
 
-  Future<void> _openReturnPage(BusinessProduct p) async {
+  Future<void> _openReturnPage(
+    BusinessProduct p, {
+    String? partyIdOverride,
+  }) async {
     final result = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ReturnDetailPage(
           product: p,
           isPurchaseReturn: widget.isPurchaseReturn,
-          initialPartyId: _selectedPartyId,
+          initialPartyId: partyIdOverride ?? _selectedPartyId,
           onPartyChanged: (id) => setState(() => _selectedPartyId = id),
         ),
       ),
     );
     if (result == true && mounted) setState(() {});
+  }
+
+  String _resolvePartyIdForInvoice(BusinessSaleInvoice inv) {
+    final phone = inv.customerPhone.trim();
+    final name = inv.customerName.trim().toLowerCase();
+    for (final p in PartnerFinanceService.parties) {
+      if (p.type != 'customer') continue;
+      if (phone.isNotEmpty && p.phone.trim() == phone) return p.id;
+      if (name.isNotEmpty && p.name.trim().toLowerCase() == name) return p.id;
+    }
+    return 'walking';
+  }
+
+  BusinessProduct _resolveProductForInvoiceItem(Map<String, dynamic> item) {
+    final prodId = (item['productId'] ?? item['product_id'] ?? item['id'] ?? '').toString();
+    final name = (item['name'] ?? item['productName'] ?? 'পণ্য').toString();
+    final price = double.tryParse((item['price'] ?? item['rate'] ?? item['unitPrice'] ?? 0).toString()) ?? 0;
+
+    if (prodId.isNotEmpty) {
+      final byId = PartnerFinanceService.products.where((p) => p.id == prodId).firstOrNull;
+      if (byId != null) return byId;
+    }
+    final byName = PartnerFinanceService.products
+        .where((p) => p.name.trim().toLowerCase() == name.trim().toLowerCase())
+        .firstOrNull;
+    if (byName != null) return byName;
+
+    return BusinessProduct(
+      id: prodId.isNotEmpty ? prodId : 'inv_${name.hashCode}',
+      name: name,
+      stock: 0,
+      buyPrice: price,
+      sellPrice: price,
+    );
+  }
+
+  void _openReturnFromInvoice(BusinessSaleInvoice inv) {
+    final partyId = _resolvePartyIdForInvoice(inv);
+    if (inv.items.length == 1) {
+      _openReturnPage(
+        _resolveProductForInvoiceItem(inv.items.first),
+        partyIdOverride: partyId,
+      );
+      return;
+    }
+    if (inv.items.isEmpty) {
+      if (PartnerFinanceService.products.isNotEmpty) {
+        _openReturnPage(PartnerFinanceService.products.first, partyIdOverride: partyId);
+      }
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.85,
+        minChildSize: 0.55,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (ctx, scrollCtrl) {
+          final isDarkSheet = Theme.of(ctx).brightness == Brightness.dark;
+          final sheetBg = isDarkSheet ? const Color(0xFF0F172A) : Colors.white;
+          final borderSheet =
+              isDarkSheet ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+          return Container(
+            decoration: BoxDecoration(
+              color: sheetBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 10, bottom: 6),
+                    width: 42,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 12, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'ইনভয়েস: ${inv.invoiceNo}',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: PartnerTheme.primaryBlue,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${inv.customerName.isEmpty ? 'সাধারণ ক্রেতা' : inv.customerName}${inv.customerPhone.isNotEmpty ? ' • ${inv.customerPhone}' : ''}',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${PartnerFinanceService.formatBnDateTime(inv.date)} • মোট: ${PartnerFinanceService.formatTaka(inv.total)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close_rounded, size: 22),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => InvoiceVoucherScreen(invoice: inv),
+                          ),
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: PartnerTheme.primaryBlue,
+                        side: const BorderSide(color: PartnerTheme.primaryBlue),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                      label: const Text(
+                        'সম্পূর্ণ ভাউচার দেখুন',
+                        style: TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Text(
+                    'ফেরত বা এক্সচেঞ্জ করার জন্য পণ্য নির্বাচন করুন:',
+                    style:
+                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    controller: scrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                    itemCount: inv.items.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (_, i) {
+                      final it = inv.items[i];
+                      final itemName =
+                          (it['name'] ?? it['productName'] ?? 'পণ্য')
+                              .toString();
+                      final qty = double.tryParse(
+                              (it['qty'] ?? it['quantity'] ?? 1).toString()) ??
+                          1;
+                      final rate = double.tryParse(
+                              (it['price'] ?? it['rate'] ?? it['unitPrice'] ?? 0)
+                                  .toString()) ??
+                          0;
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: isDarkSheet
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: borderSheet),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 6),
+                          title: Text(
+                            itemName,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'পরিমাণ: ${PartnerFinanceService.toBn(qty == qty.roundToDouble() ? qty.toInt() : qty)} × ${PartnerFinanceService.formatTaka(rate)} = ${PartnerFinanceService.formatTaka(qty * rate)}',
+                              style: const TextStyle(
+                                  fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 11, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: PartnerTheme.brandOrange,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              'ফেরত / বদল',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            _openReturnPage(
+                              _resolveProductForInvoiceItem(it),
+                              partyIdOverride: partyId,
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _exportReturns({
+    required List<LedgerTransaction> returnHistory,
+    required List<BusinessSaleInvoice> salesHistory,
+    required List<LedgerTransaction> purchaseHistory,
+    required bool isExcel,
+  }) async {
+    try {
+      final title = widget.isPurchaseReturn
+          ? 'ক্রয় ফেরত রিপোর্ট ($_rangeHeaderText)'
+          : 'বিক্রয় ফেরত রিপোর্ট ($_rangeHeaderText)';
+      final headers = ['আইডি', 'বিবরণ / পার্টি', 'তারিখ', 'ধরণ', 'টাকা'];
+      final rows = <List<String>>[
+        ...returnHistory.map((t) => [
+              t.id,
+              '${t.customerName}${t.note.isNotEmpty ? ' (${t.note})' : ''}',
+              PartnerFinanceService.formatBnDateTime(t.timestamp),
+              widget.isPurchaseReturn ? 'ক্রয় ফেরত' : 'বিক্রয় ফেরত',
+              PartnerFinanceService.formatTaka(t.amount),
+            ]),
+        if (returnHistory.isEmpty && !widget.isPurchaseReturn)
+          ...salesHistory.map((inv) => [
+                inv.invoiceNo,
+                inv.customerName,
+                PartnerFinanceService.formatBnDateTime(inv.date),
+                'বিক্রির বিল',
+                PartnerFinanceService.formatTaka(inv.total),
+              ]),
+        if (returnHistory.isEmpty && widget.isPurchaseReturn)
+          ...purchaseHistory.map((t) => [
+                t.id,
+                '${t.customerName}${t.note.isNotEmpty ? ' (${t.note})' : ''}',
+                PartnerFinanceService.formatBnDateTime(t.timestamp),
+                'ক্রয়ের বিল',
+                PartnerFinanceService.formatTaka(t.amount),
+              ]),
+      ];
+      final totalReturn = returnHistory.fold(0.0, (s, t) => s + t.amount);
+      final totals = [
+        'মোট ফেরত এন্ট্রি: ${PartnerFinanceService.toBn(returnHistory.length)}টি',
+        'মোট ফেরত মূল্য: ${PartnerFinanceService.formatTaka(totalReturn)}',
+      ];
+      if (isExcel) {
+        await ReportExport.shareExcel(
+          title: title,
+          headers: headers,
+          rows: rows,
+          totals: totals,
+          filePrefix: widget.isPurchaseReturn ? 'purchase-return' : 'sale-return',
+        );
+      } else {
+        await ReportExport.sharePdf(
+          title: title,
+          subtitle: 'মোট ফেরত: ${PartnerFinanceService.toBn(returnHistory.length)}টি',
+          headers: headers,
+          rows: rows,
+          totals: totals,
+          filePrefix: widget.isPurchaseReturn ? 'purchase-return' : 'sale-return',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('রিপোর্ট তৈরি করা যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+    }
+  }
+
+  void _openReturnFromPurchase(LedgerTransaction tx) {
+    final supplierId = (tx.partyId != null && tx.partyId!.isNotEmpty)
+        ? tx.partyId!
+        : _selectedPartyId;
+    final matchedProd = PartnerFinanceService.products.where((p) {
+      final n = p.name.trim().toLowerCase();
+      return tx.note.toLowerCase().contains(n) ||
+          tx.customerName.toLowerCase().contains(n);
+    }).firstOrNull;
+    if (matchedProd != null) {
+      _openReturnPage(matchedProd, partyIdOverride: supplierId);
+      return;
+    }
+    if (PartnerFinanceService.products.isEmpty) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.78,
+        minChildSize: 0.5,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (ctx, scrollCtrl) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ক্রয় ফেরত — ID: ${tx.id}',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: PartnerTheme.primaryBlue,
+                          ),
+                        ),
+                        Text(
+                          '${tx.customerName} • ${PartnerFinanceService.formatTaka(tx.amount)}',
+                          style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'ফেরত দেওয়ার পণ্য নির্বাচন করুন:',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.separated(
+                  controller: scrollCtrl,
+                  itemCount: PartnerFinanceService.products.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final prod = PartnerFinanceService.products[i];
+                    return ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: Colors.grey.shade300),
+                      ),
+                      title: Text(prod.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text('ক্রয়মূল্য: ${PartnerFinanceService.formatTaka(prod.buyPrice)} • স্টক: ${PartnerFinanceService.toBn(prod.stock)}'),
+                      trailing: const Icon(Icons.assignment_return_outlined, color: PartnerTheme.primaryBlue),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _openReturnPage(prod, partyIdOverride: supplierId);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -121,7 +562,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
     final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final accentColor =
-        widget.isPurchaseReturn ? PartnerTheme.primaryIndigo : PartnerTheme.dangerRose;
+        widget.isPurchaseReturn ? PartnerTheme.primaryBlue : PartnerTheme.brandOrange;
 
     final q = _searchQuery.toLowerCase();
     final partyType = widget.isPurchaseReturn ? 'supplier' : 'customer';
@@ -149,11 +590,59 @@ class _ReturnScreenState extends State<ReturnScreen> {
 
     final now = DateTime.now();
     final bounds = _resolveDateBounds(now);
+    final salesHistory = PartnerFinanceService.invoices.where((inv) {
+      if (inv.isCancelled) return false;
+      if (bounds.start != null && inv.date.isBefore(bounds.start!)) return false;
+      if (bounds.end != null && inv.date.isAfter(bounds.end!)) return false;
+      if (!widget.isPurchaseReturn &&
+          _selectedPartyId.isNotEmpty &&
+          _selectedPartyId != 'walking') {
+        final selParty = PartnerFinanceService.parties
+            .where((p) => p.id == _selectedPartyId)
+            .firstOrNull;
+        if (selParty != null) {
+          final matchPhone = selParty.phone.trim().isNotEmpty &&
+              inv.customerPhone.trim() == selParty.phone.trim();
+          final matchName = inv.customerName.trim().toLowerCase() ==
+              selParty.name.trim().toLowerCase();
+          if (!matchPhone && !matchName) return false;
+        }
+      }
+      if (q.isNotEmpty) {
+        final itemHit = inv.items.any((it) =>
+            (it['name'] ?? it['productName'] ?? '').toString().toLowerCase().contains(q));
+        final hit = inv.invoiceNo.toLowerCase().contains(q) ||
+            inv.customerName.toLowerCase().contains(q) ||
+            inv.customerPhone.toLowerCase().contains(q) ||
+            itemHit;
+        if (!hit) return false;
+      }
+      return true;
+    }).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+
     final returnHistory = PartnerFinanceService.transactions.where((t) {
       final isMatchType = widget.isPurchaseReturn
-          ? t.id.startsWith('RET-PUR')
-          : (t.id.startsWith('RET-SALE') || t.id.startsWith('RET-EX'));
+          ? (t.id.startsWith('RET-PUR') ||
+              t.note.contains('ক্রয় ফেরত') ||
+              t.note.contains('ক্রয় ফেরত'))
+          : (t.id.startsWith('RET-SALE') ||
+              t.id.startsWith('RET-EX') ||
+              t.note.contains('বিক্রয় ফেরত') ||
+              t.note.contains('বিক্রয় ফেরত'));
       if (!isMatchType) return false;
+      if (_selectedPartyId.isNotEmpty && _selectedPartyId != 'walking') {
+        final selParty = PartnerFinanceService.parties
+            .where((p) => p.id == _selectedPartyId)
+            .firstOrNull;
+        if (selParty != null) {
+          final matchId = t.partyId == selParty.id;
+          final matchName = t.customerName
+              .toLowerCase()
+              .contains(selParty.name.trim().toLowerCase());
+          if (!matchId && !matchName) return false;
+        }
+      }
       if (q.isNotEmpty) {
         final directHit = t.customerName.toLowerCase().contains(q) ||
             t.note.toLowerCase().contains(q) ||
@@ -167,27 +656,339 @@ class _ReturnScreenState extends State<ReturnScreen> {
       return true;
     }).toList();
 
+    // Primary source of truth from GET /returns API records (with actual qty & amount)
+    final apiReturns = PartnerFinanceService.returns.where((r) {
+      final rawType = '${r['return_type'] ?? r['type'] ?? ''}'.toLowerCase();
+      final isPur = rawType.contains('purchase') || rawType.contains('pur');
+      if (widget.isPurchaseReturn != isPur) return false;
+
+      final dtStr = '${r['date'] ?? r['created_at'] ?? ''}';
+      final dt = DateTime.tryParse(dtStr);
+      if (dt != null) {
+        if (bounds.start != null && dt.isBefore(bounds.start!)) return false;
+        if (bounds.end != null && dt.isAfter(bounds.end!)) return false;
+      }
+
+      final rPartyId = '${r['party_id'] ?? r['supplier_id'] ?? r['customer_id'] ?? ''}';
+      final rPartyName = '${r['party_name'] ?? r['supplier_name'] ?? r['customer_name'] ?? ''}'.toLowerCase();
+      if (_selectedPartyId.isNotEmpty && _selectedPartyId != 'walking') {
+        final selParty = PartnerFinanceService.parties
+            .where((p) => p.id == _selectedPartyId)
+            .firstOrNull;
+        if (selParty != null) {
+          final matchId = rPartyId == selParty.id;
+          final matchName = rPartyName.contains(selParty.name.trim().toLowerCase());
+          if (!matchId && !matchName) return false;
+        }
+      }
+
+      if (q.isNotEmpty) {
+        final rNote = '${r['reason'] ?? r['note'] ?? ''}'.toLowerCase();
+        final rProd = '${r['product_name'] ?? ''}'.toLowerCase();
+        final rId = '${r['id'] ?? ''}'.toLowerCase();
+        if (!rPartyName.contains(q) &&
+            !rNote.contains(q) &&
+            !rProd.contains(q) &&
+            !rId.contains(q)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    double totalReturnQty = 0;
+    double totalReturnAmount = 0;
+    if (apiReturns.isNotEmpty) {
+      for (final r in apiReturns) {
+        final qty = double.tryParse('${r['qty'] ?? r['quantity'] ?? 1}') ?? 1;
+        final rate = double.tryParse('${r['rate'] ?? r['price'] ?? 0}') ?? 0;
+        final amt = double.tryParse('${r['amount'] ?? r['total'] ?? ''}') ?? (qty * rate);
+        totalReturnQty += qty > 0 ? qty : 1;
+        totalReturnAmount += amt;
+      }
+    } else {
+      totalReturnQty = returnHistory.length.toDouble();
+      totalReturnAmount = returnHistory.fold(0.0, (s, t) => s + t.amount);
+    }
+    final String totalReturnQtyStr = totalReturnQty == totalReturnQty.roundToDouble()
+        ? PartnerFinanceService.toBn(totalReturnQty.round())
+        : PartnerFinanceService.toBn(totalReturnQty);
+
+    final purchaseHistory = PartnerFinanceService.transactions.where((t) {
+      if (t.id.startsWith('RET-')) return false;
+      final isPurchase = t.id.startsWith('PUR') ||
+          t.note.contains('ক্রয়') ||
+          t.note.contains('ক্রয়') ||
+          t.customerName.contains('ক্রয়') ||
+          t.customerName.contains('ক্রয়') ||
+          t.note.toLowerCase().contains('purchase');
+      if (!isPurchase) return false;
+      if (widget.isPurchaseReturn && _selectedPartyId.isNotEmpty) {
+        final selParty = PartnerFinanceService.parties
+            .where((p) => p.id == _selectedPartyId)
+            .firstOrNull;
+        if (selParty != null) {
+          final matchId = t.partyId == selParty.id;
+          final matchName = t.customerName
+              .toLowerCase()
+              .contains(selParty.name.trim().toLowerCase());
+          if (!matchId && !matchName) return false;
+        }
+      }
+      if (bounds.start != null && t.timestamp.isBefore(bounds.start!)) return false;
+      if (bounds.end != null && t.timestamp.isAfter(bounds.end!)) return false;
+      if (q.isNotEmpty) {
+        final hit = t.id.toLowerCase().contains(q) ||
+            t.customerName.toLowerCase().contains(q) ||
+            t.note.toLowerCase().contains(q);
+        if (!hit) return false;
+      }
+      return true;
+    }).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    final String defaultPartyVal = widget.isPurchaseReturn ? '' : 'walking';
+    final bool hasSelectedInList =
+        matchingParties.any((p) => p.id == _selectedPartyId);
+    final String dropdownValue =
+        hasSelectedInList ? _selectedPartyId : defaultPartyVal;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
           widget.isPurchaseReturn ? 'ক্রয় ফেরত' : 'বিক্রয় ফেরত',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'PDF ডাউনলোড',
+            icon: const Icon(Icons.picture_as_pdf_outlined, color: PartnerTheme.dangerRose),
+            onPressed: () => _exportReturns(
+              returnHistory: returnHistory,
+              salesHistory: salesHistory,
+              purchaseHistory: purchaseHistory,
+              isExcel: false,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Excel ডাউনলোড',
+            icon: const Icon(Icons.table_chart_outlined, color: PartnerTheme.primaryEmerald),
+            onPressed: () => _exportReturns(
+              returnHistory: returnHistory,
+              salesHistory: salesHistory,
+              purchaseHistory: purchaseHistory,
+              isExcel: true,
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
-          // ── Search (Name, Phone, Voucher) + Clean 3-Option Date Bar ──────
+          // ── 4-Option Tabs (দিন | মাস | বছর | কাস্টম) + Return Dashboard + Search + Party Dropdown ──
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
             child: Column(
               children: [
+                Row(
+                  children: [
+                    for (final (key, label) in const [
+                      ('day', 'দিন'),
+                      ('month', 'মাস'),
+                      ('year', 'বছর'),
+                      ('custom', 'কাস্টম'),
+                    ]) ...[
+                      Expanded(
+                        child: InkWell(
+                          onTap: () {
+                            if (key == 'custom') {
+                              _pickCustomDateRange();
+                            } else {
+                              setState(() {
+                                _datePreset = key;
+                                _anchor = DateTime.now();
+                              });
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 8, horizontal: 3),
+                            decoration: BoxDecoration(
+                              color: _datePreset == key
+                                  ? PartnerTheme.primaryBlue
+                                  : cardBg,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _datePreset == key
+                                    ? PartnerTheme.primaryBlue
+                                    : borderCol,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (key == 'custom') ...[
+                                  Icon(
+                                    Icons.calendar_month_rounded,
+                                    size: 12,
+                                    color: _datePreset == key
+                                        ? Colors.white
+                                        : PartnerTheme.brandOrange,
+                                  ),
+                                  const SizedBox(width: 2),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _datePreset == key
+                                          ? Colors.white
+                                          : null,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (key != 'custom') const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // ── Return Summary Dashboard (মোট ফেরত পণ্য & মোট ফেরত মূল্য) ──
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: widget.isPurchaseReturn
+                          ? const [Color(0xFF0A3D7A), Color(0xFF1D4ED8)]
+                          : const [Color(0xFFC2410C), Color(0xFFEA580C)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accentColor.withValues(alpha: 0.18),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.assignment_return_rounded,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'মোট ফেরত পণ্য',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.white70,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '$totalReturnQtyStr টি',
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 32,
+                        color: Colors.white24,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.payments_outlined,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'মোট ফেরত মূল্য',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.white70,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    PartnerFinanceService.formatTaka(totalReturnAmount),
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _searchCtrl,
                   onChanged: (v) => setState(() => _searchQuery = v.trim()),
                   decoration: InputDecoration(
                     hintText: widget.isPurchaseReturn
-                        ? 'সাপ্লায়ারের নাম, মোবাইল বা ভাউচার খুঁজুন...'
-                        : 'ক্রেতার নাম, মোবাইল বা ভাউচার খুঁজুন...',
+                        ? 'সাপ্লায়ারের নাম, মোবাইল বা ভাউচার আইডি খুঁজুন...'
+                        : 'ক্রেতার নাম, মোবাইল বা ভাউচার আইডি খুঁজুন...',
                     hintStyle: TextStyle(fontSize: 12.5, color: mutedCol),
                     prefixIcon: const Icon(Icons.search_rounded, size: 19),
                     suffixIcon: _searchQuery.isNotEmpty
@@ -200,155 +1001,73 @@ class _ReturnScreenState extends State<ReturnScreen> {
                           )
                         : null,
                     isDense: true,
-                    border:
-                        OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Clean 3-Option Period Bar: আজ | এই মাস | তারিখ ফিল্টার
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: borderCol),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => setState(() => _datePreset = _datePreset == 'today' ? 'all' : 'today'),
-                          borderRadius: BorderRadius.circular(9),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _datePreset == 'today' ? accentColor : Colors.transparent,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'আজ',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: _datePreset == 'today' ? Colors.white : null,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => setState(() => _datePreset = _datePreset == 'month' ? 'all' : 'month'),
-                          borderRadius: BorderRadius.circular(9),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _datePreset == 'month' ? accentColor : Colors.transparent,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'এই মাস',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: _datePreset == 'month' ? Colors.white : null,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        flex: 2,
-                        child: InkWell(
-                          onTap: _pickCustomDateRange,
-                          borderRadius: BorderRadius.circular(9),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                            decoration: BoxDecoration(
-                              color: _datePreset == 'custom' ? accentColor : Colors.transparent,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.date_range_rounded,
-                                  size: 14,
-                                  color: _datePreset == 'custom' ? Colors.white : accentColor,
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    'তারিখ ফিল্টার',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: _datePreset == 'custom' ? Colors.white : null,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Prominent Customer / Supplier Strip (shows names & phones clearly!)
-                if (matchingParties.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 36,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: matchingParties.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                      itemBuilder: (_, idx) {
-                        final party = matchingParties[idx];
-                        final selected = _selectedPartyId == party.id;
-                        return InkWell(
-                          onTap: () => setState(() => _selectedPartyId = party.id),
-                          borderRadius: BorderRadius.circular(18),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: selected ? accentColor : cardBg,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: selected ? accentColor : borderCol),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  widget.isPurchaseReturn
-                                      ? Icons.local_shipping_outlined
-                                      : Icons.person_outline_rounded,
-                                  size: 14,
-                                  color: selected ? Colors.white : accentColor,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  party.name,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: selected ? Colors.white : null,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
+                    filled: true,
+                    fillColor: cardBg,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: borderCol),
                     ),
                   ),
-                ],
+                ),
+                // Clean Party Dropdown (Customer / Supplier selector)
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: dropdownValue,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: true,
+                    fillColor: cardBg,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    prefixIcon: Icon(
+                      widget.isPurchaseReturn
+                          ? Icons.local_shipping_outlined
+                          : Icons.person_outline_rounded,
+                      size: 18,
+                      color: accentColor,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: borderCol),
+                    ),
+                  ),
+                  items: [
+                    DropdownMenuItem<String>(
+                      value: defaultPartyVal,
+                      child: Text(
+                        widget.isPurchaseReturn
+                            ? 'সব সাপ্লায়ার'
+                            : 'সব ক্রেতা / সাধারণ ক্রেতা',
+                        style: const TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ...matchingParties.map(
+                      (party) => DropdownMenuItem<String>(
+                        value: party.id,
+                        child: Text(
+                          party.phone.trim().isNotEmpty
+                              ? '${party.name} (${party.phone})'
+                              : party.name,
+                          style: const TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.w500),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() => _selectedPartyId = val);
+                  },
+                ),
               ],
             ),
           ),
@@ -357,46 +1076,394 @@ class _ReturnScreenState extends State<ReturnScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
               children: [
-                // ── Section header ───────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
+                if (!widget.isPurchaseReturn) ...[
+                  // ── Sales History (বিক্রির হিস্ট্রি) for Sale Return ───────
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'বিক্রির হিস্ট্রি (ফেরতের জন্য বিল নির্বাচন করুন)',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: PartnerTheme.primaryBlue),
+                          ),
                         ),
-                        child: Text(
-                          'পণ্য নির্বাচন করুন',
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              color: accentColor),
+                        const Spacer(),
+                        Text(
+                          '${PartnerFinanceService.toBn(salesHistory.length)}টি বিক্রি',
+                          style: TextStyle(fontSize: 11, color: mutedCol, fontWeight: FontWeight.w700),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${PartnerFinanceService.toBn(filteredProducts.length)}টি পণ্য',
-                        style: TextStyle(fontSize: 11, color: mutedCol),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                  if (salesHistory.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: borderCol),
+                      ),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Icon(Icons.receipt_long_outlined,
+                                size: 32, color: mutedCol.withValues(alpha: 0.5)),
+                            const SizedBox(height: 8),
+                            Text(
+                              'এই সময়কালে কোনো বিক্রির হিস্ট্রি পাওয়া যায়নি',
+                              style: TextStyle(fontSize: 12, color: mutedCol),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    ...salesHistory.map((inv) {
+                      final itemSummary = inv.items.isEmpty
+                          ? 'পণ্য তালিকা নেই'
+                          : inv.items
+                              .map((it) {
+                                final nm = (it['name'] ?? it['productName'] ?? 'পণ্য').toString();
+                                final qty = double.tryParse((it['qty'] ?? it['quantity'] ?? 1).toString()) ?? 1;
+                                final qStr = PartnerFinanceService.toBn(
+                                    qty == qty.roundToDouble() ? qty.toInt() : qty);
+                                return '$nm × $qStr';
+                              })
+                              .join(', ');
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: borderCol),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => _openReturnFromInvoice(inv),
+                          child: Padding(
+                            padding: const EdgeInsets.all(13),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'ID: ${inv.invoiceNo}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: PartnerTheme.primaryBlue,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        PartnerFinanceService.formatBnDateTime(inv.date),
+                                        style: TextStyle(fontSize: 10.5, color: mutedCol),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    Text(
+                                      PartnerFinanceService.formatTaka(inv.total),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: PartnerTheme.primaryBlue,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.person_outline_rounded,
+                                        size: 15, color: PartnerTheme.brandOrange),
+                                    const SizedBox(width: 5),
+                                    Expanded(
+                                      child: Text(
+                                        '${inv.customerName.isEmpty ? 'সাধারণ ক্রেতা' : inv.customerName}${inv.customerPhone.isNotEmpty ? ' • ${inv.customerPhone}' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  itemSummary,
+                                  style: TextStyle(fontSize: 11.5, color: mutedCol),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => InvoiceVoucherScreen(invoice: inv),
+                                            ),
+                                          );
+                                        },
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: PartnerTheme.primaryBlue,
+                                          side: const BorderSide(color: PartnerTheme.primaryBlue),
+                                          padding: const EdgeInsets.symmetric(vertical: 7),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        icon: const Icon(Icons.receipt_long_rounded, size: 15),
+                                        label: const Text(
+                                          'ভাউচার দেখুন',
+                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => _openReturnFromInvoice(inv),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: PartnerTheme.brandOrange,
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(vertical: 7),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        icon: const Icon(Icons.assignment_return_outlined, size: 15),
+                                        label: const Text(
+                                          'ফেরত / এক্সচেঞ্জ',
+                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                ] else ...[
+                  // ── Purchase History (ক্রয়ের হিস্ট্রি — same model as Sales Return) ──
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'ক্রয়ের হিস্ট্রি (ফেরতের জন্য বিল নির্বাচন করুন)',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: PartnerTheme.primaryBlue),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${PartnerFinanceService.toBn(purchaseHistory.length)}টি ক্রয়',
+                          style: TextStyle(fontSize: 11, color: mutedCol, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (purchaseHistory.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: borderCol),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'এই সময়কালে কোনো ক্রয়ের হিস্ট্রি পাওয়া যায়নি',
+                          style: TextStyle(fontSize: 12, color: mutedCol),
+                        ),
+                      ),
+                    )
+                  else
+                    ...purchaseHistory.map((tx) => Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: borderCol),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => _openReturnFromPurchase(tx),
+                            child: Padding(
+                              padding: const EdgeInsets.all(13),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          'ID: ${tx.id}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: PartnerTheme.primaryBlue,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          PartnerFinanceService.formatBnDateTime(tx.timestamp),
+                                          style: TextStyle(fontSize: 10.5, color: mutedCol),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Text(
+                                        PartnerFinanceService.formatTaka(tx.amount),
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: PartnerTheme.primaryBlue,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.local_shipping_outlined,
+                                          size: 15, color: PartnerTheme.primaryBlue),
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          tx.customerName,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      ElevatedButton.icon(
+                                        onPressed: () => _openReturnFromPurchase(tx),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: PartnerTheme.primaryBlue,
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 6),
+                                          minimumSize: const Size(0, 32),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        icon: const Icon(Icons.assignment_return_outlined, size: 14),
+                                        label: const Text(
+                                          'ফেরত / এক্সচেঞ্জ',
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (tx.note.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      tx.note,
+                                      style: TextStyle(fontSize: 11.5, color: mutedCol),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        )),
 
-                // ── Product cards ────────────────────────────────────────
-                ...filteredProducts.map((p) => _ProductReturnCard(
-                      product: p,
-                      isPurchaseReturn: widget.isPurchaseReturn,
-                      accentColor: accentColor,
-                      cardBg: cardBg,
-                      borderCol: borderCol,
-                      mutedCol: mutedCol,
-                      isDark: isDark,
-                      onTap: () => _openReturnPage(p),
-                    )),
+                  const SizedBox(height: 12),
+                  // ── Direct Product Picker Fallback ────────────────────────
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'সরাসরি পণ্য নির্বাচন করুন',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: accentColor),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${PartnerFinanceService.toBn(filteredProducts.length)}টি পণ্য',
+                          style: TextStyle(fontSize: 11, color: mutedCol),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // ── Product cards ────────────────────────────────────────
+                  ...filteredProducts.map((p) => _ProductReturnCard(
+                        product: p,
+                        isPurchaseReturn: widget.isPurchaseReturn,
+                        accentColor: accentColor,
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                        isDark: isDark,
+                        onTap: () => _openReturnPage(p),
+                      )),
+                ],
 
                 const SizedBox(height: 18),
 
@@ -406,7 +1473,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
                     Text(
                       widget.isPurchaseReturn ? 'ক্রয় ফেরতের ইতিহাস' : 'বিক্রয় ফেরতের ইতিহাস',
                       style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800),
+                          fontSize: 13.5, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(width: 8),
                     Container(
@@ -420,7 +1487,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
                         PartnerFinanceService.toBn(returnHistory.length),
                         style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             color: accentColor),
                       ),
                     ),
@@ -481,7 +1548,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
                                   Text(t.customerName,
                                       style: const TextStyle(
                                           fontSize: 12.5,
-                                          fontWeight: FontWeight.w800),
+                                          fontWeight: FontWeight.w600),
                                       overflow: TextOverflow.ellipsis),
                                   Text(
                                       '${t.note} • ${PartnerFinanceService.formatBnDateTime(t.timestamp)}',
@@ -495,7 +1562,7 @@ class _ReturnScreenState extends State<ReturnScreen> {
                               PartnerFinanceService.formatTaka(t.amount),
                               style: TextStyle(
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                   color: accentColor),
                             ),
                           ],
@@ -587,7 +1654,7 @@ class _ProductReturnCard extends StatelessWidget {
                     Text(
                       product.name,
                       style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800),
+                          fontSize: 13.5, fontWeight: FontWeight.w600),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -605,7 +1672,7 @@ class _ProductReturnCard extends StatelessWidget {
                             PartnerFinanceService.formatTaka(price),
                             style: TextStyle(
                                 fontSize: 11.5,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: accentColor),
                           ),
                         ),
@@ -707,8 +1774,31 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
   late String _selectedPartyId;
   late String _selectedReason;
   String _settlementMode = 'ক্যাশ';
+  String? _selectedAccountId;
   String? _exchangeProdId;
   bool _saving = false;
+
+  String get _settlementAccountType {
+    if (_settlementMode == 'ব্যাংক') return 'bank';
+    if (_settlementMode == 'বিকাশ/নগদ') return 'mfs';
+    if (_settlementMode == 'ক্যাশ') return 'cash';
+    return 'due';
+  }
+
+  List<dynamic> _accountsForCurrentMode() {
+    final t = _settlementAccountType;
+    if (t == 'due') return const [];
+    return PartnerFinanceService.accounts.where((a) => a.type == t).toList();
+  }
+
+  void _syncSelectedAccountForMode() {
+    final list = _accountsForCurrentMode();
+    if (list.isEmpty) {
+      _selectedAccountId = null;
+    } else if (!list.any((a) => a.id == _selectedAccountId)) {
+      _selectedAccountId = list.first.id as String?;
+    }
+  }
 
   List<String> get _reasons =>
       widget.isPurchaseReturn ? _purchaseReasons : _saleReasons;
@@ -727,6 +1817,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
     _exchangeProdId =
         allProds.where((x) => x.id != widget.product.id).firstOrNull?.id ??
             widget.product.id;
+    _syncSelectedAccountForMode();
     final exProd =
         allProds.where((x) => x.id == _exchangeProdId).firstOrNull;
     _exRateCtrl.text = ((widget.isPurchaseReturn
@@ -787,6 +1878,24 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                 ? 'bank'
                 : 'cash';
 
+    _syncSelectedAccountForMode();
+    if ((adjMode == 'bank' || adjMode == 'mfs') &&
+        _accountsForCurrentMode().isNotEmpty &&
+        (_selectedAccountId == null || _selectedAccountId!.isEmpty)) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            adjMode == 'bank'
+                ? 'অনুগ্রহ করে ব্যাংক অ্যাকাউন্ট নির্বাচন করুন'
+                : 'অনুগ্রহ করে বিকাশ/নগদ অ্যাকাউন্ট নাম্বার নির্বাচন করুন',
+          ),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+
     bool ok;
     if (widget.isPurchaseReturn) {
       ok = await PartnerFinanceService.recordPurchaseReturn(
@@ -801,6 +1910,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
         exchangeRate: _exRate,
         reason: reasonFinal,
         adjustmentMode: adjMode,
+        accountId: adjMode == 'due' ? null : _selectedAccountId,
       );
     } else {
       ok = await PartnerFinanceService.recordSaleReturn(
@@ -815,6 +1925,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
         exchangeRate: _exRate,
         reason: reasonFinal,
         adjustmentMode: adjMode,
+        accountId: adjMode == 'due' ? null : _selectedAccountId,
       );
     }
 
@@ -891,7 +2002,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
         foregroundColor: Colors.white,
         title: Text(
           widget.isPurchaseReturn ? 'ক্রয় ফেরত নিশ্চিত করুন' : 'বিক্রয় ফেরত নিশ্চিত করুন',
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white),
         ),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
@@ -938,7 +2049,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                         children: [
                           Text(widget.product.name,
                               style: const TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w800),
+                                  fontSize: 15, fontWeight: FontWeight.w600),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 3),
@@ -959,7 +2070,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                                   : widget.product.sellPrice),
                           style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: accentColor),
                         ),
                         Text(
@@ -1083,7 +2194,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                     'মোট ফেরত: ${PartnerFinanceService.formatTaka(_retTotal)}',
                     style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                         color: accentColor),
                   ),
                 ),
@@ -1246,18 +2357,190 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                     ];
                     final validMode =
                         opts.contains(_settlementMode) ? _settlementMode : opts.first;
-                    return DropdownButtonFormField<String>(
-                      key: ValueKey('settle_${_selectedPartyId}_$validMode'),
-                      initialValue: validMode,
-                      isExpanded: true,
-                      decoration: _inputDec('সমন্বয়ের মাধ্যম',
-                          Icons.payments_outlined, isDark, borderCol),
-                      items: opts
-                          .map((o) => DropdownMenuItem(value: o, child: Text(o)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => _settlementMode = v);
-                      },
+                    final modeAccounts = _accountsForCurrentMode();
+                    final currentCashBal = PartnerFinanceService.cashBalance;
+                    final netDelta = _isExchange
+                        ? (_exTotal - _retTotal).abs()
+                        : _retTotal;
+                    final isCashOut = !widget.isPurchaseReturn;
+
+                    final selectedAcc = modeAccounts
+                        .where((a) => a.id == _selectedAccountId)
+                        .firstOrNull ?? (modeAccounts.isNotEmpty ? modeAccounts.first : null);
+                    final double selectedBal = validMode == 'ক্যাশ'
+                        ? currentCashBal
+                        : ((selectedAcc?.balance as double?) ??
+                            (validMode == 'ব্যাংক'
+                                ? PartnerFinanceService.bankBalance
+                                : PartnerFinanceService.mfsBalance));
+                    final double projectedBal =
+                        isCashOut ? (selectedBal - netDelta) : (selectedBal + netDelta);
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          key: ValueKey('settle_${_selectedPartyId}_$validMode'),
+                          initialValue: validMode,
+                          isExpanded: true,
+                          decoration: _inputDec('সমন্বয়ের মাধ্যম',
+                              Icons.payments_outlined, isDark, borderCol),
+                          items: opts
+                              .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() {
+                                _settlementMode = v;
+                                _syncSelectedAccountForMode();
+                              });
+                            }
+                          },
+                        ),
+                        if (validMode == 'ব্যাংক' || validMode == 'বিকাশ/নগদ') ...[
+                          const SizedBox(height: 10),
+                          if (modeAccounts.isNotEmpty)
+                            DropdownButtonFormField<String>(
+                              key: ValueKey('acc_${validMode}_${selectedAcc?.id}'),
+                              initialValue: selectedAcc?.id as String?,
+                              isExpanded: true,
+                              decoration: _inputDec(
+                                validMode == 'ব্যাংক'
+                                    ? 'ব্যাংক অ্যাকাউন্ট নির্বাচন করুন'
+                                    : 'বিকাশ/নগদ নাম্বার নির্বাচন করুন',
+                                validMode == 'ব্যাংক'
+                                    ? Icons.account_balance_outlined
+                                    : Icons.phone_android_rounded,
+                                isDark,
+                                borderCol,
+                              ),
+                              items: modeAccounts.map((acc) {
+                                final numStr = (acc.accountNumber != null &&
+                                        '${acc.accountNumber}'.trim().isNotEmpty)
+                                    ? ' (${acc.accountNumber})'
+                                    : '';
+                                final balStr = PartnerFinanceService.formatTaka(
+                                    (acc.balance as double?) ?? 0);
+                                return DropdownMenuItem<String>(
+                                  value: acc.id as String,
+                                  child: Text(
+                                    '${acc.name}$numStr • $balStr',
+                                    style: const TextStyle(fontSize: 12.5),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedAccountId = v);
+                                }
+                              },
+                            )
+                          else
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: PartnerTheme.brandOrange.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: PartnerTheme.brandOrange.withValues(alpha: 0.35)),
+                              ),
+                              child: Text(
+                                validMode == 'ব্যাংক'
+                                    ? 'কোনো ব্যাংক অ্যাকাউন্ট যুক্ত নেই — অ্যাকাউন্ট পেজ থেকে যুক্ত করুন।'
+                                    : 'কোনো বিকাশ/নগদ নাম্বার যুক্ত নেই — অ্যাকাউন্ট পেজ থেকে যুক্ত করুন।',
+                                style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: PartnerTheme.brandOrange,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                        ],
+                        if (validMode != 'বাকি সমন্বয়') ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: PartnerTheme.primaryBlue.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: PartnerTheme.primaryBlue.withValues(alpha: 0.25)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      validMode == 'ক্যাশ'
+                                          ? Icons.account_balance_wallet_outlined
+                                          : (validMode == 'ব্যাংক'
+                                              ? Icons.account_balance_outlined
+                                              : Icons.phone_android_rounded),
+                                      size: 16,
+                                      color: PartnerTheme.primaryBlue,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        validMode == 'ক্যাশ'
+                                            ? 'বর্তমান ক্যাশ ব্যালেন্স'
+                                            : 'নির্বাচিত অ্যাকাউন্ট ব্যালেন্স',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      PartnerFinanceService.formatTaka(selectedBal),
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: PartnerTheme.primaryBlue,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (netDelta > 0) ...[
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          isCashOut
+                                              ? 'ফেরতের পর অবশিষ্ট ব্যালেন্স (-${PartnerFinanceService.formatTaka(netDelta)})'
+                                              : 'ফেরতের পর নতুন ব্যালেন্স (+${PartnerFinanceService.formatTaka(netDelta)})',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: isCashOut
+                                                ? PartnerTheme.dangerRose
+                                                : PartnerTheme.primaryEmerald,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        PartnerFinanceService.formatTaka(projectedBal),
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isCashOut
+                                              ? PartnerTheme.dangerRose
+                                              : PartnerTheme.primaryEmerald,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     );
                   },
                 ),
@@ -1273,7 +2556,7 @@ class _ReturnDetailPageState extends State<ReturnDetailPage> {
                       ? 'বদল / ম্যানুয়াল ফেরত নিশ্চিত করুন'
                       : 'সম্পূর্ণ ফেরত নিশ্চিত করুন (${PartnerFinanceService.formatTaka(_retTotal)})',
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800),
+                      fontSize: 14, fontWeight: FontWeight.w600),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accentColor,

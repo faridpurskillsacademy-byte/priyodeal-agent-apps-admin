@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../widgets/business_category_dropdown.dart';
+import 'doctor_dashboard_screen.dart';
 import 'main_navigation_screen.dart';
+import 'staff_login_screen.dart';
 
 const _brand = Color(0xFF0047AB);
 const _accent = Color(0xFFFF7300);
@@ -105,19 +107,23 @@ class _AuthScaffold extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.child,
+    this.isLoading = false,
   });
 
   final AuthStrings strings;
   final String title;
   final String subtitle;
   final Widget child;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       backgroundColor: isDark ? null : const Color(0xFFF4F7FC),
-      body: SafeArea(
+      body: Stack(
+        children: [
+          SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -153,7 +159,7 @@ class _AuthScaffold extends StatelessWidget {
                       children: [
                         Image.asset(
                           'assets/images/app_logo.png',
-                          height: 96,
+                          height: 92,
                           fit: BoxFit.contain,
                           errorBuilder: (_, _, _) => const Icon(
                             Icons.handshake_rounded,
@@ -167,18 +173,18 @@ class _AuthScaffold extends StatelessWidget {
                           width: 72,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [_brand, _accent],
+                              colors: [_brand, Color.fromARGB(255, 255, 0, 0)],
                             ),
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'PriyoDeal Partner',
+                          'প্রিয়ডিল অ্যাপ',
                           style: TextStyle(
                             color: _brand,
                             fontSize: 24,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -194,7 +200,7 @@ class _AuthScaffold extends StatelessWidget {
                   Text(
                     title,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                       color: isDark ? null : _brand,
                     ),
                   ),
@@ -212,6 +218,77 @@ class _AuthScaffold extends StatelessWidget {
             ),
           ),
         ),
+      ),
+          if (isLoading)
+            Positioned.fill(
+              child: Container(
+                color: const Color(0xCC0A192F),
+                alignment: Alignment.center,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 32),
+                  padding: const EdgeInsets.fromLTRB(26, 26, 26, 24),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x330047AB),
+                        blurRadius: 28,
+                        offset: Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          const SizedBox(
+                            width: 84,
+                            height: 84,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 4,
+                              color: _brand,
+                            ),
+                          ),
+                          Image.asset(
+                            'assets/images/app_logo.png',
+                            height: 48,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.handshake_rounded,
+                              size: 40,
+                              color: _brand,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'প্রিয়ডিল অ্যাপ',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: _brand,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'আপনার অ্যাকাউন্ট যাচাই করা হচ্ছে...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF475569),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -250,7 +327,7 @@ Widget _primaryButton({
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       textStyle: const TextStyle(
         fontSize: 16,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w600,
         fontFamilyFallback: ['NotoSansBengali'],
       ),
     ),
@@ -299,6 +376,7 @@ Widget _passwordField({
   return TextFormField(
     controller: controller,
     obscureText: obscure,
+    maxLength: 6,
     textInputAction: TextInputAction.done,
     decoration: _decoration(
       label,
@@ -310,12 +388,13 @@ Widget _passwordField({
         ),
         onPressed: toggleObscure,
       ),
-    ),
+    ).copyWith(counterText: ''),
     validator:
         validator ??
         (v) {
-          if ((v ?? '').isEmpty) return strings.passwordRequired;
-          if ((v ?? '').length < 6) return strings.passwordShort;
+          final val = v ?? '';
+          if (val.isEmpty) return strings.passwordRequired;
+          if (val.length != 6) return 'পাসওয়ার্ড ঠিক ৬ সংখ্যার হতে হবে';
           return null;
         },
   );
@@ -360,6 +439,27 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit(AuthStrings strings) async {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
+    // 1. Direct Staff Login (11-digit phone + 6-digit PIN with role-based access)
+    final staffSession = await StaffSessionStore.verifyAndLogin(
+      phone: _identifier.text.trim(),
+      pin: _password.text.trim(),
+    );
+    if (staffSession != null) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final sName = '${staffSession['name'] ?? 'স্টাফ'}';
+      final sRole = '${staffSession['role'] ?? 'স্টাফ'}';
+      _showMessage(
+        context,
+        strings.bn
+            ? 'স্টাফ লগইন সফল: $sName ($sRole)'
+            : 'Staff login successful: $sName ($sRole)',
+      );
+      _goHome(context);
+      return;
+    }
+    // 2. Standard Owner / Personal / Doctor Account Login
+    await StaffSessionStore.clearSession();
     try {
       await AuthService.login(
         identifier: _identifier.text,
@@ -387,6 +487,7 @@ class _LoginScreenState extends State<LoginScreen> {
           strings: s,
           title: s.loginTitle,
           subtitle: s.loginSubtitle,
+          isLoading: _busy,
           child: Form(
             key: _form,
             child: Column(
@@ -458,18 +559,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phone = TextEditingController();
   final _email = TextEditingController();
   final _shop = TextEditingController();
+  String _selectedDoctorSpecialty = DoctorAccountStore.specialties.first;
+  final _address = TextEditingController();
+  final _referral = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   bool _obscure = true;
   bool _busy = false;
   int? _businessCategoryId;
-  String _accountType = 'business'; // 'personal' | 'business'
+  String _accountType = 'personal'; // 'personal' | 'business'
+  String? _selectedRoleKey; // 'personal' | 'business' | 'doctor'
+  String? _selectedCategoryTitle;
 
   bool get _isPersonal => _accountType == 'personal';
 
   @override
   void dispose() {
-    for (final c in [_name, _phone, _email, _shop, _password, _confirm]) {
+    for (final c in [
+      _name,
+      _phone,
+      _email,
+      _shop,
+      _address,
+      _referral,
+      _password,
+      _confirm,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -486,9 +601,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _email.text,
         password: _password.text,
         accountType: _accountType,
-        shopName: _shop.text,
+        shopName: _selectedRoleKey == 'doctor'
+            ? _selectedDoctorSpecialty
+            : _shop.text,
+        address: _address.text,
+        referralCode: _referral.text,
         businessCategoryId: _isPersonal ? null : _businessCategoryId,
       );
+      if (_selectedRoleKey == 'doctor') {
+        await DoctorAccountStore.saveRegisteredDoctor(
+          name: _name.text,
+          phone: _phone.text,
+          email: _email.text,
+          qualification: '',
+          specialty: _selectedDoctorSpecialty,
+          chamber: '',
+        );
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -496,14 +625,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
     if (!mounted) return;
+    // Regular accounts activate directly without waiting for admin approval;
+    // attempt immediate auto-login right after registration.
+    try {
+      final identifier = _phone.text.trim().isNotEmpty
+          ? _phone.text.trim()
+          : _email.text.trim();
+      await AuthService.login(identifier: identifier, password: _password.text);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      Navigator.of(context).pop(true);
+      return;
+    } catch (_) {
+      // Fallback: show success dialog and return to Login screen
+    }
+    if (!mounted) return;
     setState(() => _busy = false);
-    // Account is pending admin approval — do not enter the app.
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text(strings.pendingTitle),
-        content: Text('${strings.pendingBody}\n\n$message'),
+        content: Text(
+          strings.bn
+              ? 'আপনার অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে! এখন সরাসরি লগইন করতে পারবেন।'
+              : message,
+        ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
@@ -515,80 +662,106 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  /// ব্যক্তিগত / ব্যবসায়-প্রতিষ্ঠান selector, in the same pill style
-  /// as the EN | বাংলা language switcher.
-  Widget _accountTypeSelector(AuthStrings s) {
-    Widget option(String value, String label, IconData icon) {
-      final selected = _accountType == value;
-      return Expanded(
-        child: InkWell(
-          key: ValueKey('register-account-type-$value'),
-          onTap: () => setState(() => _accountType = value),
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            decoration: BoxDecoration(
-              color: selected ? _brand : Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 16, color: selected ? Colors.white : _brand),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : _brand,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+  /// Clean 3-option Account Type Picker (Step 1 of Registration):
+  /// ব্যক্তিগত অ্যাকাউন্ট | ব্যবসায়িক অ্যাকাউন্ট | ডাক্তার অ্যাকাউন্ট
+  Widget _buildCategoryPickerStep(AuthStrings s) {
+    final options = <({String key, String title, String subtitle, IconData icon, String accountType})>[
+      (
+        key: 'personal',
+        title: s.bn ? 'ব্যক্তিগত অ্যাকাউন্ট' : 'Personal Account',
+        subtitle: s.bn ? 'ব্যক্তিগত হিসাব, শপিং, ডাক্তার সিরিয়াল ও ওয়ালেট' : 'Personal ledger, shopping & wallet',
+        icon: Icons.person_outline_rounded,
+        accountType: 'personal',
+      ),
+      (
+        key: 'business',
+        title: s.bn ? 'ব্যবসায়িক অ্যাকাউন্ট' : 'Business Account',
+        subtitle: s.bn ? 'দোকান, ব্যবসা ও অনলাইন শপ পরিচালনা' : 'Shop, inventory & online store',
+        icon: Icons.storefront_outlined,
+        accountType: 'business',
+      ),
+      (
+        key: 'doctor',
+        title: s.bn ? 'ডাক্তার অ্যাকাউন্ট' : 'Doctor Account',
+        subtitle: s.bn ? 'চেম্বার, সিরিয়াল ও রোগী ব্যবস্থাপনা' : 'Chamber, serial & patients',
+        icon: Icons.medical_services_outlined,
+        accountType: 'business',
+      ),
+    ];
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          s.accountType,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: _brand,
+        ...options.map(
+          (it) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                setState(() {
+                  _selectedRoleKey = it.key;
+                  _accountType = it.accountType;
+                  _businessCategoryId = null;
+                  _selectedCategoryTitle = it.title;
+                });
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFD7E3F5)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: _brand.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(it.icon, size: 21, color: _brand),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            it.title,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            it.subtitle,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF64748B),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: _brand),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFD7E3F5)),
-          ),
-          padding: const EdgeInsets.all(3),
-          child: Row(
-            children: [
-              option(
-                'personal',
-                s.personalAccount,
-                Icons.person_outline_rounded,
-              ),
-              option('business', s.businessAccount, Icons.storefront_outlined),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _isPersonal ? s.personalAccountHint : s.businessAccountHint,
-          style: const TextStyle(fontSize: 11.5, color: Color(0xFF5B6B82)),
+        _secondaryButton(
+          label: s.bn
+              ? 'আগে থেকেই অ্যাকাউন্ট আছে? লগইন করুন'
+              : 'Already have an account? Login',
+          onPressed: () => Navigator.of(context).pop(),
         ),
       ],
     );
@@ -603,24 +776,135 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return _AuthScaffold(
           strings: s,
           title: s.registerTitle,
-          subtitle: s.registerSubtitle,
-          child: Form(
-            key: _form,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          subtitle: _selectedCategoryTitle == null
+              ? (s.bn
+                  ? 'প্রথমে আপনার অ্যাকাউন্টের ক্যাটাগরি নির্বাচন করুন'
+                  : 'First choose your account category')
+              : s.registerSubtitle,
+          isLoading: _busy,
+          child: _selectedCategoryTitle == null
+              ? _buildCategoryPickerStep(s)
+              : Form(
+                  key: _form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Selected Category Header Pill with Change button
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _brand.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                              color: _brand.withValues(alpha: 0.25)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _isPersonal
+                                  ? Icons.person_outline_rounded
+                                  : Icons.storefront_outlined,
+                              size: 19,
+                              color: _brand,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _selectedCategoryTitle!,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _brand,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => setState(
+                                () => _selectedCategoryTitle = null,
+                              ),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: _accent,
+                              ),
+                              child: Text(
+                                s.bn ? 'পরিবর্তন' : 'Change',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // Single Business Category selector ONLY for Business Account (no duplicates)
+                      if (_selectedRoleKey == 'business') ...[
+                        BusinessCategoryDropdown(
+                          bn: s.bn,
+                          authStyle: true,
+                          selectedId: _businessCategoryId,
+                          onChanged: (value) =>
+                              setState(() => _businessCategoryId = value),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                // 3. Name (role-specific label: মালিকের নাম / ডাক্তারের নাম / পুরো নাম)
                 TextFormField(
                   key: const ValueKey('register-name'),
                   controller: _name,
                   textInputAction: TextInputAction.next,
                   decoration: _decoration(
-                    s.fullName,
+                    _selectedRoleKey == 'business'
+                        ? (s.bn ? 'মালিকের নাম' : 'Owner Name')
+                        : (_selectedRoleKey == 'doctor'
+                            ? (s.bn ? 'ডাক্তারের নাম' : 'Doctor Name')
+                            : s.fullName),
                     Icons.person_outline_rounded,
                   ),
                   validator: (v) =>
                       (v ?? '').trim().length < 3 ? s.nameRequired : null,
                 ),
+                // 3B. Doctor Specialty Category Dropdown (Doctor Account only; qualification & chambers editable in Profile)
+                if (_selectedRoleKey == 'doctor') ...[
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('register-doctor-specialty'),
+                    initialValue: _selectedDoctorSpecialty,
+                    isExpanded: true,
+                    decoration: _decoration(
+                      s.bn ? 'ডাক্তারের ক্যাটাগরি (স্পেশালিটি)' : 'Doctor Specialty',
+                      Icons.local_hospital_outlined,
+                    ),
+                    items: DoctorAccountStore.specialties
+                        .map(
+                          (sp) => DropdownMenuItem<String>(
+                            value: sp,
+                            child: Text(sp, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedDoctorSpecialty = v);
+                    },
+                  ),
+                ],
+                // 4. Institution Name (Business only)
+                if (_selectedRoleKey == 'business') ...[
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    key: const ValueKey('register-shop'),
+                    controller: _shop,
+                    textInputAction: TextInputAction.next,
+                    decoration: _decoration(
+                      s.bn ? 'প্রতিষ্ঠানের নাম' : 'Organization Name',
+                      Icons.storefront_outlined,
+                    ),
+                    validator: (v) =>
+                        (v ?? '').trim().isEmpty ? s.shopNameRequired : null,
+                  ),
+                ],
                 const SizedBox(height: 14),
+                // 5. Phone
                 TextFormField(
                   key: const ValueKey('register-phone'),
                   controller: _phone,
@@ -630,6 +914,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   validator: (v) => _phoneValidator(s, v),
                 ),
                 const SizedBox(height: 14),
+                // 6. Email
                 TextFormField(
                   key: const ValueKey('register-email'),
                   controller: _email,
@@ -639,29 +924,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   validator: (v) => _emailValidator(s, v),
                 ),
                 const SizedBox(height: 14),
-                _accountTypeSelector(s),
-                if (!_isPersonal) ...[
-                const SizedBox(height: 14),
+                // 7. Address
                 TextFormField(
-                  key: const ValueKey('register-shop'),
-                  controller: _shop,
+                  key: const ValueKey('register-address'),
+                  controller: _address,
                   textInputAction: TextInputAction.next,
                   decoration: _decoration(
-                    s.shopName,
-                    Icons.storefront_outlined,
+                    s.address,
+                    Icons.location_on_outlined,
                   ),
-                  validator: (v) =>
-                      (v ?? '').trim().isEmpty ? s.shopNameRequired : null,
                 ),
                 const SizedBox(height: 14),
-                BusinessCategoryDropdown(
-                  bn: s.bn,
-                  authStyle: true,
-                  selectedId: _businessCategoryId,
-                  onChanged: (value) =>
-                      setState(() => _businessCategoryId = value),
+                // 8. Optional Referral Code
+                TextFormField(
+                  key: const ValueKey('register-referral'),
+                  controller: _referral,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  decoration: _decoration(
+                    s.referralCode,
+                    Icons.card_giftcard_outlined,
+                  ),
                 ),
-                ],
                 const SizedBox(height: 14),
                 _passwordField(
                   controller: _password,

@@ -1,13 +1,19 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../models/models.dart';
 import '../services/auth_service.dart';
 import '../services/finance_service.dart';
+import '../services/report_export.dart';
 import '../theme/app_theme.dart';
 import '../widgets/size_stock.dart';
+import 'dena_pawna_screen.dart';
+import 'supplier_catalog_screen.dart';
 
 /// Full interactive page for adding a new product (used in both Supplier Purchase & Inventory).
 /// Matches the clean 2-column card design with Product Photo, Searchable Category Picker (+ Add New),
@@ -16,11 +22,17 @@ import '../widgets/size_stock.dart';
 class AddSupplierProductScreen extends StatefulWidget {
   final String title;
   final String buttonLabel;
+  final BusinessProduct? editingProduct;
+  final String? initialSupplierId;
+  final String? initialSupplierName;
 
   const AddSupplierProductScreen({
     super.key,
     this.title = 'নতুন পণ্য',
     this.buttonLabel = 'পণ্য সেভ করুন',
+    this.editingProduct,
+    this.initialSupplierId,
+    this.initialSupplierName,
   });
 
   @override
@@ -44,7 +56,11 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   final _batchCtrl = TextEditingController();
   final _sizeCtrl = TextEditingController();
   // Garments size-wise quantities (M / L / XL / XXL).
-  final _sizeStockCtrls = sizeStockControllers(const {});
+  Map<String, TextEditingController> _sizeStockCtrls = sizeStockControllers(
+    const {},
+  );
+  String _selectedCommissionLabel = 'নিত্যপণ্য / মুদি (৫%)';
+  double _onlineCommissionPct = 5.0;
   final _colorCtrl = TextEditingController();
   final _brandCtrl = TextEditingController();
   final _shadeCtrl = TextEditingController();
@@ -58,20 +74,315 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   String _category = 'নিত্যপণ্য';
   String _selectedOutlet = PartnerFinanceService.activeOutletName;
   String _productType = 'নিয়মিত পণ্য';
-  bool _allowDecimal = false;
+  String _selectedSupplierId = '';
+  String _selectedSupplierName = '';
+  final bool _allowDecimal = false;
   bool _enableDeliveryCharge = false;
   bool _enableDiscount = false;
   bool _addToOnline = false;
   bool _barcodeLocked = false;
   String? _imagePath;
+  Uint8List? _imageBytes;
+  final List<String?> _extraImagePaths = [null, null, null];
+  final List<Uint8List?> _extraImageBytes = [null, null, null];
+  String? _videoPath;
+  final List<String> _customSizes = [];
   bool _saving = false;
+
+  Future<void> _pickExtraImage(int slotIndex) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'অতিরিক্ত ছবি ${PartnerFinanceService.toBn(slotIndex + 1)}',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(
+                  Icons.photo_library_outlined,
+                  color: PartnerTheme.primaryBlue,
+                ),
+                title: const Text('গ্যালারি থেকে ছবি বাছাই করুন'),
+                onTap: () => Navigator.pop(ctx, 'gallery'),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.camera_alt_outlined,
+                  color: PartnerTheme.primaryEmerald,
+                ),
+                title: const Text('ক্যামেরা দিয়ে ছবি তুলুন'),
+                onTap: () => Navigator.pop(ctx, 'camera'),
+              ),
+              if (_extraImagePaths[slotIndex] != null)
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: PartnerTheme.dangerRose,
+                  ),
+                  title: const Text(
+                    'ছবি সরান',
+                    style: TextStyle(color: PartnerTheme.dangerRose),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'remove'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'remove') {
+      setState(() {
+        _extraImagePaths[slotIndex] = null;
+        _extraImageBytes[slotIndex] = null;
+      });
+      return;
+    }
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        imageQuality: 80,
+      );
+      if (picked != null && mounted) {
+        final bytes = await picked.readAsBytes();
+        if (!mounted) return;
+        setState(() {
+          _extraImagePaths[slotIndex] = picked.path;
+          _extraImageBytes[slotIndex] = bytes;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('ছবি নেওয়া যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickProductVideo() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'পণ্যের ভিডিও যুক্ত করুন (সর্বোচ্চ ২০ সেকেন্ড)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(
+                  Icons.video_library_outlined,
+                  color: PartnerTheme.primaryBlue,
+                ),
+                title: const Text(
+                  'গ্যালারি থেকে ভিডিও নিন (সর্বোচ্চ ২০ সেকেন্ড)',
+                ),
+                onTap: () => Navigator.pop(ctx, 'gallery'),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.videocam_outlined,
+                  color: PartnerTheme.primaryEmerald,
+                ),
+                title: const Text(
+                  'ক্যামেরা দিয়ে ভিডিও রেকর্ড করুন (২০ সেকেন্ড)',
+                ),
+                onTap: () => Navigator.pop(ctx, 'camera'),
+              ),
+              if (_videoPath != null)
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: PartnerTheme.dangerRose,
+                  ),
+                  title: const Text(
+                    'ভিডিও সরান',
+                    style: TextStyle(color: PartnerTheme.dangerRose),
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'remove'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'remove') {
+      setState(() => _videoPath = null);
+      return;
+    }
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      final picker = ImagePicker();
+      final picked = await picker.pickVideo(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        maxDuration: const Duration(seconds: 20),
+      );
+      if (picked != null && mounted) {
+        setState(() => _videoPath = picked.path);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('২০ সেকেন্ডের পণ্য ভিডিও যুক্ত হয়েছে ✓'),
+            backgroundColor: PartnerTheme.primaryEmerald,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('ভিডিও নেওয়া যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    // Auto-assign ONE permanent barcode/QR code for this product (never changes accidentally)
-    final ts = DateTime.now().millisecondsSinceEpoch.toString();
-    _barcodeCtrl.text = '894${ts.substring(ts.length - 10)}';
+    final edit = widget.editingProduct;
+    if (edit != null) {
+      _nameCtrl.text = edit.name;
+      _barcodeCtrl.text = edit.sku.isNotEmpty
+          ? edit.sku
+          : '894${DateTime.now().millisecondsSinceEpoch.toString().substring(3)}';
+      _qtyCtrl.text = edit.stock == edit.stock.roundToDouble()
+          ? edit.stock.toInt().toString()
+          : edit.stock.toString();
+      _buyCtrl.text = edit.buyPrice.toStringAsFixed(0);
+      _sellCtrl.text = edit.sellPrice.toStringAsFixed(0);
+      if (edit.unit.isNotEmpty) _unit = edit.unit;
+      if (edit.category.isNotEmpty) _category = edit.category;
+      _expiryCtrl.text = edit.expiryDate;
+      _batchCtrl.text = edit.batchNo;
+      _sizeCtrl.text = edit.size;
+      if (edit.sizeStock.isNotEmpty) {
+        _sizeStockCtrls = sizeStockControllers(
+          Map<String, double>.from(edit.sizeStock),
+        );
+      }
+      _colorCtrl.text = edit.color;
+      _brandCtrl.text = edit.brand;
+      _shadeCtrl.text = edit.shade;
+      _weightCtrl.text = edit.weight;
+      if (!kIsWeb &&
+          edit.imageAsset != null &&
+          edit.imageAsset!.isNotEmpty &&
+          !edit.imageAsset!.startsWith('http') &&
+          !edit.imageAsset!.startsWith('assets/')) {
+        try {
+          if (File(edit.imageAsset!).existsSync()) {
+            _imagePath = edit.imageAsset;
+          }
+        } catch (_) {}
+      }
+    } else {
+      // Auto-assign ONE permanent barcode/QR code for this product (never changes accidentally)
+      final ts = DateTime.now().millisecondsSinceEpoch.toString();
+      _barcodeCtrl.text = '894${ts.substring(ts.length - 10)}';
+    }
+    _initSupplier();
+  }
+
+  Future<void> _initSupplier() async {
+    final suppliers = PartnerFinanceService.parties
+        .where((p) => p.type == 'supplier')
+        .toList();
+    String sId = (widget.initialSupplierId ?? '').trim();
+    String sName = (widget.initialSupplierName ?? '').trim();
+    final edit = widget.editingProduct;
+    if (sId.isEmpty && edit != null) {
+      if (edit.supplierId.isNotEmpty) {
+        sId = edit.supplierId;
+        sName = edit.supplierName;
+      } else {
+        final idMap = await SupplierProductStore.loadAllProductSupplierIds();
+        final nameMap = await SupplierProductStore.loadAllProductSuppliers();
+        final idKey = 'id:${edit.id.trim()}';
+        final nameKey = 'name:${edit.name.trim().toLowerCase()}';
+        sId = idMap[idKey] ?? idMap[nameKey] ?? '';
+        sName = nameMap[idKey] ?? nameMap[nameKey] ?? edit.supplierName;
+      }
+    }
+    if (sId.isNotEmpty) {
+      final matched = suppliers.where((s) => s.id == sId).firstOrNull;
+      if (matched != null) {
+        sName = matched.name;
+      } else {
+        sId = '';
+      }
+    }
+    if (sId.isEmpty && sName.isNotEmpty) {
+      final matchedByName = suppliers
+          .where(
+            (s) => s.name.trim().toLowerCase() == sName.trim().toLowerCase(),
+          )
+          .firstOrNull;
+      if (matchedByName != null) {
+        sId = matchedByName.id;
+        sName = matchedByName.name;
+      }
+    }
+    if (!mounted) return;
+    if (sId.isNotEmpty || sName.isNotEmpty) {
+      setState(() {
+        _selectedSupplierId = sId;
+        _selectedSupplierName = sName;
+      });
+    }
+  }
+
+  Future<void> _addQuickSupplier() async {
+    final beforeIds = PartnerFinanceService.parties
+        .where((p) => p.type == 'supplier')
+        .map((p) => p.id)
+        .toSet();
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const AddMemberScreen(initialType: 'supplier'),
+      ),
+    );
+    if (saved != true || !mounted) return;
+    final latest = PartnerFinanceService.parties
+        .where((p) => p.type == 'supplier')
+        .toList();
+    if (latest.isNotEmpty) {
+      final added =
+          latest.where((p) => !beforeIds.contains(p.id)).firstOrNull ??
+          latest.first;
+      setState(() {
+        _selectedSupplierId = added.id;
+        _selectedSupplierName = added.name;
+      });
+    }
   }
 
   static const Color _navyPrimary = Color(0xFF0A3D7A);
@@ -123,9 +434,313 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
     'দুগ্ধজাত',
     'পানীয়',
     'ইলেকট্রনিক্স',
+    'গার্মেন্টস',
     'পোশাক ও বস্ত্র',
+    'বেবি শপ',
+    'কসমেটিকস',
+    'ওষুধ ও ফার্মেসি',
     'অন্যান্য',
   ];
+
+  static const List<(String, double)> _commissionPresets = [
+    ('নিত্যপণ্য / মুদি (৫%)', 5.0),
+    ('চাল, ডাল, তেল ও খাদ্য (৫%)', 5.0),
+    ('ওষুধ ও ফার্মেসি (৫%)', 5.0),
+    ('অন্যান্য পণ্য (৭%)', 7.0),
+    ('ইলেকট্রনিক্স ও গ্যাজেট (৮%)', 8.0),
+    ('বেবি শপ ও বাচ্চাদের পণ্য (৮%)', 8.0),
+    ('গার্মেন্টস ও পোশাক (১০%)', 10.0),
+    ('কসমেটিকস ও বিউটি (১২%)', 12.0),
+  ];
+
+  bool get _isBabyCategory {
+    final c = _category.trim().toLowerCase();
+    return c.contains('বেবি') ||
+        c.contains('বাচ্চা') ||
+        c.contains('শিশু') ||
+        c.contains('কিডস') ||
+        c.contains('baby') ||
+        c.contains('kid');
+  }
+
+  bool get _isGarmentCategory {
+    final c = _category.trim().toLowerCase();
+    return c.contains('গার্মেন্ট') ||
+        c.contains('পোশাক') ||
+        c.contains('বস্ত্র') ||
+        c.contains('কাপড়') ||
+        c.contains('ফ্যাশন') ||
+        c.contains('শার্ট') ||
+        c.contains('প্যান্ট') ||
+        c.contains('শাড়ি') ||
+        c.contains('garment') ||
+        c.contains('fashion') ||
+        c.contains('cloth');
+  }
+
+  bool get _showDynamicSizeStock => _isGarmentCategory || _isBabyCategory;
+
+  List<String> get _activeSizeKeys {
+    final base = _isBabyCategory
+        ? const ['০-১ বছর', '১-২ বছর', '২-৩ বছর', '৩-৪ বছর', '৪-৫ বছর']
+        : garmentSizes;
+    return [...base, ..._customSizes.where((s) => !base.contains(s))];
+  }
+
+  Future<void> _addCustomSizeDialog() async {
+    final ctrl = TextEditingController();
+    final added = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'নতুন সাইজ যুক্ত করুন',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: _isBabyCategory ? 'যেমন: ৫-৬ বছর' : 'যেমন: 3XL বা ৪২',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            isDense: true,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('বাতিল'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final v = ctrl.text.trim();
+              if (v.isNotEmpty) Navigator.pop(ctx, v);
+            },
+            child: const Text('যুক্ত করুন'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (added != null && added.isNotEmpty && mounted) {
+      setState(() {
+        if (!_customSizes.contains(added)) {
+          _customSizes.add(added);
+        }
+        _sizeStockCtrls.putIfAbsent(added, () => TextEditingController());
+      });
+    }
+  }
+
+  double _defaultCommissionForCategory(String category) {
+    final c = category.trim().toLowerCase();
+    if (c.contains('কসমেটিক') ||
+        c.contains('বিউটি') ||
+        c.contains('cosmetic')) {
+      return 12.0;
+    }
+    if (c.contains('গার্মেন্ট') ||
+        c.contains('পোশাক') ||
+        c.contains('বস্ত্র') ||
+        c.contains('ফ্যাশন') ||
+        c.contains('garment')) {
+      return 10.0;
+    }
+    if (c.contains('বেবি') ||
+        c.contains('বাচ্চা') ||
+        c.contains('শিশু') ||
+        c.contains('ইলেকট্র') ||
+        c.contains('মোবাইল') ||
+        c.contains('baby') ||
+        c.contains('electronic')) {
+      return 8.0;
+    }
+    if (c.contains('নিত্যপণ্য') ||
+        c.contains('চাল') ||
+        c.contains('ডাল') ||
+        c.contains('তেল') ||
+        c.contains('মশলা') ||
+        c.contains('আটা') ||
+        c.contains('সবজি') ||
+        c.contains('মাছ') ||
+        c.contains('দুগ্ধ') ||
+        c.contains('পানীয়') ||
+        c.contains('ওষুধ') ||
+        c.contains('ফার্মেসি')) {
+      return 5.0;
+    }
+    return 7.0;
+  }
+
+  List<String> _unitsForCategory(String category) {
+    final c = category.trim().toLowerCase();
+    if (c.contains('বেবি') ||
+        c.contains('বাচ্চা') ||
+        c.contains('শিশু') ||
+        c.contains('কিডস') ||
+        c.contains('baby') ||
+        c.contains('kid')) {
+      return const ['পিস (Pcs)', 'সেট', 'জোড়া (Pair)', 'প্যাকেট', 'বক্স'];
+    }
+    if (c.contains('গার্মেন্ট') ||
+        c.contains('পোশাক') ||
+        c.contains('বস্ত্র') ||
+        c.contains('কাপড়') ||
+        c.contains('ফ্যাশন') ||
+        c.contains('শার্ট') ||
+        c.contains('প্যান্ট') ||
+        c.contains('শাড়ি') ||
+        c.contains('garment') ||
+        c.contains('fashion') ||
+        c.contains('cloth')) {
+      return const [
+        'পিস (Pcs)',
+        'সেট',
+        'জোড়া (Pair)',
+        'ডজন',
+        'গজ',
+        'মিটার (m)',
+      ];
+    }
+    if (c.contains('ইলেকট্র') ||
+        c.contains('মোবাইল') ||
+        c.contains('গ্যাজেট') ||
+        c.contains('কম্পিউটার') ||
+        c.contains('electronic') ||
+        c.contains('electric')) {
+      return const [
+        'পিস (Pcs)',
+        'সেট',
+        'বক্স',
+        'জোড়া (Pair)',
+        'প্যাকেট',
+        'মিটার (m)',
+        'ফুট (ft)',
+        'রোল',
+        'কার্টন',
+      ];
+    }
+    if (c.contains('তেল') ||
+        c.contains('ঘি') ||
+        c.contains('পানীয়') ||
+        c.contains('পানীয়') ||
+        c.contains('দুগ্ধ') ||
+        c.contains('দুধ') ||
+        c.contains('জুস') ||
+        c.contains('oil') ||
+        c.contains('drink')) {
+      return const [
+        'লিটার (L)',
+        'মিলিলিটার (ml)',
+        'বোতল',
+        'জার',
+        'ক্যান',
+        'প্যাকেট',
+        'পাউচ',
+        'কার্টন',
+        'কেজি (KG)',
+        'গ্রাম (g)',
+      ];
+    }
+    if (c.contains('ওষুধ') ||
+        c.contains('ঔষধ') ||
+        c.contains('ফার্মেসি') ||
+        c.contains('মেডিকেল') ||
+        c.contains('medicine') ||
+        c.contains('pharmacy')) {
+      return const [
+        'পাতা (Strip)',
+        'পিস (Pcs)',
+        'বক্স',
+        'বোতল',
+        'টিউব',
+        'মিলিগ্রাম (mg)',
+        'মিলিলিটার (ml)',
+        'প্যাকেট',
+      ];
+    }
+    if (c.contains('কসমেটিক') ||
+        c.contains('বিউটি') ||
+        c.contains('স্কিন') ||
+        c.contains('cosmetic') ||
+        c.contains('beauty')) {
+      return const [
+        'পিস (Pcs)',
+        'বোতল',
+        'টিউব',
+        'জার',
+        'প্যাকেট',
+        'বক্স',
+        'সেট',
+        'মিলিলিটার (ml)',
+        'গ্রাম (g)',
+      ];
+    }
+    if (c.contains('নিত্যপণ্য') ||
+        c.contains('চাল') ||
+        c.contains('ডাল') ||
+        c.contains('মশলা') ||
+        c.contains('আটা') ||
+        c.contains('চিনি') ||
+        c.contains('সবজি') ||
+        c.contains('ফল') ||
+        c.contains('মাছ') ||
+        c.contains('মাংস') ||
+        c.contains('মুদি')) {
+      return const [
+        'কেজি (KG)',
+        'গ্রাম (g)',
+        'প্যাকেট',
+        'পিস (Pcs)',
+        'হালি',
+        'ডজন',
+        'বস্তা',
+        'মণ',
+        'লিটার (L)',
+        'বোতল',
+        'কার্টন',
+      ];
+    }
+    return const [
+      'পিস (Pcs)',
+      'প্যাকেট',
+      'বক্স',
+      'সেট',
+      'জোড়া (Pair)',
+      'কেজি (KG)',
+      'গ্রাম (g)',
+      'লিটার (L)',
+      'ডজন',
+      'কার্টন',
+    ];
+  }
+
+  void _applyCategorySelection(String cat) {
+    final wasBaby = _isBabyCategory;
+    final allowedUnits = _unitsForCategory(cat);
+    final newCommission = _defaultCommissionForCategory(cat);
+    final matchedPreset = _commissionPresets
+        .where((e) => e.$2 == newCommission)
+        .firstOrNull;
+    setState(() {
+      _category = cat;
+      if (!allowedUnits.contains(_unit)) {
+        _unit = allowedUnits.first;
+      }
+      _onlineCommissionPct = newCommission;
+      if (matchedPreset != null) {
+        _selectedCommissionLabel = matchedPreset.$1;
+      }
+      final nowBaby = _isBabyCategory;
+      if (wasBaby != nowBaby) {
+        disposeSizeStockControllers(_sizeStockCtrls);
+        _sizeStockCtrls = sizeStockControllers(
+          const {},
+          sizes: nowBaby ? babyAgeSizes : garmentSizes,
+        );
+      }
+    });
+  }
 
   List<String> get _categories => [
     ...{...PartnerFinanceService.categories, ..._defaultCategories},
@@ -163,6 +778,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   // ── Image Picker ──────────────────────────────────────────────────────────
   Future<void> _pickImage(ImageSource source) async {
     try {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       final picker = ImagePicker();
       final file = await picker.pickImage(
         source: source,
@@ -170,12 +786,21 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         maxWidth: 1024,
       );
       if (file != null && mounted) {
-        setState(() => _imagePath = file.path);
+        final bytes = await file.readAsBytes();
+        if (!mounted) return;
+        setState(() {
+          _imagePath = file.path;
+          _imageBytes = bytes;
+        });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('ছবি নেওয়া যায়নি')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('ছবি নেওয়া যায়নি: $e'),
+            backgroundColor: PartnerTheme.dangerRose,
+          ),
+        );
       }
     }
   }
@@ -207,7 +832,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
               ),
               const Text(
                 'পণ্যের ছবি যুক্ত করুন',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 18),
               Row(
@@ -305,7 +930,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
             Text(
               label,
               style: TextStyle(
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
                 fontSize: 13.5,
                 color: color,
               ),
@@ -403,7 +1028,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         'ক্যাটাগরি নির্বাচন করুন',
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
@@ -421,7 +1046,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         'নতুন ক্যাটাগরি',
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -515,7 +1140,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               '"${query.trim()}" নতুন ক্যাটাগরি হিসেবে যুক্ত করুন',
                               style: const TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                                 color: PartnerTheme.primaryEmerald,
                               ),
                             ),
@@ -547,7 +1172,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: selected
-                                ? FontWeight.w900
+                                ? FontWeight.w700
                                 : FontWeight.w600,
                             color: selected ? _navyPrimary : null,
                           ),
@@ -560,7 +1185,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               )
                             : null,
                         onTap: () {
-                          setState(() => _category = cat);
+                          _applyCategorySelection(cat);
                           Navigator.pop(ctx);
                         },
                       );
@@ -583,7 +1208,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text(
           'নতুন ক্যাটাগরি যোগ করুন',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         content: TextField(
           controller: ctrl,
@@ -616,15 +1241,16 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         PartnerFinanceService.categories.insert(0, created);
         await PartnerFinanceService.save();
       }
-      if (mounted) setState(() => _category = created);
+      if (mounted) _applyCategorySelection(created);
       return created;
     }
     return null;
   }
 
-  // ── Unit Picker Sheet (All Measurement Units + Search) ───────────────────
+  // ── Unit Picker Sheet (Category-wise Smart Units + Optional All Units) ──
   Future<void> _openUnitPicker() async {
     String unitQuery = '';
+    bool showAllUnits = false;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -639,10 +1265,13 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
           final mutedCol = isDark
               ? const Color(0xFF94A3B8)
               : const Color(0xFF64748B);
+          final baseUnits = showAllUnits
+              ? _units
+              : _unitsForCategory(_category);
           final qLow = unitQuery.trim().toLowerCase();
           final filtered = qLow.isEmpty
-              ? _units
-              : _units.where((u) => u.toLowerCase().contains(qLow)).toList();
+              ? baseUnits
+              : baseUnits.where((u) => u.toLowerCase().contains(qLow)).toList();
 
           return Container(
             height: MediaQuery.of(ctx).size.height * 0.65,
@@ -671,12 +1300,34 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                 ),
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'ইউনিট / পরিমাপের একক',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            showAllUnits
+                                ? 'সকল ইউনিট দেখানো হচ্ছে'
+                                : 'ক্যাটাগরি: $_category (প্রযোজ্য ইউনিট)',
+                            style: TextStyle(fontSize: 11, color: mutedCol),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setSheetState(() => showAllUnits = !showAllUnits),
                       child: Text(
-                        'ইউনিট / পরিমাপের একক',
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w900,
+                        showAllUnits ? 'ক্যাটাগরি অনুযায়ী' : 'সব ইউনিট',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -726,7 +1377,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                             u,
                             style: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                               color: selected ? Colors.white : null,
                             ),
                           ),
@@ -778,7 +1429,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
             SizedBox(width: 8),
             Text(
               'বারকোড স্ক্যান করুন',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -818,13 +1469,23 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
   }
 
   // ── Save ──────────────────────────────────────────────────────────────────
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_selectedSupplierId.trim().isEmpty ||
+        _selectedSupplierName.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('অবশ্যই সাপ্লায়ারের নাম নির্বাচন করুন!'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
     final n = _nameCtrl.text.trim();
     final q = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
     // Garments: size-wise quantities win; total stock = sum of sizes.
-    final sizeStock = _hasFeature(['size'])
-        ? sizeStockFromControllers(_sizeStockCtrls)
+    final sizeStock = _showDynamicSizeStock
+        ? sizeStockFromControllers(_sizeStockCtrls, sizes: _activeSizeKeys)
         : const <String, double>{};
     final sizeTotal = sizeStock.values.fold(0.0, (sum, v) => sum + v);
     final b = double.tryParse(_buyCtrl.text.trim()) ?? 0;
@@ -836,6 +1497,8 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
     final entry = <String, dynamic>{
       'key': key,
       'name': n,
+      'supplierId': _selectedSupplierId,
+      'supplierName': _selectedSupplierName,
       'unit': _unit,
       'category': _category,
       'productType': _productType,
@@ -852,6 +1515,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
       if (_addToOnline) 'onlineListed': true,
       if (_addToOnline && _onlineDescCtrl.text.trim().isNotEmpty)
         'onlineDescription': _onlineDescCtrl.text.trim(),
+      if (_addToOnline && _extraImagePaths.any((p) => p != null))
+        'extraImages': _extraImagePaths.whereType<String>().toList(),
+      if (_addToOnline && _videoPath != null) 'videoPath': _videoPath,
       if (_barcodeCtrl.text.trim().isNotEmpty) 'sku': _barcodeCtrl.text.trim(),
       'extra': {
         if (_expiryCtrl.text.trim().isNotEmpty)
@@ -867,11 +1533,160 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
           'weight': _weightCtrl.text.trim(),
         if (_barcodeCtrl.text.trim().isNotEmpty)
           'barcode': _barcodeCtrl.text.trim(),
+        if (_selectedSupplierId.isNotEmpty) 'supplier_id': _selectedSupplierId,
+        if (_selectedSupplierName.isNotEmpty)
+          'supplier_name': _selectedSupplierName,
+        if (_addToOnline && _extraImagePaths.any((p) => p != null))
+          'extra_images': _extraImagePaths.whereType<String>().toList(),
+        if (_addToOnline && _videoPath != null) 'video_path': _videoPath,
       },
       if (_imagePath != null) 'imageAsset': _imagePath,
     };
+    final qtyVal = sizeTotal > 0 ? sizeTotal : (q > 0 ? q : 1.0);
+    final sellVal = s > 0 ? s : (b * 1.15).roundToDouble();
+    await SupplierProductStore.setProductSupplier(
+      productId: widget.editingProduct?.id,
+      productName: n,
+      supplierId: _selectedSupplierId,
+      supplierName: _selectedSupplierName,
+    );
+    if (!mounted) return;
+    final now = DateTime.now();
+    final voucherId =
+        'PRD-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final totalStockVal = b * qtyVal;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.receipt_long_rounded,
+              color: PartnerTheme.primaryBlue,
+              size: 46,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              (widget.editingProduct != null ||
+                      widget.title.contains('আপডেট') ||
+                      widget.title.contains('এডিট'))
+                  ? 'পণ্য আপডেট ভাউচার'
+                  : 'নতুন পণ্য সংযোজন ভাউচার',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'ভাউচার আইডি: $voucherId',
+              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+            ),
+            const Divider(height: 20),
+            _voucherRow('পণ্যের নাম', n),
+            _voucherRow('সাপ্লায়ার', _selectedSupplierName),
+            _voucherRow('ক্যাটাগরি', _category),
+            _voucherRow(
+              'স্টক পরিমাণ',
+              '${PartnerFinanceService.toBn(qtyVal)} $_unit',
+            ),
+            _voucherRow('ক্রয়মূল্য', PartnerFinanceService.formatTaka(b)),
+            _voucherRow(
+              'বিক্রয়মূল্য',
+              PartnerFinanceService.formatTaka(sellVal),
+            ),
+            _voucherRow(
+              'মোট স্টক মূল্য',
+              PartnerFinanceService.formatTaka(totalStockVal),
+            ),
+          ],
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      await ReportExport.sharePdf(
+                        title: 'পণ্য স্টক ভাউচার ($voucherId)',
+                        subtitle:
+                            '${PartnerFinanceService.activeOutletName} • $n',
+                        headers: const ['বিবরণ', 'তথ্য'],
+                        rows: [
+                          ['ভাউচার আইডি', voucherId],
+                          ['পণ্যের নাম', n],
+                          ['সাপ্লায়ার', _selectedSupplierName],
+                          ['ক্যাটাগরি', _category],
+                          [
+                            'পরিমাণ',
+                            '${PartnerFinanceService.toBn(qtyVal)} $_unit',
+                          ],
+                          ['ক্রয়মূল্য', PartnerFinanceService.formatTaka(b)],
+                          [
+                            'বিক্রয়মূল্য',
+                            PartnerFinanceService.formatTaka(sellVal),
+                          ],
+                          [
+                            'মোট মূল্য',
+                            PartnerFinanceService.formatTaka(totalStockVal),
+                          ],
+                        ],
+                      );
+                    } catch (_) {}
+                  },
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                  label: const Text('PDF', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => SharePlus.instance.share(
+                    ShareParams(
+                      text:
+                          'পণ্য ভাউচার ($voucherId)\nপণ্য: $n\nসাপ্লায়ার: $_selectedSupplierName\nক্যাটাগরি: $_category\nস্টক: ${PartnerFinanceService.toBn(qtyVal)} $_unit\nক্রয়: ${PartnerFinanceService.formatTaka(b)} | বিক্রয়: ${PartnerFinanceService.formatTaka(sellVal)}\nমোট স্টক মূল্য: ${PartnerFinanceService.formatTaka(totalStockVal)}',
+                      subject: 'পণ্য ভাউচার $voucherId',
+                    ),
+                  ),
+                  icon: const Icon(Icons.share_rounded, size: 16),
+                  label: const Text('শেয়ার', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('ঠিক আছে'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
     Navigator.of(context).pop(entry);
   }
+
+  Widget _voucherRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -902,7 +1717,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
         ),
         title: Text(
           widget.title,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
         actions: [
           Padding(
@@ -913,7 +1728,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                 'যোগ',
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: _navyPrimary,
                 ),
               ),
@@ -966,7 +1781,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: _imagePath != null
+                        child: _imageBytes != null
+                            ? Image.memory(_imageBytes!, fit: BoxFit.cover)
+                            : (_imagePath != null && !kIsWeb)
                             ? Image.file(
                                 File(_imagePath!),
                                 fit: BoxFit.cover,
@@ -993,7 +1810,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                                   : 'ছবি যুক্ত করুন',
                               style: const TextStyle(
                                 fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -1017,7 +1834,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           _imagePath != null ? 'পরিবর্তন' : 'ছবি দিন',
                           style: const TextStyle(
                             fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             color: _navyPrimary,
                           ),
                         ),
@@ -1091,6 +1908,129 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                       ),
                       validator: (v) =>
                           (v == null || v.trim().isEmpty) ? 'আবশ্যক' : null,
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Mandatory Supplier Selector * + Quick Add Supplier
+                    Builder(
+                      builder: (context) {
+                        final suppliers = PartnerFinanceService.parties
+                            .where((p) => p.type == 'supplier')
+                            .toList();
+                        final validId =
+                            suppliers.any((s) => s.id == _selectedSupplierId)
+                            ? _selectedSupplierId
+                            : null;
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey(
+                                  'prod_supp_${validId}_${suppliers.length}',
+                                ),
+                                initialValue: validId,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: 'সাপ্লায়ারের নাম *',
+                                  hintText: suppliers.isEmpty
+                                      ? 'ডানপাশের + থেকে সাপ্লায়ার যোগ করুন'
+                                      : 'সাপ্লায়ার নির্বাচন করুন',
+                                  prefixIcon: const Icon(
+                                    Icons.local_shipping_outlined,
+                                    size: 20,
+                                    color: _navyPrimary,
+                                  ),
+                                  filled: true,
+                                  fillColor: isDark
+                                      ? const Color(0xFF152035)
+                                      : Colors.white,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 13,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: borderCol),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: borderCol),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                      color: _navyPrimary,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  errorBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                      color: PartnerTheme.dangerRose,
+                                      width: 1.4,
+                                    ),
+                                  ),
+                                ),
+                                items: suppliers
+                                    .map(
+                                      (s) => DropdownMenuItem<String>(
+                                        value: s.id,
+                                        child: Text(
+                                          s.name,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (val) {
+                                  final picked = suppliers
+                                      .where((s) => s.id == val)
+                                      .firstOrNull;
+                                  setState(() {
+                                    _selectedSupplierId = picked?.id ?? '';
+                                    _selectedSupplierName = picked?.name ?? '';
+                                  });
+                                },
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
+                                    ? 'সাপ্লায়ারের নাম আবশ্যক'
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Tooltip(
+                              message: 'নতুন সাপ্লায়ার যোগ করুন',
+                              child: InkWell(
+                                onTap: _addQuickSupplier,
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: _navyPrimary.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: _navyPrimary.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.person_add_alt_1_rounded,
+                                    size: 20,
+                                    color: _navyPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
 
@@ -1219,7 +2159,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                                   _barcodeCtrl.text,
                                   style: const TextStyle(
                                     fontSize: 14,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w700,
                                     letterSpacing: 1.1,
                                   ),
                                 ),
@@ -1265,7 +2205,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               _barcodeLocked ? 'সেভড ✓' : 'সেভ করুন',
                               style: const TextStyle(
                                 fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -1303,16 +2243,66 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         ),
                       if (_hasFeature(['batch', 'batch_no']))
                         _extraField(_batchCtrl, 'ব্যাচ নম্বর', softFill),
-                      if (_hasFeature(['size'])) ...[
+                      if (_showDynamicSizeStock) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _isBabyCategory
+                                      ? 'বয়স অনুযায়ী সাইজ (বেবি শপ)'
+                                      : 'পোশাক ও বস্ত্রের সাইজ',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _addCustomSizeDialog,
+                                icon: const Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text(
+                                  'নতুন সাইজ',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: SizeStockFields(
-                            controllers: _sizeStockCtrls,
+                            controllers: {
+                              for (final k in _activeSizeKeys)
+                                k: _sizeStockCtrls.putIfAbsent(
+                                  k,
+                                  () => TextEditingController(),
+                                ),
+                            },
+                            sizes: _activeSizeKeys,
+                            title: _isBabyCategory
+                                ? 'বয়স অনুযায়ী স্টক (বেবি শপ)'
+                                : 'সাইজ অনুযায়ী স্টক',
                             fillColor: softFill,
                             onChanged: () {
                               // Stock field shows the auto total.
                               final total = sizeStockFromControllers(
                                 _sizeStockCtrls,
+                                sizes: _activeSizeKeys,
                               ).values.fold(0.0, (sum, v) => sum + v);
                               setState(() {
                                 if (total > 0) {
@@ -1322,7 +2312,11 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                             },
                           ),
                         ),
-                        _extraField(_sizeCtrl, 'সাইজ', softFill),
+                        _extraField(
+                          _sizeCtrl,
+                          _isBabyCategory ? 'বয়স / সাইজ নোট' : 'সাইজ',
+                          softFill,
+                        ),
                       ],
                       if (_hasFeature(['color']))
                         _extraField(_colorCtrl, 'রঙ', softFill),
@@ -1418,8 +2412,9 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                                 )
                                 .toList(),
                             onChanged: (v) {
-                              if (v != null)
+                              if (v != null) {
                                 setState(() => _selectedOutlet = v);
+                              }
                             },
                           ),
                         ),
@@ -1470,7 +2465,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               prefixText: '৳  ',
                               prefixStyle: const TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                               ),
                               filled: true,
                               fillColor: softFill,
@@ -1505,6 +2500,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                         Expanded(
                           child: TextFormField(
                             controller: _sellCtrl,
+                            onChanged: (_) => setState(() {}),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -1517,7 +2513,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                               prefixText: '৳  ',
                               prefixStyle: const TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                               ),
                               filled: true,
                               fillColor: softFill,
@@ -1549,50 +2545,6 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Decimal Quantity Toggle (দশমিক পরিমাণ চালু করুন: হ্যাঁ / না)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: softFill,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: borderCol),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.format_list_numbered_rounded,
-                            size: 18,
-                            color: mutedCol,
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'দশমিক পরিমাণ চালু করুন',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          _radioOption(
-                            label: 'হ্যাঁ',
-                            selected: _allowDecimal,
-                            onTap: () => setState(() => _allowDecimal = true),
-                          ),
-                          const SizedBox(width: 12),
-                          _radioOption(
-                            label: 'না',
-                            selected: !_allowDecimal,
-                            onTap: () => setState(() => _allowDecimal = false),
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
@@ -1734,6 +2686,377 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                             ),
                           ),
                         ),
+                        // Single-Row Online Media: 3 Extra Photos + 20-Second Video Icon
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'অতিরিক্ত ছবি (৩টি) ও ভিডিও (২০ সেকেন্ড)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  for (int idx = 0; idx < 3; idx++) ...[
+                                    Expanded(
+                                      child: InkWell(
+                                        onTap: () => _pickExtraImage(idx),
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Container(
+                                          height: 76,
+                                          decoration: BoxDecoration(
+                                            color: softFill,
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                            border: Border.all(
+                                              color:
+                                                  _extraImagePaths[idx] != null
+                                                  ? PartnerTheme.primaryBlue
+                                                  : borderCol,
+                                            ),
+                                          ),
+                                          clipBehavior: Clip.antiAlias,
+                                          child:
+                                              (_extraImageBytes[idx] != null ||
+                                                  (!kIsWeb &&
+                                                      _extraImagePaths[idx] !=
+                                                          null &&
+                                                      File(
+                                                        _extraImagePaths[idx]!,
+                                                      ).existsSync()))
+                                              ? Stack(
+                                                  fit: StackFit.expand,
+                                                  children: [
+                                                    _extraImageBytes[idx] !=
+                                                            null
+                                                        ? Image.memory(
+                                                            _extraImageBytes[idx]!,
+                                                            fit: BoxFit.cover,
+                                                          )
+                                                        : Image.file(
+                                                            File(
+                                                              _extraImagePaths[idx]!,
+                                                            ),
+                                                            fit: BoxFit.cover,
+                                                          ),
+                                                    Positioned(
+                                                      top: 3,
+                                                      right: 3,
+                                                      child: InkWell(
+                                                        onTap: () => setState(() {
+                                                          _extraImagePaths[idx] =
+                                                              null;
+                                                          _extraImageBytes[idx] =
+                                                              null;
+                                                        }),
+                                                        child: Container(
+                                                          padding:
+                                                              const EdgeInsets.all(
+                                                                2,
+                                                              ),
+                                                          decoration:
+                                                              const BoxDecoration(
+                                                                color: Colors
+                                                                    .black54,
+                                                                shape: BoxShape
+                                                                    .circle,
+                                                              ),
+                                                          child: const Icon(
+                                                            Icons.close_rounded,
+                                                            size: 12,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                )
+                                              : Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons
+                                                          .add_photo_alternate_outlined,
+                                                      size: 20,
+                                                      color: PartnerTheme
+                                                          .primaryBlue,
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Text(
+                                                      'ছবি ${PartnerFinanceService.toBn(idx + 1)}',
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        color: mutedCol,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: _pickProductVideo,
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        height: 76,
+                                        decoration: BoxDecoration(
+                                          color: _videoPath != null
+                                              ? PartnerTheme.primaryEmerald
+                                                    .withValues(alpha: 0.12)
+                                              : softFill,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: _videoPath != null
+                                                ? PartnerTheme.primaryEmerald
+                                                : borderCol,
+                                          ),
+                                        ),
+                                        child: Stack(
+                                          children: [
+                                            Center(
+                                              child: Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    _videoPath != null
+                                                        ? Icons
+                                                              .video_file_rounded
+                                                        : Icons
+                                                              .videocam_outlined,
+                                                    size: 20,
+                                                    color: _videoPath != null
+                                                        ? PartnerTheme
+                                                              .primaryEmerald
+                                                        : PartnerTheme
+                                                              .brandOrange,
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    _videoPath != null
+                                                        ? 'ভিডিও ✓'
+                                                        : 'ভিডিও ২০সে.',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      color: _videoPath != null
+                                                          ? PartnerTheme
+                                                                .primaryEmerald
+                                                          : mutedCol,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (_videoPath != null)
+                                              Positioned(
+                                                top: 3,
+                                                right: 3,
+                                                child: InkWell(
+                                                  onTap: () => setState(
+                                                    () => _videoPath = null,
+                                                  ),
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.all(2),
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                          color: Colors.black54,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                    child: const Icon(
+                                                      Icons.close_rounded,
+                                                      size: 12,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              DropdownButtonFormField<String>(
+                                initialValue:
+                                    _commissionPresets.any(
+                                      (e) => e.$1 == _selectedCommissionLabel,
+                                    )
+                                    ? _selectedCommissionLabel
+                                    : _commissionPresets.first.$1,
+                                decoration: InputDecoration(
+                                  labelText:
+                                      'ক্যাটাগরি অনুযায়ী অনলাইন কমিশন (%)',
+                                  filled: true,
+                                  fillColor: softFill,
+                                  isDense: true,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                items: _commissionPresets
+                                    .map(
+                                      (e) => DropdownMenuItem<String>(
+                                        value: e.$1,
+                                        child: Text(
+                                          e.$1,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    final hit = _commissionPresets
+                                        .where((e) => e.$1 == v)
+                                        .firstOrNull;
+                                    setState(() {
+                                      _selectedCommissionLabel = v;
+                                      if (hit != null) {
+                                        _onlineCommissionPct = hit.$2;
+                                      }
+                                    });
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              Builder(
+                                builder: (_) {
+                                  final sell =
+                                      double.tryParse(_sellCtrl.text.trim()) ??
+                                      0.0;
+                                  final commAmt =
+                                      sell * (_onlineCommissionPct / 100.0);
+                                  final netReceivable = (sell - commAmt).clamp(
+                                    0.0,
+                                    double.infinity,
+                                  );
+                                  return Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: PartnerTheme.primaryBlue
+                                          .withValues(alpha: 0.07),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: PartnerTheme.primaryBlue
+                                            .withValues(alpha: 0.2),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            const Text(
+                                              'বিক্রয় মূল্য',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            Text(
+                                              PartnerFinanceService.formatTaka(
+                                                sell,
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              'অনলাইন কমিশন (${PartnerFinanceService.toBn(_onlineCommissionPct.toInt())}%)',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: PartnerTheme.dangerRose,
+                                              ),
+                                            ),
+                                            Text(
+                                              '-${PartnerFinanceService.formatTaka(commAmt)}',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: PartnerTheme.dangerRose,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const Divider(height: 12),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            const Text(
+                                              'আপনার নিট প্রাপ্য',
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                                color:
+                                                    PartnerTheme.primaryEmerald,
+                                              ),
+                                            ),
+                                            Text(
+                                              PartnerFinanceService.formatTaka(
+                                                netReceivable,
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color:
+                                                    PartnerTheme.primaryEmerald,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -1757,7 +3080,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                   widget.buttonLabel,
                   style: const TextStyle(
                     fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -1831,7 +3154,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                           ' *',
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             color: PartnerTheme.dangerRose,
                           ),
                         ),
@@ -1842,7 +3165,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
                     value,
                     style: const TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1895,7 +3218,7 @@ class _AddSupplierProductScreenState extends State<AddSupplierProductScreen> {
               label,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w600,
               ),
             ),
           ],

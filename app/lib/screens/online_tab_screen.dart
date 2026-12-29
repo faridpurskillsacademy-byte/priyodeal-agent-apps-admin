@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -7,6 +9,7 @@ import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import 'invoice_voucher_screen.dart';
 import 'online_store_modules.dart';
+import 'return_screen.dart';
 
 /// Complete standalone Online Store & Marketplace Seller Dashboard inside the
 /// bottom-nav "অনলাইন" tab. Contains ONLY online/app-related management tools,
@@ -25,11 +28,205 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
   String _searchQuery = '';
   String _statusFilter = 'সব';
   bool? _storeOnline; // from GET settings; null = API has not said
+  Map<String, Map<String, dynamic>> _customerReviews = {};
+
+  static const String _reviewsStorageKey = 'online_customer_reviews_v1';
 
   @override
   void initState() {
     super.initState();
     _loadStorePrefs();
+    _loadCustomerReviews();
+  }
+
+  Future<void> _loadCustomerReviews() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_reviewsStorageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final loaded = <String, Map<String, dynamic>>{};
+        decoded.forEach((k, v) {
+          if (v is Map) loaded[k] = Map<String, dynamic>.from(v);
+        });
+        if (mounted) setState(() => _customerReviews = loaded);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveCustomerReview(
+    OnlineOrder order,
+    int rating,
+    String comment,
+  ) async {
+    final next = Map<String, Map<String, dynamic>>.from(_customerReviews);
+    next[order.orderId] = {
+      'rating': rating,
+      'comment': comment.trim(),
+      'customerName': order.customerName,
+      'customerPhone': order.customerPhone,
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    setState(() => _customerReviews = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_reviewsStorageKey, jsonEncode(next));
+    } catch (_) {}
+  }
+
+  Future<void> _openCustomerReviewDialog(OnlineOrder order) async {
+    final existing = _customerReviews[order.orderId];
+    int rating = (existing?['rating'] as num?)?.toInt() ?? 5;
+    final commentCtrl = TextEditingController(
+      text: (existing?['comment'] ?? '').toString(),
+    );
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'কাস্টমারকে রিভিউ দিন',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${order.customerName} (#${order.orderId})',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(5, (idx) {
+                  final star = idx + 1;
+                  return IconButton(
+                    onPressed: () => setDState(() => rating = star),
+                    icon: Icon(
+                      star <= rating
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      color: const Color(0xFFF59E0B),
+                      size: 32,
+                    ),
+                  );
+                }),
+              ),
+              Text(
+                'রেটিং: ${PartnerFinanceService.toBn(rating)} / ৫',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: commentCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: 'কাস্টমার সম্পর্কে মন্তব্য (ঐচ্ছিক)',
+                  hintText: 'যেমন: সময়মতো পেমেন্ট ও ডেলিভারি গ্রহণ করেছে...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('বাতিল'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('রিভিউ সংরক্ষণ'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      await _saveCustomerReview(order, rating, commentCtrl.text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${order.customerName}-এর জন্য রিভিউ সংরক্ষিত হয়েছে!'),
+          backgroundColor: PartnerTheme.primaryEmerald,
+        ),
+      );
+    }
+    commentCtrl.dispose();
+  }
+
+  Future<void> _confirmCancelOrder(OnlineOrder order) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'অর্ডার বাতিল করবেন?',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${order.customerName} (#${order.orderId}) — ${PartnerFinanceService.formatTaka(order.totalAmount)}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonCtrl,
+              decoration: InputDecoration(
+                labelText: 'বাতিলের কারণ (ঐচ্ছিক)',
+                hintText: 'যেমন: স্টক নেই / ক্রেতা বাতিল করেছে',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('না'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: PartnerTheme.dangerRose,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('হ্যাঁ, বাতিল করুন'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      final ok = await PartnerFinanceService.cancelOrder(
+        order,
+        reason: reasonCtrl.text,
+      );
+      if (ok && mounted) {
+        setState(() {});
+        widget.onOrdersUpdated();
+      }
+    }
+    reasonCtrl.dispose();
   }
 
   Future<void> _loadStorePrefs() async {
@@ -60,7 +257,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
           ),
           title: const Text(
             'নতুন অনলাইন অর্ডার যোগ করুন',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -216,8 +413,10 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
 
     final q = _searchQuery.trim().toLowerCase();
     final filteredOrders = allOrders.where((o) {
-      final statusOk =
-          _statusFilter == 'সব' || o.dispatchLabel == _statusFilter;
+      final statusOk = _statusFilter == 'সব' ||
+          ((_statusFilter == 'অর্ডার' || _statusFilter == 'অ্যাকসেপ্ট') &&
+              o.status == OrderStatus.pending) ||
+          o.dispatchLabel == _statusFilter;
       if (!statusOk) return false;
       if (q.isEmpty) return true;
       return o.orderId.toLowerCase().contains(q) ||
@@ -293,7 +492,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                                       : 'অনলাইন শপ বন্ধ'),
                             style: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: _storeOnline == true
                                   ? PartnerTheme.primaryEmerald
                                   : mutedCol,
@@ -417,7 +616,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             SizedBox(width: 2),
@@ -442,7 +641,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                       ),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         fontSize: 24,
                       ),
                     ),
@@ -459,7 +658,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                           ),
                           style: const TextStyle(
                             color: Color(0xFF6EE7B7),
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             fontSize: 15,
                           ),
                         ),
@@ -505,7 +704,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
           Row(
             children: [
               _pipelineTile(
-                'নিশ্চিত',
+                'অর্ডার',
                 pendingCnt,
                 PartnerTheme.warningAmber,
                 cardBg,
@@ -542,7 +741,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
           // ── 4. Online Store Management App Modules (6 Working Tools) ──────
           const Text(
             'অনলাইন শপ ম্যানেজমেন্ট',
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
           GridView.count(
@@ -626,6 +825,18 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                   ),
                 ),
               ),
+              _onlineModuleTile(
+                cardBg: cardBg,
+                borderCol: borderCol,
+                icon: Icons.assignment_return_outlined,
+                color: const Color(0xFFEA580C),
+                label: 'পণ্য ফেরত',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ReturnScreen(isPurchaseReturn: false),
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 18),
@@ -638,7 +849,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                 'অনলাইন অর্ডার ও ডিসপ্যাচ (${PartnerFinanceService.toBn(filteredOrders.length)})',
                 style: const TextStyle(
                   fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               TextButton.icon(
@@ -646,7 +857,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text(
                   'নতুন অর্ডার',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 style: TextButton.styleFrom(
                   backgroundColor: PartnerTheme.primaryBlue.withValues(
@@ -705,11 +916,11 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
           ),
           const SizedBox(height: 8),
 
-          // Status Filter Chips
+          // Status Filter Chips (including Order/Accept & Cancel)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: ['সব', 'নিশ্চিত', 'প্যাকড', 'ডেলিভারির পথে', 'ডেলিভারড']
+              children: ['সব', 'অর্ডার', 'প্যাকড', 'ডেলিভারির পথে', 'ডেলিভারড', 'বাতিল']
                   .map((label) {
                     final sel = label == _statusFilter;
                     return Padding(
@@ -781,7 +992,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
             style: const TextStyle(
               color: Colors.white,
               fontSize: 13.5,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
             ),
           ),
           Text(
@@ -818,7 +1029,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                 PartnerFinanceService.toBn(count),
                 style: TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                   color: active ? Colors.white : accent,
                 ),
               ),
@@ -872,7 +1083,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
             const SizedBox(height: 8),
             Text(
               label,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -891,9 +1102,13 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
   ) {
     final statusCol = order.status == OrderStatus.completed
         ? PartnerTheme.primaryEmerald
-        : (order.status == OrderStatus.pending
-              ? PartnerTheme.warningAmber
-              : PartnerTheme.primaryBlue);
+        : (order.status == OrderStatus.cancelled
+              ? PartnerTheme.dangerRose
+              : (order.status == OrderStatus.pending
+                    ? PartnerTheme.warningAmber
+                    : PartnerTheme.primaryBlue));
+    final review = _customerReviews[order.orderId];
+    final int? reviewRating = (review?['rating'] as num?)?.toInt();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -912,7 +1127,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                 child: Text(
                   '${order.customerName} (#${order.orderId})',
                   style: const TextStyle(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                     fontSize: 13.5,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -932,7 +1147,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                   order.isPrepaid ? 'Prepaid' : 'COD',
                   style: TextStyle(
                     fontSize: 10,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                     color: order.isPrepaid
                         ? PartnerTheme.primaryEmerald
                         : const Color(0xFFB45309),
@@ -947,13 +1162,83 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  order.dispatchLabel,
+                  order.status == OrderStatus.pending ? 'অর্ডার' : order.dispatchLabel,
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                     color: statusCol,
                   ),
                 ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'স্ট্যাটাস পরিবর্তন করুন',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                icon: const Icon(Icons.more_vert_rounded, size: 19),
+                onSelected: (v) async {
+                  if (v == 'cancelled') {
+                    await _confirmCancelOrder(order);
+                    return;
+                  }
+                  final ok = await PartnerFinanceService.setOrderStatus(order, v);
+                  if (ok && mounted) {
+                    setState(() {});
+                    widget.onOrdersUpdated();
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'confirmed',
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_outline, size: 17, color: PartnerTheme.primaryBlue),
+                        SizedBox(width: 8),
+                        Text('অ্যাকসেপ্ট', style: TextStyle(fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'packing',
+                    child: Row(
+                      children: [
+                        Icon(Icons.inventory_2_outlined, size: 17, color: PartnerTheme.primaryBlue),
+                        SizedBox(width: 8),
+                        Text('প্যাকড'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'ready_for_pickup',
+                    child: Row(
+                      children: [
+                        Icon(Icons.local_shipping_outlined, size: 17, color: PartnerTheme.primaryIndigo),
+                        SizedBox(width: 8),
+                        Text('ডেলিভারির পথে'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delivered',
+                    child: Row(
+                      children: [
+                        Icon(Icons.done_all_rounded, size: 17, color: PartnerTheme.primaryEmerald),
+                        SizedBox(width: 8),
+                        Text('ডেলিভারড'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'cancelled',
+                    child: Row(
+                      children: [
+                        Icon(Icons.cancel_outlined, size: 17, color: PartnerTheme.dangerRose),
+                        SizedBox(width: 8),
+                        Text('বাতিল করুন', style: TextStyle(color: PartnerTheme.dangerRose, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -986,7 +1271,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                     Text(
                       PartnerFinanceService.formatTaka(order.totalAmount),
                       style: const TextStyle(
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         fontSize: 15.5,
                       ),
                     ),
@@ -1006,7 +1291,7 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                 icon: const Icon(Icons.receipt_long_outlined, size: 15),
                 label: const Text(
                   'ভাউচার',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                 ),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
@@ -1020,47 +1305,136 @@ class _OnlineTabScreenState extends State<OnlineTabScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              if (order.status != OrderStatus.completed)
-                ElevatedButton(
-                  onPressed: () async {
-                    final ok = await PartnerFinanceService.advanceOrderStatus(
-                      order,
-                    );
-                    if (!ok) return; // API-pending notice already shown
-                    setState(() {});
-                    widget.onOrdersUpdated();
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0A3D7A),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+              OutlinedButton.icon(
+                onPressed: () => _openCustomerReviewDialog(order),
+                icon: Icon(
+                  reviewRating != null
+                      ? Icons.star_rounded
+                      : Icons.rate_review_outlined,
+                  size: 15,
+                  color: const Color(0xFFD97706),
+                ),
+                label: Text(
+                  reviewRating != null
+                      ? '★ ${PartnerFinanceService.toBn(reviewRating)}'
+                      : 'রিভিউ',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFD97706),
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Color(0xFFD97706)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 34),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (order.status != OrderStatus.completed &&
+                  order.status != OrderStatus.cancelled) ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _confirmCancelOrder(order),
+                    icon: const Icon(Icons.cancel_outlined, size: 15),
+                    label: const Text(
+                      'বাতিল',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                     ),
-                    minimumSize: const Size(0, 34),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: PartnerTheme.dangerRose,
+                      side: const BorderSide(color: PartnerTheme.dangerRose),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      minimumSize: const Size(0, 36),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      final ok = await PartnerFinanceService.advanceOrderStatus(
+                        order,
+                      );
+                      if (!ok) return;
+                      setState(() {});
+                      widget.onOrdersUpdated();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: PartnerTheme.primaryBlue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      minimumSize: const Size(0, 36),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      elevation: 0,
+                    ),
+                    child: Text(
+                      order.status == OrderStatus.pending
+                          ? 'অ্যাকসেপ্ট ও প্যাক'
+                          : (order.status == OrderStatus.packing
+                                ? 'কুরিয়ারে পাঠান'
+                                : 'ডেলিভারড ✓'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ] else if (order.status == OrderStatus.completed) ...[
+                const Expanded(
+                  child: Text(
+                    '✓ ডেলিভারি সম্পন্ন',
+                    style: TextStyle(
+                      color: PartnerTheme.primaryEmerald,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ReturnScreen(isPurchaseReturn: false),
+                    ),
+                  ),
+                  icon: const Icon(Icons.assignment_return_outlined, size: 14),
+                  label: const Text(
+                    'পণ্য ফেরত',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFEA580C),
+                    side: const BorderSide(color: Color(0xFFEA580C)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    minimumSize: const Size(0, 32),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    elevation: 0,
                   ),
-                  child: Text(
-                    order.status == OrderStatus.pending
-                        ? 'গ্রহণ ও প্যাক'
-                        : (order.status == OrderStatus.packing
-                              ? 'কুরিয়ারে পাঠান'
-                              : 'ডেলিভারড ✓'),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                )
-              else
+                ),
+              ] else
                 const Text(
-                  '✓ সম্পন্ন',
+                  '✕ অর্ডার বাতিল হয়েছে',
                   style: TextStyle(
-                    color: PartnerTheme.primaryEmerald,
-                    fontWeight: FontWeight.w800,
+                    color: PartnerTheme.dangerRose,
+                    fontWeight: FontWeight.w600,
                     fontSize: 12,
                   ),
                 ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/finance_service.dart';
@@ -15,7 +16,9 @@ class PosSaleScreen extends StatefulWidget {
 }
 
 class _PosSaleScreenState extends State<PosSaleScreen> {
-  final TextEditingController _customerNameCtrl = TextEditingController(text: 'সাধারণ ক্রেতা');
+  final TextEditingController _customerNameCtrl = TextEditingController(
+    text: 'সাধারণ ক্রেতা',
+  );
   final TextEditingController _customerPhoneCtrl = TextEditingController();
   final TextEditingController _directSubtotalCtrl = TextEditingController();
   final TextEditingController _deliveryCtrl = TextEditingController(text: '0');
@@ -28,16 +31,19 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
   bool _showItemPicker = false;
   String _accountType = 'cash'; // cash, mfs, bank
   bool _submitting = false;
-  final String _idempotencyKey =
-      'pos-${DateTime.now().microsecondsSinceEpoch}';
+  final String _idempotencyKey = 'pos-${DateTime.now().microsecondsSinceEpoch}';
 
-  double get _cartSum =>
-      _cartItems.fold(0.0, (sum, item) => sum + (item['price'] as double) * (item['qty'] as double));
+  double get _cartSum => _cartItems.fold(
+    0.0,
+    (sum, item) => sum + (item['price'] as double) * (item['qty'] as double),
+  );
 
-  double get _subtotal => double.tryParse(_directSubtotalCtrl.text.trim()) ?? _cartSum;
+  double get _subtotal =>
+      double.tryParse(_directSubtotalCtrl.text.trim()) ?? _cartSum;
   double get _delivery => double.tryParse(_deliveryCtrl.text.trim()) ?? 0.0;
   double get _discount => double.tryParse(_discountCtrl.text.trim()) ?? 0.0;
-  double get _total => (_subtotal + _delivery - _discount).clamp(0.0, 99999999.0);
+  double get _total =>
+      (_subtotal + _delivery - _discount).clamp(0.0, 99999999.0);
   double get _paidAmount => double.tryParse(_paidAmountCtrl.text.trim()) ?? 0.0;
   double get _dueAmount => (_total - _paidAmount).clamp(0.0, 99999999.0);
 
@@ -99,29 +105,35 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
     if (_submitting) return;
     if (_total <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('দয়া করে বিক্রয় মূল্য লিখুন বা পণ্য যোগ করুন')),
+        const SnackBar(
+          content: Text('দয়া করে বিক্রয় মূল্য লিখুন বা পণ্য যোগ করুন'),
+        ),
       );
       return;
     }
 
-    final custName = _customerNameCtrl.text.trim().isEmpty ? 'সাধারণ ক্রেতা' : _customerNameCtrl.text.trim();
+    final custName = _customerNameCtrl.text.trim().isEmpty
+        ? 'সাধারণ ক্রেতা'
+        : _customerNameCtrl.text.trim();
     final custPhone = _customerPhoneCtrl.text.trim();
-    final methodLabel = _accountType == 'cash' ? 'ক্যাশ' : (_accountType == 'mfs' ? 'বিকাশ / নগদ' : 'ব্যাংক');
+    final methodLabel = _accountType == 'cash'
+        ? 'ক্যাশ'
+        : (_accountType == 'mfs' ? 'বিকাশ / নগদ' : 'ব্যাংক');
 
     setState(() => _submitting = true);
     BusinessSaleInvoice inv;
     try {
       inv = await PartnerFinanceService.addSale(
-      customerName: custName,
-      customerPhone: custPhone,
-      items: List<Map<String, dynamic>>.from(_cartItems),
-      subtotal: _subtotal,
-      discount: _discount,
-      deliveryCharge: _delivery,
-      total: _total,
-      paidAmount: _paidAmount,
-      dueAmount: _dueAmount,
-      paymentMethod: methodLabel,
+        customerName: custName,
+        customerPhone: custPhone,
+        items: List<Map<String, dynamic>>.from(_cartItems),
+        subtotal: _subtotal,
+        discount: _discount,
+        deliveryCharge: _delivery,
+        total: _total,
+        paidAmount: _paidAmount,
+        dueAmount: _dueAmount,
+        paymentMethod: methodLabel,
         accountType: _accountType,
         idempotencyKey: _idempotencyKey,
       );
@@ -140,16 +152,16 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
 
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => InvoiceVoucherScreen(invoice: inv),
-      ),
+      MaterialPageRoute(builder: (_) => InvoiceVoucherScreen(invoice: inv)),
     );
     if (mounted) Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final customers = PartnerFinanceService.parties.where((p) => p.type == 'customer').toList();
+    final customers = PartnerFinanceService.parties
+        .where((p) => p.type == 'customer')
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -159,8 +171,14 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
             padding: const EdgeInsets.only(right: 12),
             child: SegmentedButton<bool>(
               segments: const [
-                ButtonSegment(value: false, label: Text('Cash', style: TextStyle(fontSize: 11))),
-                ButtonSegment(value: true, label: Text('Credit', style: TextStyle(fontSize: 11))),
+                ButtonSegment(
+                  value: false,
+                  label: Text('Cash', style: TextStyle(fontSize: 11)),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text('Credit', style: TextStyle(fontSize: 11)),
+                ),
               ],
               selected: {_isCreditSale},
               onSelectionChanged: (val) {
@@ -186,9 +204,22 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('কাস্টমার নির্বাচন', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        const Text(
+                          'কাস্টমার নির্বাচন',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                         PopupMenuButton<BusinessParty>(
-                          child: const Text('তালিকা থেকে বাছুন ▾', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: PartnerTheme.primaryIndigo)),
+                          child: const Text(
+                            'তালিকা থেকে বাছুন ▾',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: PartnerTheme.primaryIndigo,
+                            ),
+                          ),
                           onSelected: (p) {
                             setState(() {
                               _customerNameCtrl.text = p.name;
@@ -196,7 +227,14 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                             });
                           },
                           itemBuilder: (_) => customers
-                              .map((p) => PopupMenuItem(value: p, child: Text('${p.name} (বাকি: ${PartnerFinanceService.formatTaka(p.dueBalance)})')))
+                              .map(
+                                (p) => PopupMenuItem(
+                                  value: p,
+                                  child: Text(
+                                    '${p.name} (বাকি: ${PartnerFinanceService.formatTaka(p.dueBalance)})',
+                                  ),
+                                ),
+                              )
                               .toList(),
                         ),
                       ],
@@ -207,7 +245,11 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                         Expanded(
                           child: TextField(
                             controller: _customerNameCtrl,
-                            decoration: const InputDecoration(labelText: 'ক্রেতার নাম', border: OutlineInputBorder(), isDense: true),
+                            decoration: const InputDecoration(
+                              labelText: 'ক্রেতার নাম',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -219,7 +261,11 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                               FilteringTextInputFormatter.digitsOnly,
                               LengthLimitingTextInputFormatter(11),
                             ],
-                            decoration: const InputDecoration(labelText: 'মোবাইল (১১ ডিজিট)', border: OutlineInputBorder(), isDense: true),
+                            decoration: const InputDecoration(
+                              labelText: 'মোবাইল (১১ ডিজিট)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
                           ),
                         ),
                       ],
@@ -243,13 +289,26 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                         const Expanded(
                           child: Text(
                             '+ আইটেম যোগ করুন (না দিলেও হবে)',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         TextButton.icon(
-                          onPressed: () => setState(() => _showItemPicker = !_showItemPicker),
-                          icon: Icon(_showItemPicker ? Icons.expand_less : Icons.add_circle_outline, size: 16),
-                          label: Text(_showItemPicker ? 'লুকান' : 'পণ্য বাছুন', style: const TextStyle(fontSize: 11)),
+                          onPressed: () => setState(
+                            () => _showItemPicker = !_showItemPicker,
+                          ),
+                          icon: Icon(
+                            _showItemPicker
+                                ? Icons.expand_less
+                                : Icons.add_circle_outline,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _showItemPicker ? 'লুকান' : 'পণ্য বাছুন',
+                            style: const TextStyle(fontSize: 11),
+                          ),
                         ),
                       ],
                     ),
@@ -260,7 +319,10 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                         runSpacing: 6,
                         children: PartnerFinanceService.products.map((p) {
                           return ActionChip(
-                            label: Text('${p.name} (${PartnerFinanceService.formatTaka(p.sellPrice)})', style: const TextStyle(fontSize: 10.5)),
+                            label: Text(
+                              '${p.name} (${PartnerFinanceService.formatTaka(p.sellPrice)})',
+                              style: const TextStyle(fontSize: 10.5),
+                            ),
                             onPressed: () => _addProductToCart(p),
                           );
                         }).toList(),
@@ -268,21 +330,38 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                     ],
                     if (_cartItems.isNotEmpty) ...[
                       const Divider(),
-                      ..._cartItems.map((it) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(it['size'] != null ? "${it['name']} (সাইজ ${it['size']})" : it['name'], style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        subtitle: Text('${PartnerFinanceService.formatTaka(it['price'])} × ${it['qty']} ${it['unit']}', style: const TextStyle(fontSize: 11)),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, color: PartnerTheme.dangerRose, size: 18),
-                          onPressed: () {
-                            setState(() {
-                              _cartItems.remove(it);
-                              _syncAmountsFromCart();
-                            });
-                          },
+                      ..._cartItems.map(
+                        (it) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            it['size'] != null
+                                ? "${it['name']} (সাইজ ${it['size']})"
+                                : it['name'],
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${PartnerFinanceService.formatTaka(it['price'])} × ${it['qty']} ${it['unit']}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: PartnerTheme.dangerRose,
+                              size: 18,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _cartItems.remove(it);
+                                _syncAmountsFromCart();
+                              });
+                            },
+                          ),
                         ),
-                      )),
+                      ),
                     ],
                   ],
                 ),
@@ -303,7 +382,12 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                             controller: _directSubtotalCtrl,
                             keyboardType: TextInputType.number,
                             onChanged: (_) => _syncPaidField(),
-                            decoration: const InputDecoration(labelText: 'মোট মূল্য (৳)', prefixText: '৳ ', border: OutlineInputBorder(), isDense: true),
+                            decoration: const InputDecoration(
+                              labelText: 'মোট মূল্য (৳)',
+                              prefixText: '৳ ',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -312,7 +396,11 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                             controller: _deliveryCtrl,
                             keyboardType: TextInputType.number,
                             onChanged: (_) => _syncPaidField(),
-                            decoration: const InputDecoration(labelText: 'ডেলিভারি চার্জ (৳)', border: OutlineInputBorder(), isDense: true),
+                            decoration: const InputDecoration(
+                              labelText: 'ডেলিভারি চার্জ (৳)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
                           ),
                         ),
                       ],
@@ -325,7 +413,11 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                             controller: _discountCtrl,
                             keyboardType: TextInputType.number,
                             onChanged: (_) => _syncPaidField(),
-                            decoration: const InputDecoration(labelText: 'ডিসকাউন্ট (৳)', border: OutlineInputBorder(), isDense: true),
+                            decoration: const InputDecoration(
+                              labelText: 'ডিসকাউন্ট (৳)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -334,7 +426,12 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                             controller: _paidAmountCtrl,
                             keyboardType: TextInputType.number,
                             onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(labelText: 'পেলাম (৳)', prefixText: '৳ ', border: OutlineInputBorder(), isDense: true),
+                            decoration: const InputDecoration(
+                              labelText: 'পেলাম (৳)',
+                              prefixText: '৳ ',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
                           ),
                         ),
                       ],
@@ -343,38 +440,70 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('সর্বমোট: ${PartnerFinanceService.formatTaka(_total)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
-                        Text('বাকি: ${PartnerFinanceService.formatTaka(_dueAmount)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: PartnerTheme.dangerRose)),
+                        Text(
+                          'সর্বমোট: ${PartnerFinanceService.formatTaka(_total)}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'বাকি: ${PartnerFinanceService.formatTaka(_dueAmount)}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: PartnerTheme.dangerRose,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     Row(
                       children: [
                         ChoiceChip(
-                          label: const Text('ক্যাশ', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'ক্যাশ',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           selected: _accountType == 'cash',
-                          onSelected: (_) => setState(() => _accountType = 'cash'),
+                          onSelected: (_) =>
+                              setState(() => _accountType = 'cash'),
                         ),
                         const SizedBox(width: 6),
                         ChoiceChip(
-                          label: const Text('বিকাশ/নগদ', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'বিকাশ/নগদ',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           selected: _accountType == 'mfs',
-                          onSelected: (_) => setState(() => _accountType = 'mfs'),
+                          onSelected: (_) =>
+                              setState(() => _accountType = 'mfs'),
                         ),
                         const SizedBox(width: 6),
                         ChoiceChip(
-                          label: const Text('ব্যাংক', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'ব্যাংক',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           selected: _accountType == 'bank',
-                          onSelected: (_) => setState(() => _accountType = 'bank'),
+                          onSelected: (_) =>
+                              setState(() => _accountType = 'bank'),
                         ),
                       ],
                     ),
                     CheckboxListTile(
                       value: _sendDueSms,
-                      onChanged: (v) => setState(() => _sendDueSms = v ?? false),
+                      onChanged: (v) =>
+                          setState(() => _sendDueSms = v ?? false),
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('বাকির মেসেজ পাঠান', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      title: const Text(
+                        'বাকির মেসেজ পাঠান',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -383,7 +512,9 @@ class _PosSaleScreenState extends State<PosSaleScreen> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _submitting ? null : _completeSale,
-              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
               child: const Text('সেভ করুন ও ইনভয়েস দেখুন →'),
             ),
           ],

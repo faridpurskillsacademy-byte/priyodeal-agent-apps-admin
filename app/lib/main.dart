@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widget_previews.dart';
 
 import 'theme/app_theme.dart';
 import 'services/api_service.dart';
@@ -45,4 +46,9 @@ class PriyoDealPartnerApp extends StatelessWidget {
       },
     );
   }
+}
+
+@Preview(name: 'PriyoDeal Partner App (Main)', size: Size(390, 844))
+Widget mainAppPreview() {
+  return const PriyoDealPartnerApp();
 }

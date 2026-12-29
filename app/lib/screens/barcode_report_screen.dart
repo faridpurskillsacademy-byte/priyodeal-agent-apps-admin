@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../services/report_export.dart';
@@ -41,7 +41,8 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
     final q = _searchQuery.trim().toLowerCase();
     return PartnerFinanceService.products.where((p) {
       final catOk = _categoryFilter == 'সব' || p.category == _categoryFilter;
-      final qOk = q.isEmpty ||
+      final qOk =
+          q.isEmpty ||
           p.name.toLowerCase().contains(q) ||
           p.sku.toLowerCase().contains(q) ||
           p.category.toLowerCase().contains(q);
@@ -49,7 +50,10 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
     }).toList();
   }
 
-  Future<void> _exportPdf(List<BusinessProduct> items, {required bool printNow}) async {
+  Future<void> _exportPdf(
+    List<BusinessProduct> items, {
+    required bool printNow,
+  }) async {
     final target = _selectedIds.isEmpty
         ? items
         : items.where((p) => _selectedIds.contains(p.id)).toList();
@@ -59,17 +63,27 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
         title: 'বারকোড রিপোর্ট (${PartnerFinanceService.activeOutletName})',
         subtitle: 'সাইজ: $_sheetPreset • মোট পণ্য: ${target.length}টি',
         headers: const ['পণ্য', 'কোড/SKU', 'ক্যাটাগরি', 'মূল্য (৳)', 'স্টক'],
-        rows: target.map((p) => [
-              p.name, p.sku, p.category,
-              p.sellPrice.toStringAsFixed(2), '${p.stock}',
-            ]).toList(),
+        rows: target
+            .map(
+              (p) => [
+                p.name,
+                p.sku,
+                p.category,
+                p.sellPrice.toStringAsFixed(2),
+                '${p.stock}',
+              ],
+            )
+            .toList(),
         filePrefix: 'priyodeal-barcode',
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('PDF তৈরি করা যায়নি: $e'),
-        backgroundColor: PartnerTheme.dangerRose));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('PDF তৈরি করা যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
     }
   }
 
@@ -77,18 +91,28 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
-    final borderCol = isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final borderCol = isDark
+        ? const Color(0xFF23304A)
+        : const Color(0xFFE6EBF4);
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    final cats = ['সব', ...{...PartnerFinanceService.products.map((p) => p.category)}];
+    final cats = [
+      'সব',
+      ...{...PartnerFinanceService.products.map((p) => p.category)},
+    ];
     if (!cats.contains(_categoryFilter)) _categoryFilter = 'সব';
 
     final items = _filteredProducts;
-    final selectedCount = _selectedIds.isEmpty ? items.length : _selectedIds.length;
+    final selectedCount = _selectedIds.isEmpty
+        ? items.length
+        : _selectedIds.length;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('বারকোড রিপোর্ট', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+        title: const Text(
+          'বারকোড রিপোর্ট',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
+        ),
         actions: [
           IconButton(
             tooltip: 'বারকোড স্ক্যানার',
@@ -112,7 +136,11 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                   decoration: InputDecoration(
                     hintText: 'পণ্যের নাম বা বারকোড খুঁজুন...',
                     hintStyle: TextStyle(fontSize: 12.5, color: mutedCol),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 19, color: PartnerTheme.primaryBlue),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 19,
+                      color: PartnerTheme.primaryBlue,
+                    ),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.close_rounded, size: 18),
@@ -125,9 +153,18 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                     filled: true,
                     fillColor: cardBg,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderCol)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderCol)),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderCol),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: borderCol),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -142,14 +179,33 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                           filled: true,
                           fillColor: cardBg,
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderCol)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderCol)),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 9,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: borderCol),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: borderCol),
+                          ),
                         ),
                         items: cats
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)))
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(
+                                  c,
+                                  style: const TextStyle(fontSize: 12),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
                             .toList(),
-                        onChanged: (v) => setState(() => _categoryFilter = v ?? 'সব'),
+                        onChanged: (v) =>
+                            setState(() => _categoryFilter = v ?? 'সব'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -162,14 +218,33 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                           filled: true,
                           fillColor: cardBg,
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderCol)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderCol)),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 9,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: borderCol),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: borderCol),
+                          ),
                         ),
                         items: _presets
-                            .map((s) => DropdownMenuItem(value: s, child: Text(s, style: const TextStyle(fontSize: 11.5), overflow: TextOverflow.ellipsis)))
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: s,
+                                child: Text(
+                                  s,
+                                  style: const TextStyle(fontSize: 11.5),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
                             .toList(),
-                        onChanged: (v) => setState(() => _sheetPreset = v ?? _presets.first),
+                        onChanged: (v) =>
+                            setState(() => _sheetPreset = v ?? _presets.first),
                       ),
                     ),
                   ],
@@ -180,14 +255,22 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                   children: [
                     Text(
                       'মোট ${PartnerFinanceService.toBn(items.length)}টি পণ্যের স্থায়ী বারকোড',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: mutedCol),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: mutedCol,
+                      ),
                     ),
                     if (_selectedIds.isNotEmpty)
                       InkWell(
                         onTap: () => setState(() => _selectedIds.clear()),
                         child: const Text(
                           'সব বাছাই মুছুন',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: PartnerTheme.primaryBlue),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: PartnerTheme.primaryBlue,
+                          ),
                         ),
                       ),
                   ],
@@ -199,16 +282,22 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
           // All Product Barcodes Grid (Printable Label Cards)
           Expanded(
             child: items.isEmpty
-                ? Center(child: Text('কোনো পণ্য পাওয়া যায়নি', style: TextStyle(color: mutedCol)))
+                ? Center(
+                    child: Text(
+                      'কোনো পণ্য পাওয়া যায়নি',
+                      style: TextStyle(color: mutedCol),
+                    ),
+                  )
                 : GridView.builder(
                     physics: const BouncingScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: 1.18,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          childAspectRatio: 1.18,
+                        ),
                     itemCount: items.length,
                     itemBuilder: (_, i) {
                       final p = items[i];
@@ -230,7 +319,9 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                             color: cardBg,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: isPicked ? PartnerTheme.primaryBlue : borderCol,
+                              color: isPicked
+                                  ? PartnerTheme.primaryBlue
+                                  : borderCol,
                               width: isPicked ? 1.6 : 1,
                             ),
                           ),
@@ -242,27 +333,43 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                                   Expanded(
                                     child: Text(
                                       p.name,
-                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   if (isPicked)
-                                    const Icon(Icons.check_circle_rounded, size: 15, color: PartnerTheme.primaryBlue),
+                                    const Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 15,
+                                      color: PartnerTheme.primaryBlue,
+                                    ),
                                 ],
                               ),
                               // Clean Visual Barcode Bars
                               Container(
                                 height: 42,
                                 width: double.infinity,
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
                                 ),
                                 child: CustomPaint(
-                                  painter: RealBarcodePainter(code: p.barcode.isNotEmpty ? p.barcode : p.sku),
+                                  painter: RealBarcodePainter(
+                                    code: p.barcode.isNotEmpty
+                                        ? p.barcode
+                                        : p.sku,
+                                  ),
                                 ),
                               ),
                               Column(
@@ -271,17 +378,19 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
                                     p.sku,
                                     style: const TextStyle(
                                       fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w600,
                                       letterSpacing: 1.0,
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    PartnerFinanceService.formatTaka(p.sellPrice),
+                                    PartnerFinanceService.formatTaka(
+                                      p.sellPrice,
+                                    ),
                                     style: const TextStyle(
                                       fontSize: 11.5,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.w700,
                                       color: PartnerTheme.primaryBlue,
                                     ),
                                   ),
@@ -297,7 +406,12 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
 
           // Pinned Bottom PDF Save & Print Action Bar
           Container(
-            padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.of(context).padding.bottom + 10),
+            padding: EdgeInsets.fromLTRB(
+              14,
+              10,
+              14,
+              MediaQuery.of(context).padding.bottom + 10,
+            ),
             decoration: BoxDecoration(
               color: cardBg,
               border: Border(top: BorderSide(color: borderCol)),
@@ -306,30 +420,52 @@ class _BarcodeReportScreenState extends State<BarcodeReportScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: items.isEmpty ? null : () => _exportPdf(items, printNow: false),
-                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 18, color: PartnerTheme.dangerRose),
+                    onPressed: items.isEmpty
+                        ? null
+                        : () => _exportPdf(items, printNow: false),
+                    icon: const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      size: 18,
+                      color: PartnerTheme.dangerRose,
+                    ),
                     label: Text(
                       'PDF সেভ (${PartnerFinanceService.toBn(selectedCount)})',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: PartnerTheme.dangerRose),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: PartnerTheme.dangerRose,
+                      ),
                     ),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       side: const BorderSide(color: PartnerTheme.dangerRose),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: items.isEmpty ? null : () => _exportPdf(items, printNow: true),
+                    onPressed: items.isEmpty
+                        ? null
+                        : () => _exportPdf(items, printNow: true),
                     icon: const Icon(Icons.print_rounded, size: 18),
-                    label: const Text('প্রিন্ট করুন', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    label: const Text(
+                      'প্রিন্ট করুন',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF0A3D7A),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       elevation: 0,
                     ),
                   ),

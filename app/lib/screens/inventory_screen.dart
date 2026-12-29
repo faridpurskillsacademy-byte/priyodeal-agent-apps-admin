@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/api_service.dart';
-import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_image_thumb.dart';
 import '../widgets/size_stock.dart';
 import 'add_supplier_product_screen.dart';
 import 'barcode_scanner_screen.dart';
+import 'supplier_catalog_screen.dart';
 
 class BusinessInventoryScreen extends StatefulWidget {
   final VoidCallback? onOpenWholesale;
@@ -26,6 +26,59 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
   String _selectedCategory = 'সব';
   String _filter = 'all'; // all, low, ok
   int _topSummaryTab = 0; // 0 = টোটাল পণ্য, 1 = মোট পণ্যের মূল্য
+  Map<String, String> _supplierNameMap = {};
+  Map<String, String> _supplierIdMap = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSupplierMaps();
+  }
+
+  Future<void> _loadSupplierMaps() async {
+    final names = await SupplierProductStore.loadAllProductSuppliers();
+    final ids = await SupplierProductStore.loadAllProductSupplierIds();
+    if (!mounted) return;
+    setState(() {
+      _supplierNameMap = names;
+      _supplierIdMap = ids;
+    });
+  }
+
+  String _supplierNameFor(BusinessProduct p) {
+    if (p.supplierName.trim().isNotEmpty) return p.supplierName.trim();
+    final idKey = 'id:${p.id.trim()}';
+    final nameKey = 'name:${p.name.trim().toLowerCase()}';
+    final mapped = _supplierNameMap[idKey] ?? _supplierNameMap[nameKey] ?? '';
+    if (mapped.isNotEmpty) return mapped;
+    // Fallback: match from purchase transactions for this product
+    final pLow = p.name.trim().toLowerCase();
+    if (pLow.isNotEmpty) {
+      for (final t in PartnerFinanceService.transactions) {
+        if (t.partyId == null || t.partyId!.isEmpty) continue;
+        final isPur =
+            t.id.startsWith('PUR') ||
+            t.note.contains('ক্রয়') ||
+            t.note.contains('ক্রয়') ||
+            t.note.toLowerCase().contains('purchase');
+        if (!isPur) continue;
+        if (t.note.toLowerCase().contains(pLow)) {
+          final supp = PartnerFinanceService.parties
+              .where((s) => s.type == 'supplier' && s.id == t.partyId)
+              .firstOrNull;
+          if (supp != null && supp.name.isNotEmpty) return supp.name;
+        }
+      }
+    }
+    return '';
+  }
+
+  String _supplierIdFor(BusinessProduct p) {
+    if (p.supplierId.trim().isNotEmpty) return p.supplierId.trim();
+    final idKey = 'id:${p.id.trim()}';
+    final nameKey = 'name:${p.name.trim().toLowerCase()}';
+    return _supplierIdMap[idKey] ?? _supplierIdMap[nameKey] ?? '';
+  }
 
   @override
   void dispose() {
@@ -33,241 +86,66 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
     super.dispose();
   }
 
-  void _showEditProductPopup(BusinessProduct p) {
-    final buyCtrl = TextEditingController(text: p.buyPrice.toStringAsFixed(0));
-    final sellCtrl = TextEditingController(
-      text: p.sellPrice.toStringAsFixed(0),
-    );
-    final stockCtrl = TextEditingController(text: p.stock.toStringAsFixed(0));
-    final features = AuthService.cachedAccount?.features ?? const <String>{};
-    bool has(List<String> keys) =>
-        features.isEmpty || keys.any(features.contains);
-    final expiryCtrl = TextEditingController(text: p.expiryDate);
-    final batchCtrl = TextEditingController(text: p.batchNo);
-    final sizeCtrl = TextEditingController(text: p.size);
-    // Garments size-wise quantities, prefilled from the product.
-    final sizeStockCtrls = sizeStockControllers(p.sizeStock);
-    final showSizeStock = has(['size']) || p.sizeStock.isNotEmpty;
-    final colorCtrl = TextEditingController(text: p.color);
-    final brandCtrl = TextEditingController(text: p.brand);
-    final shadeCtrl = TextEditingController(text: p.shade);
-    final weightCtrl = TextEditingController(text: p.weight);
-    Widget extraField(TextEditingController c, String label) => Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: TextField(
-        controller: c,
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          isDense: true,
+  Future<void> _showEditProductPopup(BusinessProduct p) async {
+    final entry = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => AddSupplierProductScreen(
+          title: 'পণ্য এডিট করুন',
+          buttonLabel: 'আপডেট করুন',
+          editingProduct: p,
+          initialSupplierId: _supplierIdFor(p),
+          initialSupplierName: _supplierNameFor(p),
         ),
       ),
     );
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) {
-          final buyVal = double.tryParse(buyCtrl.text.trim()) ?? 0;
-          final sellVal = double.tryParse(sellCtrl.text.trim()) ?? 0;
-          final profit = sellVal - buyVal;
-          final imgPath = (p.imageAsset != null && p.imageAsset!.isNotEmpty)
-              ? p.imageAsset!
-              : PartnerFinanceService.defaultImageForProduct(
-                  p.name,
-                  p.category,
-                );
-
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-            ),
-            titlePadding: const EdgeInsets.fromLTRB(18, 16, 14, 8),
-            title: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: ProductImageThumb(
-                    imagePath: imgPath,
-                    width: 38,
-                    height: 38,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        p.name,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        '${p.category} • ${p.unit}',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: buyCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setDlgState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'ক্রয়মূল্য (৳)',
-                      prefixText: '৳ ',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: sellCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setDlgState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'বিক্রয়মূল্য (৳)',
-                      prefixText: '৳ ',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: stockCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'স্টক (${p.unit})',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (has(['brand'])) extraField(brandCtrl, 'ব্র্যান্ড'),
-                  if (has(['expiry', 'expiry_date']))
-                    extraField(expiryCtrl, 'মেয়াদ শেষের তারিখ (YYYY-MM-DD)'),
-                  if (has(['batch', 'batch_no']))
-                    extraField(batchCtrl, 'ব্যাচ নম্বর'),
-                  if (showSizeStock) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: SizeStockFields(
-                        controllers: sizeStockCtrls,
-                        onChanged: () {
-                          // Stock field shows the auto total.
-                          final total = sizeStockFromControllers(sizeStockCtrls)
-                              .values
-                              .fold(0.0, (sum, v) => sum + v);
-                          setDlgState(() {
-                            if (total > 0 || p.sizeStock.isNotEmpty) {
-                              stockCtrl.text = total.toStringAsFixed(0);
-                            }
-                          });
-                        },
-                      ),
-                    ),
-                    extraField(sizeCtrl, 'সাইজ'),
-                  ],
-                  if (has(['color'])) extraField(colorCtrl, 'রঙ'),
-                  if (has(['shade'])) extraField(shadeCtrl, 'শেড'),
-                  if (has(['weight'])) extraField(weightCtrl, 'ওজন'),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          (profit >= 0
-                                  ? PartnerTheme.primaryEmerald
-                                  : PartnerTheme.dangerRose)
-                              .withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      'প্রতি ${p.unit}-এ লাভ: ${PartnerFinanceService.formatTaka(profit)}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: profit >= 0
-                            ? PartnerTheme.primaryEmerald
-                            : PartnerTheme.dangerRose,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('বাতিল'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  final b = double.tryParse(buyCtrl.text.trim());
-                  final s = double.tryParse(sellCtrl.text.trim());
-                  var st = double.tryParse(stockCtrl.text.trim());
-                  if (b == null || s == null || s <= 0) return;
-                  // Garments: send size-wise quantities; total = sum.
-                  // All-zero sizes on a product that never had size
-                  // stock must not wipe the manual stock.
-                  final sizeStock = showSizeStock
-                      ? sizeStockFromControllers(sizeStockCtrls)
-                      : const <String, double>{};
-                  final sizeTotal = sizeStock.values.fold(
-                    0.0,
-                    (sum, v) => sum + v,
-                  );
-                  final sendSizeStock = sizeTotal > 0 || p.sizeStock.isNotEmpty;
-                  if (sendSizeStock) st = sizeTotal;
-                  final ok = await PartnerFinanceService.updateProduct(
-                    p,
-                    buyPrice: b,
-                    sellPrice: s,
-                    stock: st,
-                    extra: {
-                      'expiry_date': expiryCtrl.text.trim(),
-                      'batch_no': batchCtrl.text.trim(),
-                      'size': sizeCtrl.text.trim(),
-                      if (sendSizeStock) 'size_stock': sizeStock,
-                      'color': colorCtrl.text.trim(),
-                      'brand': brandCtrl.text.trim(),
-                      'shade': shadeCtrl.text.trim(),
-                      'weight': weightCtrl.text.trim(),
-                    },
-                  );
-                  if (!ok) return;
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (mounted) {
-                    setState(() {});
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('${p.name} আপডেট হয়েছে!')),
-                    );
-                  }
-                },
-                child: const Text('আপডেট ✓'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+    if (entry == null || !mounted) return;
+    final b = (entry['buyPrice'] as num?)?.toDouble() ?? p.buyPrice;
+    final s = (entry['sellPrice'] as num?)?.toDouble() ?? p.sellPrice;
+    final st = (entry['qty'] as num?)?.toDouble() ?? p.stock;
+    final updatedName = (entry['name'] as String?)?.trim();
+    final updatedCat = (entry['category'] as String?)?.trim();
+    final updatedUnit = (entry['unit'] as String?)?.trim();
+    final suppId = (entry['supplierId'] ?? '').toString().trim();
+    final suppName = (entry['supplierName'] ?? '').toString().trim();
+    final extra = (entry['extra'] is Map)
+        ? Map<String, dynamic>.from(entry['extra'] as Map)
+        : <String, dynamic>{};
+    if (suppId.isNotEmpty) extra['supplier_id'] = suppId;
+    if (suppName.isNotEmpty) extra['supplier_name'] = suppName;
+    try {
+      await PartnerFinanceService.updateProduct(
+        p,
+        name: (updatedName != null && updatedName.isNotEmpty) ? updatedName : null,
+        category: (updatedCat != null && updatedCat.isNotEmpty) ? updatedCat : null,
+        unit: (updatedUnit != null && updatedUnit.isNotEmpty) ? updatedUnit : null,
+        buyPrice: b,
+        sellPrice: s,
+        stock: st,
+        extra: extra,
+      );
+      if (suppId.isNotEmpty || suppName.isNotEmpty) {
+        await SupplierProductStore.setProductSupplier(
+          productId: p.id,
+          productName: (updatedName != null && updatedName.isNotEmpty)
+              ? updatedName
+              : p.name,
+          supplierId: suppId,
+          supplierName: suppName,
+        );
+      }
+      await _loadSupplierMaps();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${p.name} সফলভাবে আপডেট হয়েছে!'),
+            backgroundColor: PartnerTheme.primaryEmerald,
+          ),
+        );
+      }
+    } catch (e) {
+      ApiService.showNotice(e.toString());
+    }
   }
 
   Future<void> _openAddProductPage() async {
@@ -280,6 +158,13 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
       ),
     );
     if (entry == null) return;
+    final suppId = (entry['supplierId'] ?? '').toString().trim();
+    final suppName = (entry['supplierName'] ?? '').toString().trim();
+    final extra = (entry['extra'] is Map)
+        ? Map<String, dynamic>.from(entry['extra'] as Map)
+        : <String, dynamic>{};
+    if (suppId.isNotEmpty) extra['supplier_id'] = suppId;
+    if (suppName.isNotEmpty) extra['supplier_name'] = suppName;
     final ok = await PartnerFinanceService.addQuickProduct(
       name: (entry['name'] ?? '').toString(),
       unit: (entry['unit'] ?? 'পিস').toString(),
@@ -289,9 +174,22 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
       category: (entry['category'] ?? 'নিত্যপণ্য').toString(),
       sku: entry['sku']?.toString(),
       imageAsset: entry['imageAsset']?.toString(),
-      extra: (entry['extra'] as Map?)?.cast<String, dynamic>(),
+      extra: extra,
       minAlertStock: (entry['minAlertStock'] as num?)?.round(),
     );
+    if (ok && (suppId.isNotEmpty || suppName.isNotEmpty)) {
+      final prodName = (entry['name'] ?? '').toString().trim();
+      final created = PartnerFinanceService.products
+          .where((p) => p.name.trim().toLowerCase() == prodName.toLowerCase())
+          .firstOrNull;
+      await SupplierProductStore.setProductSupplier(
+        productId: created?.id,
+        productName: prodName,
+        supplierId: suppId,
+        supplierName: suppName,
+      );
+      await _loadSupplierMaps();
+    }
     if (mounted && ok) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(
@@ -333,11 +231,13 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
     final filtered = PartnerFinanceService.products.where((p) {
       final matchesCat =
           _selectedCategory == 'সব' || p.category == _selectedCategory;
+      final suppName = _supplierNameFor(p).toLowerCase();
       final matchesText =
           _searchQuery.isEmpty ||
           p.name.toLowerCase().contains(qLow) ||
           p.category.toLowerCase().contains(qLow) ||
-          p.sku.toLowerCase().contains(qLow);
+          p.sku.toLowerCase().contains(qLow) ||
+          suppName.contains(qLow);
       if (!matchesCat || !matchesText) return false;
       if (_filter == 'low') return p.isLowStock;
       if (_filter == 'ok') return !p.isLowStock;
@@ -348,7 +248,7 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
       appBar: AppBar(
         title: const Text(
           'পণ্য ও স্টক',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
         actions: [
           IconButton(
@@ -434,7 +334,7 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                                   t.mainVal,
                                   style: TextStyle(
                                     fontSize: 15.5,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w700,
                                     color: _topSummaryTab == t.idx
                                         ? Colors.white
                                         : t.accent,
@@ -472,7 +372,7 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                         onChanged: (v) =>
                             setState(() => _searchQuery = v.trim()),
                         decoration: InputDecoration(
-                          hintText: 'পণ্য খুঁজুন...',
+                          hintText: 'পণ্য বা সাপ্লায়ার খুঁজুন...',
                           prefixIcon: const Icon(
                             Icons.search_rounded,
                             size: 18,
@@ -591,14 +491,14 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                           'ক্রয়: ${PartnerFinanceService.formatTaka(PartnerFinanceService.totalStockValue)}',
                           style: const TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
                           'সম্ভাব্য লাভ: ${PartnerFinanceService.formatTaka(PartnerFinanceService.totalStockSellValue - PartnerFinanceService.totalStockValue)}',
                           style: const TextStyle(
                             fontSize: 11.5,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: PartnerTheme.primaryEmerald,
                           ),
                         ),
@@ -673,51 +573,140 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                               Text(
                                 p.name,
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                   fontSize: 13.5,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: PartnerTheme.primaryBlue.withValues(
-                                    alpha: 0.08,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  p.category,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: PartnerTheme.primaryBlue,
-                                  ),
-                                ),
+                              const SizedBox(height: 3),
+                              Builder(
+                                builder: (_) {
+                                  final sName = _supplierNameFor(p);
+                                  final hasSupp = sName.isNotEmpty;
+                                  return Row(
+                                    children: [
+                                      Icon(
+                                        Icons.local_shipping_outlined,
+                                        size: 12,
+                                        color: hasSupp
+                                            ? PartnerTheme.primaryIndigo
+                                            : mutedCol,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          hasSupp
+                                              ? 'সাপ্লায়ার: $sName'
+                                              : 'সাপ্লায়ার: নির্ধারিত নয়',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: hasSupp
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: hasSupp
+                                                ? PartnerTheme.primaryIndigo
+                                                : mutedCol,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
-                              const SizedBox(height: 5),
-                              Text(
-                                'ক্রয় ${PartnerFinanceService.formatTaka(p.buyPrice)} • বিক্রয় ${PartnerFinanceService.formatTaka(p.sellPrice)}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: mutedCol,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              const SizedBox(height: 7),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'বিক্রয় মূল্য',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: mutedCol,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          PartnerFinanceService.formatTaka(
+                                            p.sellPrice,
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'ক্রয় মূল্য',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: mutedCol,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          PartnerFinanceService.formatTaka(
+                                            p.buyPrice,
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'স্টক',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: mutedCol,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${PartnerFinanceService.toBn(p.stock)} ${p.unit}',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.isLowStock
+                                                ? PartnerTheme.dangerRose
+                                                : null,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                               if (p.sizeStock.isNotEmpty) ...[
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 4),
                                 Text(
                                   formatSizeStock(p),
                                   style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
                                     color: PartnerTheme.primaryBlue,
                                   ),
                                   maxLines: 1,
@@ -727,112 +716,61 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    (p.isLowStock
-                                            ? PartnerTheme.dangerRose
-                                            : PartnerTheme.primaryEmerald)
-                                        .withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color:
-                                      (p.isLowStock
-                                              ? PartnerTheme.dangerRose
-                                              : PartnerTheme.primaryEmerald)
-                                          .withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Text(
-                                'স্টক: ${PartnerFinanceService.toBn(p.stock)} ${p.unit}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: p.isLowStock
-                                      ? PartnerTheme.dangerRose
-                                      : PartnerTheme.primaryEmerald,
-                                ),
-                              ),
+                        PopupMenuButton<String>(
+                          icon: Icon(
+                            Icons.more_vert_rounded,
+                            size: 20,
+                            color: mutedCol,
+                          ),
+                          onSelected: (val) async {
+                            if (val == 'edit') {
+                              _showEditProductPopup(p);
+                            } else if (val == 'plus') {
+                              if (p.sizeStock.isNotEmpty) {
+                                _showEditProductPopup(p);
+                                return;
+                              }
+                              try {
+                                await PartnerFinanceService.updateProduct(
+                                  p,
+                                  buyPrice: p.buyPrice,
+                                  sellPrice: p.sellPrice,
+                                  stock: p.stock + 5,
+                                );
+                              } catch (e) {
+                                ApiService.showNotice(e.toString());
+                              }
+                              if (mounted) setState(() {});
+                            } else if (val == 'minus') {
+                              if (p.sizeStock.isNotEmpty) {
+                                _showEditProductPopup(p);
+                                return;
+                              }
+                              try {
+                                await PartnerFinanceService.updateProduct(
+                                  p,
+                                  buyPrice: p.buyPrice,
+                                  sellPrice: p.sellPrice,
+                                  stock: (p.stock - 1).clamp(0, 999999),
+                                );
+                              } catch (e) {
+                                ApiService.showNotice(e.toString());
+                              }
+                              if (mounted) setState(() {});
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: Text('পণ্য এডিট করুন'),
                             ),
-                            if (_topSummaryTab == 1) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                PartnerFinanceService.formatTaka(
-                                  p.stock * p.buyPrice,
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: PartnerTheme.primaryIndigo,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 6),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                InkWell(
-                                  onTap: () async {
-                                    // Size-wise stock: edit per size,
-                                    // never adjust the total directly.
-                                    if (p.sizeStock.isNotEmpty) {
-                                      _showEditProductPopup(p);
-                                      return;
-                                    }
-                                    try {
-                                      await PartnerFinanceService.updateProduct(
-                                        p,
-                                        buyPrice: p.buyPrice,
-                                        sellPrice: p.sellPrice,
-                                        stock: (p.stock - 1).clamp(0, 999999),
-                                      );
-                                    } catch (e) {
-                                      ApiService.showNotice(e.toString());
-                                    }
-                                    if (mounted) setState(() {});
-                                  },
-                                  child: const Icon(
-                                    Icons.remove_circle_outline_rounded,
-                                    size: 22,
-                                    color: PartnerTheme.dangerRose,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  onTap: () async {
-                                    // Size-wise stock: edit per size,
-                                    // never adjust the total directly.
-                                    if (p.sizeStock.isNotEmpty) {
-                                      _showEditProductPopup(p);
-                                      return;
-                                    }
-                                    try {
-                                      await PartnerFinanceService.updateProduct(
-                                        p,
-                                        buyPrice: p.buyPrice,
-                                        sellPrice: p.sellPrice,
-                                        stock: p.stock + 5,
-                                      );
-                                    } catch (e) {
-                                      ApiService.showNotice(e.toString());
-                                    }
-                                    if (mounted) setState(() {});
-                                  },
-                                  child: const Icon(
-                                    Icons.add_circle_outline_rounded,
-                                    size: 22,
-                                    color: PartnerTheme.primaryEmerald,
-                                  ),
-                                ),
-                              ],
+                            PopupMenuItem(
+                              value: 'plus',
+                              child: Text('স্টক +৫ যোগ করুন'),
+                            ),
+                            PopupMenuItem(
+                              value: 'minus',
+                              child: Text('স্টক -১ কমান'),
                             ),
                           ],
                         ),
@@ -852,7 +790,7 @@ class _BusinessInventoryScreenState extends State<BusinessInventoryScreen> {
         icon: const Icon(Icons.add_rounded),
         label: const Text(
           'নতুন পণ্য',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -927,7 +865,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
       appBar: AppBar(
         title: const Text(
           'পণ্য ট্রান্সফার',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
       ),
       body: Form(
@@ -1105,7 +1043,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                 icon: const Icon(Icons.swap_horiz_rounded, size: 20),
                 label: const Text(
                   'ট্রান্সফার নিশ্চিত করুন',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: PartnerTheme.primaryBlue,
@@ -1160,7 +1098,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   color: active ? PartnerTheme.primaryBlue : Colors.grey,
                 ),
                 overflow: TextOverflow.ellipsis,

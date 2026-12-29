@@ -1,9 +1,155 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/product_image_thumb.dart';
 import 'add_supplier_product_screen.dart';
+
+/// Persists which products belong to each supplier so opening a supplier's
+/// profile/catalog ONLY shows that supplier's own products (never another
+/// supplier's products).
+class SupplierProductStore {
+  static const String _key = 'supplier_product_links_v1';
+  static const String _metaKey = 'product_supplier_meta_v1';
+
+  static Future<Map<String, List<String>>> _loadAll() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key);
+      if (raw != null && raw.isNotEmpty) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        return map.map(
+          (k, v) => MapEntry(
+            k,
+            (v as List<dynamic>).map((e) => '$e').toList(),
+          ),
+        );
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  static Future<Map<String, Map<String, String>>> _loadMeta() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_metaKey);
+      if (raw != null && raw.isNotEmpty) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        return map.map(
+          (k, v) => MapEntry(
+            k,
+            Map<String, String>.from(
+              (v as Map).map((mk, mv) => MapEntry('$mk', '$mv')),
+            ),
+          ),
+        );
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  static Future<void> setProductSupplier({
+    String? productId,
+    String? productName,
+    required String supplierId,
+    required String supplierName,
+  }) async {
+    final sId = supplierId.trim();
+    final sName = supplierName.trim();
+    if (sId.isEmpty && sName.isEmpty) return;
+    final meta = await _loadMeta();
+    final record = {'id': sId, 'name': sName};
+    if (productId != null && productId.trim().isNotEmpty) {
+      meta['id:${productId.trim()}'] = record;
+    }
+    if (productName != null && productName.trim().isNotEmpty) {
+      meta['name:${productName.trim().toLowerCase()}'] = record;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_metaKey, jsonEncode(meta));
+    } catch (_) {}
+    if (sId.isNotEmpty) {
+      await linkProduct(sId, productId: productId, productName: productName);
+    }
+  }
+
+  static Future<Map<String, String>> loadAllProductSuppliers() async {
+    final out = <String, String>{};
+    // 1. Reverse-map from supplier_product_links_v1 using current parties
+    final partyNames = {
+      for (final p in PartnerFinanceService.parties)
+        if (p.type == 'supplier') p.id: p.name,
+    };
+    final allLinks = await _loadAll();
+    allLinks.forEach((suppId, keys) {
+      final name = partyNames[suppId];
+      if (name != null && name.isNotEmpty) {
+        for (final k in keys) {
+          out[k] = name;
+        }
+      }
+    });
+    // 2. Explicit product_supplier_meta_v1 overrides
+    final meta = await _loadMeta();
+    meta.forEach((k, v) {
+      final name = v['name']?.trim() ?? '';
+      if (name.isNotEmpty) {
+        out[k] = name;
+      }
+    });
+    return out;
+  }
+
+  static Future<Map<String, String>> loadAllProductSupplierIds() async {
+    final out = <String, String>{};
+    final allLinks = await _loadAll();
+    allLinks.forEach((suppId, keys) {
+      if (suppId.trim().isNotEmpty) {
+        for (final k in keys) {
+          out[k] = suppId;
+        }
+      }
+    });
+    final meta = await _loadMeta();
+    meta.forEach((k, v) {
+      final id = v['id']?.trim() ?? '';
+      if (id.isNotEmpty) {
+        out[k] = id;
+      }
+    });
+    return out;
+  }
+
+  static Future<Set<String>> loadForSupplier(String supplierId) async {
+    if (supplierId.trim().isEmpty) return {};
+    final all = await _loadAll();
+    return (all[supplierId] ?? const <String>[]).toSet();
+  }
+
+  static Future<void> linkProduct(
+    String supplierId, {
+    String? productId,
+    String? productName,
+  }) async {
+    if (supplierId.trim().isEmpty) return;
+    final all = await _loadAll();
+    final set = (all[supplierId] ?? <String>[]).toSet();
+    if (productId != null && productId.trim().isNotEmpty) {
+      set.add('id:${productId.trim()}');
+    }
+    if (productName != null && productName.trim().isNotEmpty) {
+      set.add('name:${productName.trim().toLowerCase()}');
+    }
+    all[supplierId] = set.toList();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key, jsonEncode(all));
+    } catch (_) {}
+  }
+}
 
 class SupplierCatalogScreen extends StatefulWidget {
   final BusinessParty? supplier;
@@ -23,6 +169,8 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   late final Map<String, Map<String, dynamic>> _cart;
   String _query = '';
+  Set<String> _linkedKeys = {};
+  bool _loadingLinks = true;
 
   @override
   void initState() {
@@ -30,6 +178,46 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
     _cart = {
       for (final e in widget.initialCart.entries) e.key: Map<String, dynamic>.from(e.value),
     };
+    _loadSupplierLinks();
+  }
+
+  Future<void> _loadSupplierLinks() async {
+    final suppId = widget.supplier?.id ?? '';
+    final saved = await SupplierProductStore.loadForSupplier(suppId);
+    if (!mounted) return;
+    setState(() {
+      _linkedKeys = saved;
+      _loadingLinks = false;
+    });
+  }
+
+  bool _belongsToSupplier(BusinessProduct p) {
+    final supp = widget.supplier;
+    if (supp == null || supp.id.trim().isEmpty) return true;
+    final idKey = 'id:${p.id.trim()}';
+    final nameKey = 'name:${p.name.trim().toLowerCase()}';
+    if (_linkedKeys.contains(idKey) || _linkedKeys.contains(nameKey)) {
+      return true;
+    }
+    if (_cart.containsKey(p.id)) return true;
+
+    // Also include products that have past purchase records strictly with THIS supplier
+    final pNameLow = p.name.trim().toLowerCase();
+    for (final t in PartnerFinanceService.transactions) {
+      if (t.partyId != supp.id) continue;
+      if (t.id.startsWith('RET-')) continue;
+      final isPurchase = t.id.startsWith('PUR') ||
+          t.note.contains('ক্রয়') ||
+          t.note.contains('ক্রয়') ||
+          t.note.toLowerCase().contains('purchase');
+      if (!isPurchase) continue;
+      if (pNameLow.isNotEmpty &&
+          (t.note.toLowerCase().contains(pNameLow) ||
+              t.customerName.toLowerCase().contains(pNameLow))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void _adjustProduct(BusinessProduct p, int delta) {
@@ -61,7 +249,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(p.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+        title: Text(p.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -105,12 +293,38 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
 
   Future<void> _addNewSupplierProductDialog() async {
     final entry = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => const AddSupplierProductScreen()),
+      MaterialPageRoute(
+        builder: (_) => AddSupplierProductScreen(
+          initialSupplierId: widget.supplier?.id,
+          initialSupplierName: widget.supplier?.name,
+        ),
+      ),
     );
     if (entry == null) return;
+    final prodId = '${entry['id'] ?? ''}'.trim();
+    final prodName = '${entry['name'] ?? ''}'.trim();
+    final suppId = '${entry['supplierId'] ?? widget.supplier?.id ?? ''}'.trim();
+    final suppName =
+        '${entry['supplierName'] ?? widget.supplier?.name ?? ''}'.trim();
+    if (suppId.isNotEmpty || suppName.isNotEmpty) {
+      await SupplierProductStore.setProductSupplier(
+        productId: prodId,
+        productName: prodName,
+        supplierId: suppId,
+        supplierName: suppName,
+      );
+      final updated = await SupplierProductStore.loadForSupplier(
+        widget.supplier?.id ?? suppId,
+      );
+      if (mounted) {
+        _linkedKeys = updated;
+      }
+    }
     final key = entry['key'] as String? ??
-        'new_${DateTime.now().millisecondsSinceEpoch}';
-    setState(() => _cart[key] = entry);
+        (prodId.isNotEmpty ? prodId : 'new_${DateTime.now().millisecondsSinceEpoch}');
+    if (mounted) {
+      setState(() => _cart[key] = entry);
+    }
   }
 
   @override
@@ -122,6 +336,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
 
     final qLow = _query.toLowerCase();
     final items = PartnerFinanceService.products.where((p) {
+      if (!_belongsToSupplier(p)) return false;
       if (qLow.isEmpty) return true;
       return p.name.toLowerCase().contains(qLow) ||
           p.category.toLowerCase().contains(qLow) ||
@@ -138,7 +353,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
       appBar: AppBar(
         title: Text(
           widget.supplier?.name ?? 'সাপ্লায়ার পণ্য ক্যাটালগ',
-          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
@@ -147,7 +362,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
             child: TextButton.icon(
               onPressed: _addNewSupplierProductDialog,
               icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
-              label: const Text('নতুন পণ্য', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              label: const Text('নতুন পণ্য', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
               style: TextButton.styleFrom(
                 backgroundColor: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -185,7 +400,60 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
             ),
           ),
           Expanded(
-            child: ListView.separated(
+            child: _loadingLinks
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.inventory_2_outlined,
+                                size: 48,
+                                color: mutedCol.withValues(alpha: 0.6),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                widget.supplier != null
+                                    ? '${widget.supplier!.name}-এর কোনো পণ্য এখনো যুক্ত নেই'
+                                    : 'কোনো পণ্য পাওয়া যায়নি',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'এই সাপ্লায়ারের জন্য নতুন পণ্য যুক্ত করতে নিচের বাটনে ট্যাপ করুন',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12, color: mutedCol),
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                onPressed: _addNewSupplierProductDialog,
+                                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                                label: const Text(
+                                  'নতুন পণ্য যুক্ত করুন',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: PartnerTheme.primaryBlue,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 18, vertical: 11),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
               physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
               itemCount: items.length,
@@ -239,7 +507,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
                             children: [
                               Text(
                                 p.name,
-                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -274,7 +542,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
                               const SizedBox(height: 5),
                               Text(
                                 '${PartnerFinanceService.formatTaka(rate)} / ${p.unit}',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: PartnerTheme.primaryBlue),
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PartnerTheme.primaryBlue),
                               ),
                             ],
                           ),
@@ -291,7 +559,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
-                            child: const Text('+ কার্ট', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                            child: const Text('+ কার্ট', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                           )
                         else
                           Container(
@@ -311,7 +579,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
                                   padding: const EdgeInsets.symmetric(horizontal: 8),
                                   child: Text(
                                     PartnerFinanceService.toBn(qty),
-                                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: PartnerTheme.primaryBlue),
+                                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PartnerTheme.primaryBlue),
                                   ),
                                 ),
                                 InkWell(
@@ -342,7 +610,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('${PartnerFinanceService.toBn(_cart.length)}টি আইটেম (${PartnerFinanceService.toBn(totalCount)} পিস)', style: TextStyle(fontSize: 11, color: mutedCol)),
-                      Text(PartnerFinanceService.formatTaka(totalCost), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      Text(PartnerFinanceService.formatTaka(totalCost), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     ],
                   ),
                 ),
@@ -352,7 +620,7 @@ class _SupplierCatalogScreenState extends State<SupplierCatalogScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('কার্ট নিয়ে ফিরুন ✓', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  child: const Text('কার্ট নিয়ে ফিরুন ✓', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ],
             ),

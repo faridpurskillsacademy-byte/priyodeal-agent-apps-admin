@@ -144,6 +144,8 @@ class BusinessProduct {
   final String barcode;
   final String imageUrl;
   final String categoryId;
+  final String supplierId;
+  final String supplierName;
 
   /// Per-size stock for garments, e.g. {'M': 10, 'L': 5, 'XL': 0}.
   /// Empty when the product has no size-wise stock.
@@ -173,6 +175,8 @@ class BusinessProduct {
     this.barcode = '',
     this.imageUrl = '',
     this.categoryId = '',
+    this.supplierId = '',
+    this.supplierName = '',
     this.sizeStock = const {},
   });
 
@@ -449,12 +453,18 @@ class ShopOutlet {
   final String name;
   final String location;
   double salesTotal;
+  final int? categoryId;
+  final String categoryName;
+  final String phone;
 
   ShopOutlet({
     required this.id,
     required this.name,
     required this.location,
     required this.salesTotal,
+    this.categoryId,
+    this.categoryName = '',
+    this.phone = '',
   });
 }
 

@@ -89,10 +89,10 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
     final activeInvs = invs.where((i) => !i.isCancelled).toList();
     final flowTxs = txs.where(PartnerFinanceService.countsAsFlow).toList();
     final incomeTxs = flowTxs
-        .where((t) => t.type == TransactionType.cashIn)
+        .where(PartnerFinanceService.isStrictIncome)
         .toList();
     final expenseTxs = flowTxs
-        .where((t) => t.type == TransactionType.dueOut)
+        .where(PartnerFinanceService.isStrictExpense)
         .toList();
     final currentAccounts = PartnerFinanceService.accounts
         .map((a) => _AccountRow(name: a.name, balance: a.balance))
@@ -222,16 +222,16 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
           59,
           59,
         );
-        if (t.timestamp.isBefore(start) || t.timestamp.isAfter(end))
+        if (t.timestamp.isBefore(start) || t.timestamp.isAfter(end)) {
           return false;
+        }
       }
-      if (_activeView == 'income') return t.type == TransactionType.cashIn;
-      if (_activeView == 'expense') return t.type != TransactionType.cashIn;
-      if (_activeView == 'sales') {
-        return (t.type == TransactionType.cashIn &&
-                !t.customerName.contains('আদায়')) ||
-            (t.id.startsWith('CRD-') && !t.note.contains('সাপ্লায়ার'));
-      }
+      if (_activeView == 'income')
+        return PartnerFinanceService.isStrictIncome(t);
+      if (_activeView == 'expense')
+        return PartnerFinanceService.isStrictExpense(t);
+      if (_activeView == 'sales')
+        return PartnerFinanceService.isStrictSaleTransaction(t);
       return true;
     }).toList();
 
@@ -239,7 +239,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
       appBar: AppBar(
         title: Text(
           _appBarTitle(),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         actions: [
           Padding(
@@ -267,7 +267,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                 'রিপোর্ট',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   color: PartnerTheme.primaryIndigo,
                 ),
               ),
@@ -328,7 +328,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                             item.$2,
                             style: TextStyle(
                               fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                               color: _activeView == item.$1
                                   ? Colors.white
                                   : (isDark
@@ -374,7 +374,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                         'আজ',
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           color: _periodMode == 'today' ? Colors.white : null,
                         ),
                       ),
@@ -410,7 +410,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                         'এই মাস',
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           color: _periodMode == 'month' ? Colors.white : null,
                         ),
                       ),
@@ -457,7 +457,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                                   : 'তারিখ ফিল্টার',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                                 color: _periodMode == 'custom'
                                     ? Colors.white
                                     : null,
@@ -493,7 +493,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                       const Text(
                         'আয়ের খাতভিত্তিক হিসাব (বিক্রি ও বাকি ভিন্ন)',
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           fontSize: 13,
                         ),
                       ),
@@ -543,7 +543,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                       const Text(
                         'মোট বিক্রি বিভাজন',
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           fontSize: 13,
                         ),
                       ),
@@ -595,7 +595,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                       const Text(
                         'ব্যয় ও ক্রয় বিবরণী',
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           fontSize: 13,
                         ),
                       ),
@@ -664,7 +664,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                                 PartnerFinanceService.formatTaka(snap.income),
                                 style: const TextStyle(
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                               const Text(
@@ -703,7 +703,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                                 PartnerFinanceService.formatTaka(snap.sales),
                                 style: const TextStyle(
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                               Text(
@@ -742,7 +742,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                                 PartnerFinanceService.formatTaka(snap.expenses),
                                 style: const TextStyle(
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                               const Text(
@@ -775,7 +775,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                           const Text(
                             'অ্যাকাউন্ট ব্যালেন্স বিবরণী',
                             style: TextStyle(
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                               fontSize: 13,
                             ),
                           ),
@@ -809,7 +809,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                                 PartnerFinanceService.formatTaka(acc.balance),
                                 style: const TextStyle(
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ],
@@ -835,7 +835,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                               'সর্বমোট অ্যাকাউন্ট ব্যালেন্স',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: PartnerTheme.primaryBlue,
                               ),
                             ),
@@ -845,7 +845,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                               ),
                               style: const TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: PartnerTheme.primaryBlue,
                               ),
                             ),
@@ -868,7 +868,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                       const Text(
                         'ভ্যাট, ট্যাক্স ও মালিকের উত্তোলন (ERP)',
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           fontSize: 13,
                         ),
                       ),
@@ -949,7 +949,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                               'সর্বমোট নিট ERP ও কর হিসাব',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: PartnerTheme.primaryIndigo,
                               ),
                             ),
@@ -957,7 +957,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                               PartnerFinanceService.formatTaka(netErpBalance),
                               style: const TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: PartnerTheme.primaryIndigo,
                               ),
                             ),
@@ -994,7 +994,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                             'ব্যবসার সর্বমোট সমন্বিত স্থিতি',
                             style: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: Color(0xFF065F46),
                             ),
                           ),
@@ -1013,7 +1013,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                       PartnerFinanceService.formatTaka(grandBusinessWorth),
                       style: const TextStyle(
                         fontSize: 17,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: PartnerTheme.primaryEmerald,
                       ),
                     ),
@@ -1057,7 +1057,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
             PartnerFinanceService.formatTaka(amount),
             style: const TextStyle(
               fontSize: 26,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: Colors.white,
             ),
           ),
@@ -1120,7 +1120,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
     return [
       Text(
         'সাম্প্রতিক লেনদেন (${PartnerFinanceService.toBn(list.length)})',
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: 8),
       ...list
@@ -1145,7 +1145,7 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
                   '${isPositive ? '+' : '-'}${PartnerFinanceService.formatTaka(t.amount)}',
                   style: TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: col,
                   ),
                 ),
@@ -1170,14 +1170,14 @@ class _FinancialStatementScreenState extends State<FinancialStatementScreen> {
             title,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: boldLabel ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: boldLabel ? FontWeight.w600 : FontWeight.w600,
             ),
           ),
           Text(
             val,
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               color: col,
             ),
           ),
@@ -1286,19 +1286,26 @@ class _ProfitLossChartReportPageState
       if (isExcel) {
         await ReportExport.shareExcel(
           title: 'লাভ-লোকসান রিপোর্ট (${widget.periodLabel})',
-          headers: const ['খাত', 'পরিমাণ (৳)'], rows: rows,
-          filePrefix: 'priyodeal-profit-loss');
+          headers: const ['খাত', 'পরিমাণ (৳)'],
+          rows: rows,
+          filePrefix: 'priyodeal-profit-loss',
+        );
       } else {
         await ReportExport.sharePdf(
           title: 'লাভ-লোকসান রিপোর্ট (${widget.periodLabel})',
-          headers: const ['খাত', 'পরিমাণ (৳)'], rows: rows,
-          filePrefix: 'priyodeal-profit-loss');
+          headers: const ['খাত', 'পরিমাণ (৳)'],
+          rows: rows,
+          filePrefix: 'priyodeal-profit-loss',
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('ফাইল তৈরি করা যায়নি: $e'),
-        backgroundColor: PartnerTheme.dangerRose));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('ফাইল তৈরি করা যায়নি: $e'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
     }
   }
 
@@ -1337,7 +1344,7 @@ class _ProfitLossChartReportPageState
       appBar: AppBar(
         title: Text(
           'লাভ-লোকসান রিপোর্ট (${widget.periodLabel})',
-          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
         ),
         actions: [
           IconButton(
@@ -1423,7 +1430,7 @@ class _ProfitLossChartReportPageState
                         'আর্থিক চার্ট বিশ্লেষণ',
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       Container(
@@ -1441,7 +1448,7 @@ class _ProfitLossChartReportPageState
                           widget.periodLabel,
                           style: const TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             color: PartnerTheme.primaryIndigo,
                           ),
                         ),
@@ -1465,7 +1472,7 @@ class _ProfitLossChartReportPageState
                                   PartnerFinanceService.formatTaka(b.val),
                                   style: TextStyle(
                                     fontSize: 9.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w600,
                                     color: b.color,
                                   ),
                                   maxLines: 1,
@@ -1511,7 +1518,7 @@ class _ProfitLossChartReportPageState
               'লেনদেনের তালিকা (${PartnerFinanceService.toBn(filtered.length)}টি)',
               style: const TextStyle(
                 fontSize: 13.5,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 8),
@@ -1549,7 +1556,7 @@ class _ProfitLossChartReportPageState
                       '${isPos ? '+' : '-'}${PartnerFinanceService.formatTaka(t.amount)}',
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: isPos
                             ? PartnerTheme.primaryEmerald
                             : PartnerTheme.dangerRose,

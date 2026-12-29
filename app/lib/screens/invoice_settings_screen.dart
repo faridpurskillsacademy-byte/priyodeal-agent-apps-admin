@@ -220,7 +220,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
         centerTitle: true,
         title: const Text(
           'ইনভয়েস সেটআপ',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         actions: [
           IconButton(
@@ -269,7 +269,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                     'প্রিভিউ',
                                     style: TextStyle(
                                       fontSize: 14,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.w700,
                                       color: _navyPrimary,
                                     ),
                                   ),
@@ -319,7 +319,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                               'ইনভয়েস',
                                               style: TextStyle(
                                                 fontSize: 16,
-                                                fontWeight: FontWeight.w900,
+                                                fontWeight: FontWeight.w700,
                                                 color: _navyPrimary,
                                               ),
                                             ),
@@ -340,7 +340,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                         shopName,
                                         style: const TextStyle(
                                           fontSize: 13.5,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w700,
                                           color: Color(0xFF0F172A),
                                         ),
                                       ),
@@ -424,7 +424,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                               'পণ্য (Item)',
                                               style: TextStyle(
                                                 fontSize: 9.5,
-                                                fontWeight: FontWeight.w800,
+                                                fontWeight: FontWeight.w600,
                                                 color: Color(0xFF0F172A),
                                               ),
                                             ),
@@ -435,7 +435,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                               'পরিমাণ',
                                               style: TextStyle(
                                                 fontSize: 9.5,
-                                                fontWeight: FontWeight.w800,
+                                                fontWeight: FontWeight.w600,
                                                 color: Color(0xFF0F172A),
                                               ),
                                             ),
@@ -446,7 +446,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                               'মূল্য',
                                               style: TextStyle(
                                                 fontSize: 9.5,
-                                                fontWeight: FontWeight.w800,
+                                                fontWeight: FontWeight.w600,
                                                 color: Color(0xFF0F172A),
                                               ),
                                             ),
@@ -458,7 +458,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                               textAlign: TextAlign.right,
                                               style: TextStyle(
                                                 fontSize: 9.5,
-                                                fontWeight: FontWeight.w800,
+                                                fontWeight: FontWeight.w600,
                                                 color: Color(0xFF0F172A),
                                               ),
                                             ),
@@ -503,7 +503,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                           'সর্বমোট: ৳ ২,৫০০',
                                           style: TextStyle(
                                             fontSize: 12,
-                                            fontWeight: FontWeight.w900,
+                                            fontWeight: FontWeight.w700,
                                             color: _navyPrimary,
                                           ),
                                         ),
@@ -551,7 +551,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                         'ডিসপ্লে সেটিংস',
                                         style: TextStyle(
                                           fontSize: 14.5,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                     ],
@@ -642,7 +642,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                                 'দোকানের তথ্য এডিট করুন',
                                 style: TextStyle(
                                   fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(height: 10),
@@ -754,7 +754,7 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
                       'সেটআপ সংরক্ষণ করুন',
                       style: TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),

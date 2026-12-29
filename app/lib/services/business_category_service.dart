@@ -142,6 +142,8 @@ class BusinessCategoryService {
     'reports',
   };
 
+  static List<BusinessCategory> cached = const [];
+
   /// GET business-categories (public, no auth). Accepts a bare list
   /// `[{...}]` or a wrapped `{data: [...]}` / `{business_categories: [...]}`.
   static Future<List<BusinessCategory>> fetch() async {
@@ -153,6 +155,7 @@ class BusinessCategoryService {
     if (categories.isEmpty) {
       throw ApiException('No business categories available.');
     }
+    cached = categories;
     return categories;
   }
 

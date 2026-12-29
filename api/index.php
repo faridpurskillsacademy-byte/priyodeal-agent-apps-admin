@@ -1929,7 +1929,7 @@ try {
 
 
   /* ---------------- Super Admin sync (admin <-> APK, same MySQL) ---------------- */
-  if (in_array($route, ['banners','coupons','faqs','pages','properties','tour-packages','bookings','bookings/create','referrals/me','commissions/me','support','support/create','reviews','reviews/create'], true)) {
+  if (in_array($route, ['banners','coupons','faqs','pages','properties','tour-packages','bookings','bookings/create','referrals/me','commissions/me','support','support/create','reviews','reviews/create','notifications','partner-applications'], true)) {
     require_once dirname(__DIR__).'/includes/super.php';
     pd_super_schema($pdo);
     require_once dirname(__DIR__).'/includes/p0.php'; pd_p0_schema($pdo);
@@ -1987,6 +1987,36 @@ try {
           max(1,min(5,(int)($in['rating'] ?? 5))),alias_str($in,['review','message'])]);
       out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'message'=>'Review submitted'], 201);
     }
+    if ($route === 'notifications' && $method === 'GET') {
+      $a = agent_auth();
+      $target = (($a['account_type']??'')==='personal') ? 'users' : 'merchants';
+      $st = $pdo->prepare("SELECT id,title,message,channel,target,created_at FROM notifications WHERE status='sent' AND target IN ('all',?) ORDER BY id DESC LIMIT 100");
+      $st->execute([$target]);
+      $items = $st->fetchAll();
+      out(['ok'=>true,'notifications'=>$items,'data'=>$items,'items'=>$items]);
+    }
+    if ($route === 'partner-applications' && $method === 'POST') {
+      $a = agent_auth();
+      $pdo->exec("CREATE TABLE IF NOT EXISTS partner_applications(id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        agent_id INT UNSIGNED NULL, business_name VARCHAR(190) NULL, business_type VARCHAR(120) NULL,
+        owner_name VARCHAR(160) NULL, phone_1 VARCHAR(40) NULL, phone_2 VARCHAR(40) NULL, email VARCHAR(160) NULL,
+        division VARCHAR(80) NULL, district VARCHAR(80) NULL, upazila VARCHAR(80) NULL, address TEXT NULL,
+        website VARCHAR(190) NULL, bank_account VARCHAR(120) NULL, merchant_number VARCHAR(80) NULL,
+        trade_license_no VARCHAR(80) NULL, tin_number VARCHAR(80) NULL, bin_number VARCHAR(80) NULL,
+        description TEXT NULL, payload JSON NULL,
+        status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+      $biz = alias_str($in,['business_name']); if (!$biz) fail('business_name required');
+      $pdo->prepare("INSERT INTO partner_applications(agent_id,business_name,business_type,owner_name,phone_1,phone_2,email,division,district,upazila,address,website,bank_account,merchant_number,trade_license_no,tin_number,bin_number,description,payload) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        ->execute([$a['id'],$biz,alias_str($in,['business_type']),alias_str($in,['owner_name']),
+          alias_str($in,['phone_1','phone']),alias_str($in,['phone_2']),alias_str($in,['email']),
+          alias_str($in,['division']),alias_str($in,['district']),alias_str($in,['upazila']),
+          alias_str($in,['address']),alias_str($in,['website']),alias_str($in,['bank_account']),
+          alias_str($in,['merchant_number']),alias_str($in,['trade_license_no']),alias_str($in,['tin_number']),
+          alias_str($in,['bin_number']),alias_str($in,['description']),
+          json_encode($in, JSON_UNESCAPED_UNICODE)]);
+      out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'status'=>'pending','message'=>'Partner application submitted'], 201);
+    }
   }
 
   out(['ok'=>false,'error'=>'Route not found','routes'=>[
@@ -1999,7 +2029,7 @@ try {
     'cashbook','cashbook/update','cashbook/delete',
     'parties','parties/update','parties/delete','parties/payment','parties/credit',
     'returns','accounts','accounts/update','accounts/delete','invoice-settings',
-    'banners','coupons','faqs','pages','properties','tour-packages','bookings','referrals/me','commissions/me','support','reviews',
+    'banners','coupons','faqs','pages','properties','tour-packages','bookings','referrals/me','commissions/me','support','reviews','notifications','partner-applications',
   ]], 404);
 } catch (ApiException $ex) {
   if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

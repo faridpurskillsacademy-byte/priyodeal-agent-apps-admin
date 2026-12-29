@@ -91,7 +91,7 @@ class AllModulesScreen extends StatelessWidget {
                             : 'PriyoDeal Merchant ERP',
                         style: TextStyle(
                           color: Colors.white,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           fontSize: 15,
                         ),
                       ),
@@ -329,7 +329,7 @@ class AllModulesScreen extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         title,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: col),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: col),
       ),
     );
   }

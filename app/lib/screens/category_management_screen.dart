@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/auth_service.dart';
 import '../services/finance_service.dart';
 import '../theme/app_theme.dart';
 
@@ -54,11 +55,13 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
   late final TabController _tabController;
   bool _loading = true;
   bool _busy = false;
+  late final bool _isPersonal;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _isPersonal = AuthService.isPersonalAccount;
+    _tabController = TabController(length: _isPersonal ? 2 : 4, vsync: this);
     _tabController.addListener(() {
       if (mounted) setState(() {});
     });
@@ -76,26 +79,50 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _addCategoryDialog(bool isExpense) async {
+  String get _activeCategoryType {
+    if (_isPersonal) {
+      return _tabController.index == 0 ? 'expense' : 'income';
+    }
+    switch (_tabController.index) {
+      case 0:
+        return 'product';
+      case 1:
+        return 'supplier';
+      case 2:
+        return 'expense';
+      default:
+        return 'income';
+    }
+  }
+
+  Future<void> _addCategoryDialog(String catType) async {
     final ctrl = TextEditingController();
+    final dialogTitle = switch (catType) {
+      'product' => 'নতুন পণ্যের ক্যাটাগরি যোগ করুন',
+      'supplier' => 'নতুন সাপ্লায়ার ক্যাটাগরি যোগ করুন',
+      'expense' => 'নতুন খরচের ক্যাটাগরি যোগ করুন',
+      _ => 'নতুন আয়ের ক্যাটাগরি যোগ করুন',
+    };
+    final hint = switch (catType) {
+      'product' => 'যেমন: চাল, তেল, কসমেটিকস, গার্মেন্টস',
+      'supplier' => 'যেমন: গার্মেন্টস, মুদি পাইকারি, ইলেকট্রনিক্স',
+      'expense' => 'যেমন: জেনারেটর তেল, চা-নাস্তা',
+      _ => 'যেমন: ডেলিভারি আয়, সার্ভিস ফি',
+    };
     final created = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text(
-          isExpense
-              ? 'নতুন ব্যয়ের ক্যাটাগরি যোগ করুন'
-              : 'নতুন আয়ের ক্যাটাগরি যোগ করুন',
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          dialogTitle,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           decoration: InputDecoration(
             labelText: 'ক্যাটাগরির নাম',
-            hintText: isExpense
-                ? 'যেমন: জেনারেটর তেল, চা-নাস্তা'
-                : 'যেমন: ডেলিভারি আয়, সার্ভিস ফি',
+            hintText: hint,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             isDense: true,
           ),
@@ -120,7 +147,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
       setState(() => _busy = true);
       final ok = await PartnerFinanceService.addCategory(
         created,
-        type: isExpense ? 'expense' : 'income',
+        type: catType,
       );
       if (mounted) setState(() => _busy = false);
       if (ok && mounted) setState(() {});
@@ -129,7 +156,7 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isExpenseTab = _tabController.index == 1;
+    final activeType = _activeCategoryType;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
     final borderCol = isDark
@@ -137,73 +164,135 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
         : const Color(0xFFE6EBF4);
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
+    final fabColor = switch (activeType) {
+      'product' => const Color(0xFF0284C7),
+      'supplier' => PartnerTheme.primaryBlue,
+      'expense' => PartnerTheme.dangerRose,
+      _ => PartnerTheme.primaryEmerald,
+    };
+    final fabLabel = switch (activeType) {
+      'product' => 'নতুন পণ্যের ক্যাটাগরি',
+      'supplier' => 'নতুন সাপ্লায়ার ক্যাটাগরি',
+      'expense' => 'নতুন খরচ ক্যাটাগরি',
+      _ => 'নতুন আয় ক্যাটাগরি',
+    };
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'ক্যাটাগরি ম্যানেজমেন্ট',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          'ক্যাটাগরি ম্যানেজ',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
         ),
         bottom: TabBar(
           controller: _tabController,
           labelStyle: const TextStyle(
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
             fontSize: 13,
           ),
-          tabs: const [
-            Tab(text: 'আয়ের ক্যাটাগরি'),
-            Tab(text: 'ব্যয়ের ক্যাটাগরি'),
-          ],
+          tabs: _isPersonal
+              ? const [
+                  Tab(text: 'খরচ'),
+                  Tab(text: 'আয়'),
+                ]
+              : const [
+                  Tab(text: 'পণ্য'),
+                  Tab(text: 'সাপ্লায়ার'),
+                  Tab(text: 'খরচ'),
+                  Tab(text: 'আয়'),
+                ],
         ),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : TabBarView(
               controller: _tabController,
-              children: [
-                _buildList(
-                  isExpense: false,
-                  cardBg: cardBg,
-                  borderCol: borderCol,
-                  mutedCol: mutedCol,
-                ),
-                _buildList(
-                  isExpense: true,
-                  cardBg: cardBg,
-                  borderCol: borderCol,
-                  mutedCol: mutedCol,
-                ),
-              ],
+              children: _isPersonal
+                  ? [
+                      _buildList(
+                        catType: 'expense',
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                      ),
+                      _buildList(
+                        catType: 'income',
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                      ),
+                    ]
+                  : [
+                      _buildList(
+                        catType: 'product',
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                      ),
+                      _buildList(
+                        catType: 'supplier',
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                      ),
+                      _buildList(
+                        catType: 'expense',
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                      ),
+                      _buildList(
+                        catType: 'income',
+                        cardBg: cardBg,
+                        borderCol: borderCol,
+                        mutedCol: mutedCol,
+                      ),
+                    ],
             ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addCategoryDialog(isExpenseTab),
-        backgroundColor: isExpenseTab
-            ? PartnerTheme.dangerRose
-            : PartnerTheme.primaryEmerald,
+        onPressed: () => _addCategoryDialog(activeType),
+        backgroundColor: fabColor,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: Text(
-          isExpenseTab ? 'নতুন ব্যয় ক্যাটাগরি' : 'নতুন আয় ক্যাটাগরি',
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          fabLabel,
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
     );
   }
 
   Widget _buildList({
-    required bool isExpense,
+    required String catType,
     required Color cardBg,
     required Color borderCol,
     required Color mutedCol,
   }) {
-    final records = PartnerFinanceService.categoriesOfType(
-      isExpense ? 'expense' : 'income',
-    );
-    final accent = isExpense
-        ? PartnerTheme.dangerRose
-        : PartnerTheme.primaryEmerald;
+    final records = PartnerFinanceService.categoriesOfType(catType);
+    final accent = switch (catType) {
+      'product' => const Color(0xFF0284C7),
+      'supplier' => PartnerTheme.primaryBlue,
+      'expense' => PartnerTheme.dangerRose,
+      _ => PartnerTheme.primaryEmerald,
+    };
     final activeCount = records
         .where(PartnerFinanceService.categoryIsActive)
         .length;
+    final bannerIcon = switch (catType) {
+      'product' => Icons.inventory_2_outlined,
+      'supplier' => Icons.local_shipping_outlined,
+      'expense' => Icons.receipt_long_rounded,
+      _ => Icons.trending_up_rounded,
+    };
+    final bannerText = switch (catType) {
+      'product' =>
+        'চালু থাকা পণ্যের ক্যাটাগরিগুলো POS ও স্টকে সরাসরি দেখা যাবে ($activeCount/${records.length})',
+      'supplier' =>
+        'চালু থাকা সাপ্লায়ার ক্যাটাগরিগুলো সাপ্লায়ার ও পণ্য ক্রয়ে পাওয়া যাবে ($activeCount/${records.length})',
+      'expense' =>
+        'চালু থাকা ক্যাটাগরিগুলো খরচ যোগ করার সময় সরাসরি দেখা যাবে ($activeCount/${records.length})',
+      _ =>
+        'চালু থাকা আয়ের ক্যাটাগরিগুলো হিসাব ও রিপোর্টে পাওয়া যাবে ($activeCount/${records.length})',
+    };
 
     return Column(
       children: [
@@ -219,18 +308,14 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
           child: Row(
             children: [
               Icon(
-                isExpense
-                    ? Icons.receipt_long_rounded
-                    : Icons.trending_up_rounded,
+                bannerIcon,
                 size: 18,
                 color: accent,
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  isExpense
-                      ? 'চালু থাকা ক্যাটাগরিগুলো খরচ যোগ করার সময় সরাসরি দেখা যাবে ($activeCount/${records.length})'
-                      : 'চালু থাকা আয়ের ক্যাটাগরিগুলো হিসাব ও রিপোর্টে পাওয়া যাবে ($activeCount/${records.length})',
+                  bannerText,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -267,15 +352,29 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
                   type: MaterialType.transparency,
                   child: ListTile(
                     dense: true,
+                    onTap: _busy
+                        ? null
+                        : () async {
+                            setState(() => _busy = true);
+                            await PartnerFinanceService.updateCategory(
+                              id,
+                              isActive: !enabled,
+                              type: catType,
+                            );
+                            if (mounted) setState(() => _busy = false);
+                          },
                     leading: CircleAvatar(
                       radius: 17,
                       backgroundColor: (enabled ? accent : mutedCol).withValues(
                         alpha: 0.12,
                       ),
                       child: Icon(
-                        isExpense
-                            ? Icons.remove_circle_outline_rounded
-                            : Icons.add_circle_outline_rounded,
+                        switch (catType) {
+                          'product' => Icons.inventory_2_outlined,
+                          'supplier' => Icons.local_shipping_outlined,
+                          'expense' => Icons.remove_circle_outline_rounded,
+                          _ => Icons.add_circle_outline_rounded,
+                        },
                         size: 18,
                         color: enabled ? accent : mutedCol,
                       ),
@@ -284,17 +383,35 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
                       name,
                       style: TextStyle(
                         fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                         color: enabled ? null : mutedCol,
                         decoration: enabled ? null : TextDecoration.lineThrough,
                       ),
                     ),
-                    subtitle: Text(
-                      enabled ? 'চালু আছে' : 'বন্ধ আছে',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: enabled ? accent : mutedCol,
-                      ),
+                    subtitle: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(top: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (enabled ? accent : mutedCol)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            enabled ? 'Active (চালু)' : 'Inactive (বন্ধ)',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: enabled ? accent : mutedCol,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -327,15 +444,12 @@ class _CategoryManagementScreenState extends State<CategoryManagementScreen>
                               ? null
                               : (v) async {
                                   setState(() => _busy = true);
-                                  final ok =
-                                      await PartnerFinanceService.updateCategory(
-                                        id,
-                                        isActive: v,
-                                      );
-                                  if (mounted) {
-                                    setState(() => _busy = false);
-                                    if (ok) setState(() {});
-                                  }
+                                  await PartnerFinanceService.updateCategory(
+                                    id,
+                                    isActive: v,
+                                    type: catType,
+                                  );
+                                  if (mounted) setState(() => _busy = false);
                                 },
                         ),
                       ],

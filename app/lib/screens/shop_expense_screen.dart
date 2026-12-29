@@ -139,7 +139,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                 Row(
                   children: [
                     const Expanded(
-                      child: Text('খরচের ক্যাটাগরি নির্বাচন', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900)),
+                      child: Text('খরচের ক্যাটাগরি নির্বাচন', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
                     ),
                     ElevatedButton.icon(
                       onPressed: () async {
@@ -150,7 +150,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                         }
                       },
                       icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('নতুন খাত', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                      label: const Text('নতুন খাত', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF1D438A),
                         foregroundColor: Colors.white,
@@ -204,7 +204,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                                   cat,
                                   style: TextStyle(
                                     fontSize: 13.5,
-                                    fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                                    fontWeight: sel ? FontWeight.w600 : FontWeight.w600,
                                     color: sel ? const Color(0xFF1D438A) : null,
                                   ),
                                 ),
@@ -231,7 +231,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('নতুন খরচের খাত', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        title: const Text('নতুন খরচের খাত', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -320,7 +320,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                     Expanded(
                       child: Text(
                         isBank ? 'ব্যাংক অ্যাকাউন্ট\nনির্বাচন করুন' : 'মোবাইল ব্যাংকিং\nনির্বাচন করুন',
-                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, height: 1.2),
+                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.2),
                       ),
                     ),
                     ElevatedButton.icon(
@@ -333,7 +333,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                       icon: const Icon(Icons.add_rounded, size: 16),
                       label: Text(
                         isBank ? 'ব্যাংক যোগ করুন' : 'অ্যাকাউন্ট যোগ করুন',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF28559A),
@@ -389,14 +389,14 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                           const SizedBox(width: 6),
                           Text(
                             '${isBank ? 'ব্যাংক' : 'মোবাইল ব্যাংকিং'}: ${PartnerFinanceService.toBn(allTypeAccounts.length)}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF28559A)),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF28559A)),
                           ),
                         ],
                       ),
                     ),
                     Text(
                       'মোট: ${PartnerFinanceService.formatTaka(totalBal)}',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -456,7 +456,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                                     children: [
                                       Text(
                                         'অ্যাকাউন্ট নং: $accNo',
-                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       const SizedBox(height: 2),
@@ -481,7 +481,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                                       PartnerFinanceService.formatTaka(acc.balance),
                                       style: const TextStyle(
                                         fontSize: 14,
-                                        fontWeight: FontWeight.w900,
+                                        fontWeight: FontWeight.w700,
                                         color: Color(0xFF16A34A),
                                       ),
                                     ),
@@ -572,7 +572,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
       appBar: AppBar(
         backgroundColor: cardBg,
         elevation: 0,
-        title: const Text('খরচ যোগ করুন', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+        title: const Text('খরচ যোগ করুন', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
             icon: const Icon(Icons.history_rounded),
@@ -608,7 +608,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                           children: [
                             const Row(
                               children: [
-                                Text('পরিমাণ', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                                Text('পরিমাণ', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                                 Text(' *', style: TextStyle(color: PartnerTheme.dangerRose, fontWeight: FontWeight.bold)),
                               ],
                             ),
@@ -628,7 +628,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                                     const SizedBox(width: 6),
                                     Text(
                                       _formatDate(_selectedDate),
-                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF1D438A)),
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1D438A)),
                                     ),
                                   ],
                                 ),
@@ -646,14 +646,14 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Text('৳ ', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+                              const Text('৳ ', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
                               IntrinsicWidth(
                                 child: TextField(
                                   controller: _amtCtrl,
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                   textAlign: TextAlign.center,
                                   onChanged: (_) => setState(() {}),
-                                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900),
+                                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
                                   decoration: const InputDecoration(
                                     hintText: '0',
                                     border: InputBorder.none,
@@ -673,7 +673,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                   // 2. Category Picker Tile
                   const Row(
                     children: [
-                      Text('ক্যাটাগরি', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                      Text('ক্যাটাগরি', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       Text(' *', style: TextStyle(color: PartnerTheme.dangerRose, fontWeight: FontWeight.bold)),
                     ],
                   ),
@@ -709,7 +709,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                   // 3. Provider Selector (ক্যাশ | ব্যাংক | মোবাইল ব্যাংকিং)
                   const Row(
                     children: [
-                      Text('প্রদানকারী', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                      Text('প্রদানকারী', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       Text(' *', style: TextStyle(color: PartnerTheme.dangerRose, fontWeight: FontWeight.bold)),
                     ],
                   ),
@@ -772,7 +772,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                                 PartnerFinanceService.formatTaka(availCash),
                                 style: TextStyle(
                                   fontSize: 16,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w700,
                                   color: accentCol,
                                 ),
                               ),
@@ -787,7 +787,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                       children: [
                         Text(
                           _providerType == 'bank' ? 'ব্যাংকের নাম' : 'মোবাইল ব্যাংকিংয়ের নাম',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                         const Text(' *', style: TextStyle(color: PartnerTheme.dangerRose, fontWeight: FontWeight.bold)),
                       ],
@@ -838,7 +838,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
                   const SizedBox(height: 16),
 
                   // 5. Optional Note Card
-                  const Text('নোট (ঐচ্ছিক)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  const Text('নোট (ঐচ্ছিক)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -879,7 +879,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
               child: ElevatedButton.icon(
                 onPressed: canSubmit ? _submit : null,
                 icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
-                label: const Text('জমা দিন', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                label: const Text('জমা দিন', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF28559A),
                   foregroundColor: Colors.white,
@@ -974,7 +974,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
             style: TextStyle(
               color: Colors.white,
               fontSize: size * 0.19,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
             ),
             maxLines: 1,
@@ -1006,7 +1006,7 @@ class _ShopExpenseScreenState extends State<ShopExpenseScreen> {
             label,
             style: TextStyle(
               fontSize: 12.5,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: active ? const Color(0xFF1D438A) : null,
             ),
             maxLines: 1,
