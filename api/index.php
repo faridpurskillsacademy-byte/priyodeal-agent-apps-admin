@@ -1929,7 +1929,7 @@ try {
 
 
   /* ---------------- Super Admin sync (admin <-> APK, same MySQL) ---------------- */
-  if (in_array($route, ['banners','coupons','faqs','pages','properties','tour-packages','bookings','bookings/create','referrals/me','commissions/me','support','support/create','reviews','reviews/create','notifications','partner-applications'], true)) {
+  if (in_array($route, ['banners','coupons','faqs','pages','properties','tour-packages','to-let','house-rent','doctors','bookings','bookings/create','referrals/me','commissions/me','support','support/create','reviews','reviews/create','notifications','partner-applications'], true)) {
     require_once dirname(__DIR__).'/includes/super.php';
     pd_super_schema($pdo);
     require_once dirname(__DIR__).'/includes/p0.php'; pd_p0_schema($pdo);
@@ -1938,7 +1938,10 @@ try {
             'faqs'=>"SELECT * FROM faqs WHERE status='active' ORDER BY `sort`,id",
             'pages'=>"SELECT * FROM cms_pages WHERE status='published' ORDER BY id",
             'properties'=>"SELECT * FROM properties WHERE status='approved' ORDER BY id DESC",
-            'tour-packages'=>"SELECT * FROM tour_packages WHERE status='active' ORDER BY id DESC"];
+            'tour-packages'=>"SELECT * FROM tour_packages WHERE status='active' ORDER BY id DESC",
+            'to-let'=>"SELECT * FROM to_let_listings WHERE status='approved' ORDER BY id DESC",
+            'house-rent'=>"SELECT * FROM house_rent_listings WHERE status='approved' ORDER BY id DESC",
+            'doctors'=>"SELECT * FROM doctors WHERE status='active' ORDER BY id DESC"];
     if (isset($pub[$route]) && $method === 'GET') out(['ok'=>true,'items'=>$pdo->query($pub[$route])->fetchAll()]);
     if ($route === 'bookings' && $method === 'GET') {
       $a = agent_auth();
@@ -1947,7 +1950,7 @@ try {
     }
     if (($route === 'bookings' || $route === 'bookings/create') && $method === 'POST') {
       $a = agent_auth();
-      $type = in_array($in['type'] ?? '', ['doctor','hotel','tour','vehicle','property','event','service'], true) ? $in['type'] : 'service';
+      $type = in_array($in['type'] ?? '', ['doctor','hotel','tour','vehicle','property','to_let','house_rent','event','service'], true) ? $in['type'] : 'service';
       $pdo->prepare("INSERT INTO bookings(type,agent_id,customer_user_id,customer_name,customer_mobile,title,slot_at,total,paid,note) VALUES(?,?,?,?,?,?,?,?,?,?)")
         ->execute([$type,$a['id'],(($a['account_type']??'')==='personal'?(int)$a['id']:null),alias_str($in,['customer_name','name']),alias_str($in,['customer_mobile','mobile']),
           alias_str($in,['title']),alias_str($in,['slot_at','date']),money($in['total'] ?? 0),money($in['paid'] ?? 0),alias_str($in,['note'])]);
@@ -2029,7 +2032,7 @@ try {
     'cashbook','cashbook/update','cashbook/delete',
     'parties','parties/update','parties/delete','parties/payment','parties/credit',
     'returns','accounts','accounts/update','accounts/delete','invoice-settings',
-    'banners','coupons','faqs','pages','properties','tour-packages','bookings','referrals/me','commissions/me','support','reviews','notifications','partner-applications',
+    'banners','coupons','faqs','pages','properties','tour-packages','to-let','house-rent','doctors','bookings','referrals/me','commissions/me','support','reviews','notifications','partner-applications',
   ]], 404);
 } catch (ApiException $ex) {
   if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
