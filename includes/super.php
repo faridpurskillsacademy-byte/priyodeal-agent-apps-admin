@@ -212,6 +212,18 @@ function pd_super_schema(PDO $pdo): void {
       ['terms','Terms & Conditions',''],['return-refund','Return & Refund Policy',''],
       ['delivery-policy','Delivery Policy',''],['merchant-agreement','Merchant Agreement',''],
       ['referral-policy','Referral Policy','']] as $p) $st->execute($p);
+    // Policy bodies (30 Dec 2026): seed from policies.json only where the
+    // admin has not written anything yet, so admin edits are never overwritten.
+    $polFile = __DIR__ . '/policies.json';
+    if (is_file($polFile)) {
+      $pol = json_decode((string)file_get_contents($polFile), true);
+      $up = $pdo->prepare("UPDATE cms_pages SET title=?, body=? WHERE slug=? AND (body IS NULL OR TRIM(body)='')");
+      foreach (($pol['policies'] ?? []) as $row) {
+        if (!empty($row['slug']) && !empty($row['body'])) {
+          $up->execute([$row['title'] ?? $row['slug'], $row['body'], $row['slug']]);
+        }
+      }
+    }
     $st = $pdo->prepare("INSERT IGNORE INTO settings(skey,svalue) VALUES(?,?)");
     foreach ([['referral_level1_percent','5'],['referral_level2_percent','3'],['referral_level3_percent','2'],
       ['merchant_commission_percent','10'],['vat_percent','0'],['tax_percent','0'],

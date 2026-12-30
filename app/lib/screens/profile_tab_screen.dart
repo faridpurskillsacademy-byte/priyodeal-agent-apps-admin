@@ -22,6 +22,7 @@ import 'reward_points_screen.dart';
 import 'shop_qr_screen.dart';
 import 'staff_login_screen.dart';
 import 'partner_application_screen.dart';
+import 'policies_screen.dart';
 import 'personal_profile_screen.dart';
 import 'personal_services_screens.dart';
 import 'staff_roles_screen.dart';
@@ -1546,6 +1547,29 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: widget.onOpenNotes,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.policy_outlined,
+                    color: PartnerTheme.primaryBlue,
+                  ),
+                  title: Text(
+                    bn ? 'নীতিমালা' : 'Policies',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    bn
+                        ? 'গোপনীয়তা, শর্তাবলি, রিটার্ন, ডেলিভারি, মার্চেন্ট ও রেফারেল নীতিমালা'
+                        : 'Privacy, Terms, Return, Delivery, Merchant & Referral policies',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const PoliciesScreen(),
+                    ),
+                  ),
                 ),
                 const Divider(height: 1),
                 ListTile(
