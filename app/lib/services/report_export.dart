@@ -34,7 +34,7 @@ class ReportExport {
     );
   }
 
-  /// Generic table -> PDF file, then share sheet.
+  /// Generic table -> PDF file, then share/print sheet.
   static Future<void> sharePdf({
     required String title,
     String subtitle = '',
@@ -54,6 +54,91 @@ class ReportExport {
     await _share(f, 'application/pdf', title);
   }
 
+  /// Wraps a high-DPI Flutter-rendered PNG (100% native Bangla shaping, zero
+  /// broken conjuncts) into an A4 PDF and saves it directly to Downloads.
+  static Future<File> saveImageAsPdfToDownloads({
+    required Uint8List pngBytes,
+    String filePrefix = 'priyodeal-voucher',
+  }) async {
+    final doc = pw.Document();
+    final img = pw.MemoryImage(pngBytes);
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => pw.Center(
+          child: pw.Image(img, fit: pw.BoxFit.contain),
+        ),
+      ),
+    );
+    final bytes = await doc.save();
+    final fileName = '$filePrefix-${_stamp()}.pdf';
+    if (Platform.isAndroid) {
+      try {
+        final dlDir = Directory('/storage/emulated/0/Download');
+        if (await dlDir.exists()) {
+          final f = File('${dlDir.path}/$fileName');
+          await f.writeAsBytes(bytes, flush: true);
+          return f;
+        }
+      } catch (_) {}
+      try {
+        final ext = await getExternalStorageDirectory();
+        if (ext != null) {
+          final f = File('${ext.path}/$fileName');
+          await f.writeAsBytes(bytes, flush: true);
+          return f;
+        }
+      } catch (_) {}
+    }
+    final docs = await getApplicationDocumentsDirectory();
+    final f = File('${docs.path}/$fileName');
+    await f.writeAsBytes(bytes, flush: true);
+    return f;
+  }
+
+  /// Saves a real Bangla-font PDF directly to Downloads (or app documents fallback)
+  /// and returns the saved [File].
+  static Future<File> savePdfToDownloads({
+    required String title,
+    String subtitle = '',
+    required List<String> headers,
+    required List<List<String>> rows,
+    List<String> totals = const [],
+    String filePrefix = 'priyodeal-voucher',
+  }) async {
+    final bytes = await buildPdfBytes(
+      title: title,
+      subtitle: subtitle,
+      headers: headers,
+      rows: rows,
+      totals: totals,
+    );
+    final fileName = '$filePrefix-${_stamp()}.pdf';
+    if (Platform.isAndroid) {
+      try {
+        final dlDir = Directory('/storage/emulated/0/Download');
+        if (await dlDir.exists()) {
+          final f = File('${dlDir.path}/$fileName');
+          await f.writeAsBytes(bytes, flush: true);
+          return f;
+        }
+      } catch (_) {}
+      try {
+        final ext = await getExternalStorageDirectory();
+        if (ext != null) {
+          final f = File('${ext.path}/$fileName');
+          await f.writeAsBytes(bytes, flush: true);
+          return f;
+        }
+      } catch (_) {}
+    }
+    final docs = await getApplicationDocumentsDirectory();
+    final f = File('${docs.path}/$fileName');
+    await f.writeAsBytes(bytes, flush: true);
+    return f;
+  }
+
   static Future<Uint8List> buildPdfBytes({
     required String title,
     String subtitle = '',
@@ -67,6 +152,11 @@ class ReportExport {
     final bold = pw.Font.ttf(
       await rootBundle.load('assets/fonts/NotoSansBengali-Bold.ttf'),
     );
+    pw.MemoryImage? logoImage;
+    try {
+      final logoData = await rootBundle.load('assets/images/app_logo.png');
+      logoImage = pw.MemoryImage(logoData.buffer.asUint8List());
+    } catch (_) {}
     final doc = pw.Document(
       theme: pw.ThemeData.withFont(base: regular, bold: bold),
     );
@@ -75,12 +165,31 @@ class ReportExport {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(28),
         build: (ctx) => [
-          pw.Text(title,
-              style: pw.TextStyle(font: bold, fontSize: 16)),
-          if (subtitle.isNotEmpty) ...[
-            pw.SizedBox(height: 4),
-            pw.Text(subtitle, style: const pw.TextStyle(fontSize: 10)),
-          ],
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              if (logoImage != null) ...[
+                pw.Image(logoImage, width: 42, height: 42),
+                pw.SizedBox(width: 10),
+              ],
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'PriyoDeal',
+                    style: pw.TextStyle(
+                      font: bold,
+                      fontSize: 13,
+                      color: const PdfColor.fromInt(0xFF0D52C4),
+                    ),
+                  ),
+                  pw.Text(title, style: pw.TextStyle(font: bold, fontSize: 16)),
+                  if (subtitle.isNotEmpty)
+                    pw.Text(subtitle, style: const pw.TextStyle(fontSize: 10)),
+                ],
+              ),
+            ],
+          ),
           pw.SizedBox(height: 12),
           pw.TableHelper.fromTextArray(
             headers: headers,

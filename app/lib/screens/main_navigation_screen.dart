@@ -31,6 +31,7 @@ import 'transfer_screen.dart';
 import 'shop_expense_screen.dart';
 import 'shop_qr_screen.dart';
 import 'doctor_dashboard_screen.dart';
+import 'role_dashboards.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -44,21 +45,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   // Personal account: only হোম (0) + প্রোফাইল (1) tabs exist.
   bool get _isPersonal => AuthService.isPersonalAccount;
   bool _isDoctor = false;
+  String? _serviceRole; // 'tour' | 'house_rent' | null
 
   @override
   void initState() {
     super.initState();
     PartnerFinanceService.revision.addListener(_onData);
     PartnerFinanceService.refresh();
-    ProfilePhotoStore.load();
+    ProfilePhotoStore.load(forceReload: true);
     AppLocationStore.load();
     _checkDoctorMode();
   }
 
   Future<void> _checkDoctorMode() async {
     final doc = await DoctorAccountStore.isCurrentAccountDoctor();
-    if (mounted && doc != _isDoctor) {
-      setState(() => _isDoctor = doc);
+    final srv = await ServiceRoleStore.currentServiceRole();
+    if (mounted && (doc != _isDoctor || srv != _serviceRole)) {
+      setState(() {
+        _isDoctor = doc;
+        _serviceRole = srv;
+      });
     }
   }
 
@@ -772,28 +778,32 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               leadingWidth: 56,
               leading: Padding(
                 padding: const EdgeInsets.only(left: 14, top: 10, bottom: 10),
-                child: ValueListenableBuilder<Uint8List?>(
-                  valueListenable: ProfilePhotoStore.bytesNotifier,
-                  builder: (_, photoBytes, _) => Container(
-                    padding: photoBytes != null
-                        ? EdgeInsets.zero
-                        : const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(
-                        color: isDark
-                            ? Colors.transparent
-                            : const Color(0xFFE6EBF4),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(11),
+                  onTap: () => setState(() => _tabIndex = 3),
+                  child: ValueListenableBuilder<Uint8List?>(
+                    valueListenable: ProfilePhotoStore.bytesNotifier,
+                    builder: (_, photoBytes, _) => Container(
+                      padding: photoBytes != null
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.transparent
+                              : const Color(0xFFE6EBF4),
+                        ),
                       ),
+                      clipBehavior: Clip.antiAlias,
+                      child: photoBytes != null
+                          ? Image.memory(photoBytes, fit: BoxFit.cover)
+                          : Image.asset(
+                              'assets/images/app_logo.png',
+                              fit: BoxFit.contain,
+                            ),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: photoBytes != null
-                        ? Image.memory(photoBytes, fit: BoxFit.cover)
-                        : Image.asset(
-                            'assets/images/app_logo.png',
-                            fit: BoxFit.contain,
-                          ),
                   ),
                 ),
               ),
@@ -900,7 +910,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       body: IndexedStack(
         index: tabIndex,
         children: [
-          HomeLedgerTab(
+          if (_isDoctor)
+            const DoctorHomeDashboard()
+          else if (_serviceRole == 'tour')
+            const TourOrganizerHomeDashboard()
+          else if (_serviceRole == 'house_rent')
+            const HouseRentOwnerHomeDashboard()
+          else
+            HomeLedgerTab(
             onGoToPos: () => setState(() => _tabIndex = 1),
             onOpenAccounts: () => _push(const AccountManagementScreen()),
             onOpenAccountHistory: (type) =>

@@ -163,14 +163,16 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
     );
     if (source == null) return;
     try {
+      await Future<void>.delayed(const Duration(milliseconds: 180));
       final picked = await ImagePicker().pickImage(
         source: source,
-        imageQuality: 80,
-        maxWidth: 800,
+        imageQuality: 75,
+        maxWidth: 640,
+        requestFullMetadata: false,
       );
       if (picked != null && mounted) {
         final rawBytes = await picked.readAsBytes();
-        if (!mounted) return;
+        if (rawBytes.isEmpty || !mounted) return;
         final cropped = await showPhotoCropPositionDialog(
           context,
           sourcePath: picked.path,
@@ -178,15 +180,26 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
           title: 'ব্যবসায়িক ছবি ক্রপ ও পজিশন করুন',
         );
         if (cropped == null || !mounted) return;
+        await ProfilePhotoStore.save(cropped.bytes, path: cropped.path);
+        if (!mounted) return;
         setState(() {
           _logoPath = cropped.path;
           _logoBytes = cropped.bytes;
         });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ব্যবসায়িক প্রোফাইলের ছবি আপডেট হয়েছে!'),
+            backgroundColor: PartnerTheme.primaryEmerald,
+          ),
+        );
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ছবি নেওয়া যায়নি')),
+          SnackBar(
+            content: Text('ছবি নেওয়া যায়নি: $e'),
+            backgroundColor: PartnerTheme.dangerRose,
+          ),
         );
       }
     }
@@ -518,26 +531,27 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                                       ),
                                     ),
                             ),
-                            if (_isEditing)
-                              Positioned(
-                                right: 2,
-                                bottom: 2,
-                                child: Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: _brandBlue,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                        color: Colors.white, width: 2),
-                                  ),
-                                  child: const Icon(
-                                    Icons.camera_alt_rounded,
+                            Positioned(
+                              right: 2,
+                              bottom: 2,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: _brandBlue,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
                                     color: Colors.white,
-                                    size: 14,
+                                    width: 2,
                                   ),
                                 ),
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  color: Colors.white,
+                                  size: 14,
+                                ),
                               ),
+                            ),
                           ],
                         ),
                       ),

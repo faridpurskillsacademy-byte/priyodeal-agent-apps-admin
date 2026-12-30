@@ -1,6 +1,8 @@
-import 'dart:convert';
+﻿import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1456,43 +1458,48 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
     );
   }
 
-  Future<void> _openProductDetail(
-    BusinessProduct p,
-    String shopName,
-    List<BusinessProduct> catalog,
-  ) async {
-    final res = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(
-        builder: (_) => _PersonalOrderConfirmPage(
-          initialProduct: p,
-          shopName: shopName,
-          catalogProducts: catalog,
-        ),
-      ),
-    );
-    if (res == null || !mounted) return;
+  Future<void> _handleOrderResult(
+    Map<String, dynamic> res, {
+    required String fallbackProductName,
+    required double fallbackPrice,
+    required String shopName,
+  }) async {
     final now = DateTime.now();
     final ts = now.millisecondsSinceEpoch;
     final orderId = 'PD-${ts.toString().substring(7)}';
     final txId = 'TXN-SHP-${(ts % 1000000).toString().padLeft(6, '0')}';
-    final total = (res['total'] as num?)?.toDouble() ?? p.sellPrice;
-    final cashback = (res['cashback'] as num?)?.toDouble() ?? (total * 0.02);
-    final summaryTitle = (res['productSummary'] ?? p.name).toString();
+    final subtotal = (res['subtotal'] as num?)?.toDouble() ?? fallbackPrice;
+    final deliveryCharge = (res['deliveryCharge'] as num?)?.toDouble() ?? 0.0;
+    final total =
+        (res['total'] as num?)?.toDouble() ?? (subtotal + deliveryCharge);
+    final cashback = (res['cashback'] as num?)?.toDouble() ?? (subtotal * 0.02);
+    final summaryTitle = (res['productSummary'] ?? fallbackProductName)
+        .toString();
     final payMethod = (res['paymentMethod'] ?? 'ক্যাশ অন ডেলিভারি').toString();
+    final customerName = (res['customerName'] ?? '').toString();
+    final customerPhone = (res['phone'] ?? '').toString();
+    final customerAddress = (res['address'] ?? '').toString();
     final locLabel = AppLocationStore.shortLabel;
+    final dateStr = PartnerFinanceService.formatBnDate(now);
     setState(() {
       _orders.insert(0, {
         'id': orderId,
         'txId': txId,
         'product': summaryTitle,
         'shop': shopName,
-        'price': total,
+        'subtotal': subtotal,
+        'deliveryCharge': deliveryCharge,
+        'price': subtotal,
         'total': total,
+        'cashback': cashback,
         'paymentMethod': payMethod,
+        'customerName': customerName,
+        'phone': customerPhone,
+        'address': customerAddress,
         'location': locLabel,
         'step': 0,
         'rawDateIso': now.toIso8601String(),
-        'date': PartnerFinanceService.formatBnDate(now),
+        'date': dateStr,
       });
       _activeTab = 1;
     });
@@ -1500,7 +1507,7 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
     await PersonalWalletStore.addCashback(
       shopName: shopName,
       productName: summaryTitle,
-      purchaseAmount: total,
+      purchaseAmount: subtotal,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1510,6 +1517,86 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
         ),
         backgroundColor: PartnerTheme.primaryEmerald,
       ),
+    );
+    await _showTransactionVoucherDialog(
+      context,
+      title: 'অর্ডার কনফার্ম ভাউচার',
+      txId: txId,
+      amount: total,
+      rows: [
+        ('অর্ডার আইডি', orderId),
+        ('পণ্য', summaryTitle),
+        ('দোকান', shopName),
+        ('পণ্যের ক্রয়মূল্য', PartnerFinanceService.formatTaka(subtotal)),
+        (
+          'ডেলিভারি চার্জ',
+          deliveryCharge == 0
+              ? 'ফ্রি'
+              : PartnerFinanceService.formatTaka(deliveryCharge),
+        ),
+        ('ওয়ালেট ক্যাশব্যাক', PartnerFinanceService.formatTaka(cashback)),
+        ('পেমেন্ট পদ্ধতি', payMethod),
+        if (customerName.isNotEmpty) ('গ্রাহক', customerName),
+        if (customerPhone.isNotEmpty) ('মোবাইল', customerPhone),
+        if (customerAddress.isNotEmpty) ('ঠিকানা', customerAddress),
+        ('তারিখ', dateStr),
+        ('স্ট্যাটাস', 'অর্ডার গৃহীত'),
+      ],
+    );
+  }
+
+  Future<void> _openCartCheckout(
+    String shopName,
+    List<BusinessProduct> catalog,
+  ) async {
+    final cartItems = _PersonalCartStore.items.value;
+    if (cartItems.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('আপনার কার্টে এখনো কোনো পণ্য নেই'),
+        ),
+      );
+      return;
+    }
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _PersonalOrderConfirmPage(
+          initialProduct: cartItems.first.product,
+          initialCart: cartItems,
+          shopName: shopName,
+          catalogProducts: catalog,
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    await _handleOrderResult(
+      res,
+      fallbackProductName: cartItems.first.product.name,
+      fallbackPrice: cartItems.first.product.sellPrice,
+      shopName: shopName,
+    );
+  }
+
+  Future<void> _openProductDetail(
+    BusinessProduct p,
+    String shopName,
+    List<BusinessProduct> catalog,
+  ) async {
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _PersonalProductDetailPage(
+          product: p,
+          shopName: shopName,
+          catalogProducts: catalog,
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    await _handleOrderResult(
+      res,
+      fallbackProductName: p.name,
+      fallbackPrice: p.sellPrice,
+      shopName: shopName,
     );
   }
 
@@ -1601,12 +1688,14 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
       final step = (o['step'] as num?)?.toInt() ?? 0;
       return step >= 3;
     }).length;
+    // মোট শপিং = শুধুমাত্র পণ্যের ক্রয়মূল্য (ডেলিভারি বা সার্ভিস চার্জ বাদে)
     final totalShoppingAmount = dateFilteredOrders.fold<double>(
       0.0,
       (s, o) =>
           s +
-          ((o['total'] as num?)?.toDouble() ??
+          ((o['subtotal'] as num?)?.toDouble() ??
               (o['price'] as num?)?.toDouble() ??
+              (o['total'] as num?)?.toDouble() ??
               0.0),
     );
 
@@ -2258,6 +2347,47 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         actions: [
+          ValueListenableBuilder<List<({BusinessProduct product, int qty})>>(
+            valueListenable: _PersonalCartStore.items,
+            builder: (_, cartItems, _) {
+              final count = cartItems.fold<int>(0, (s, e) => s + e.qty);
+              return IconButton(
+                tooltip: 'কার্ট',
+                onPressed: () => _openCartCheckout(displayShop, allProducts),
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.shopping_cart_outlined, size: 22),
+                    if (count > 0)
+                      Positioned(
+                        right: -5,
+                        top: -5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PartnerTheme.dangerRose,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          constraints: const BoxConstraints(minWidth: 16),
+                          child: Text(
+                            PartnerFinanceService.toBnDigits(count),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
           AppLocationStore.compactButton(context),
           const SizedBox(width: 6),
         ],
@@ -2603,13 +2733,13 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
                             ),
                           )
                         : GridView.builder(
-                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                             gridDelegate:
                                 const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  crossAxisSpacing: 10,
-                                  mainAxisSpacing: 10,
-                                  childAspectRatio: 0.78,
+                                  crossAxisCount: 3,
+                                  crossAxisSpacing: 8,
+                                  mainAxisSpacing: 8,
+                                  childAspectRatio: 0.64,
                                 ),
                             itemCount: filtered.length,
                             itemBuilder: (_, i) {
@@ -2628,12 +2758,12 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
                                   displayShop,
                                   allProducts,
                                 ),
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(13),
                                 child: Container(
-                                  padding: const EdgeInsets.all(10),
+                                  padding: const EdgeInsets.all(7),
                                   decoration: BoxDecoration(
                                     color: cardBg,
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(13),
                                     border: Border.all(color: borderCol),
                                   ),
                                   child: Column(
@@ -2643,7 +2773,7 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
                                       Expanded(
                                         child: ClipRRect(
                                           borderRadius: BorderRadius.circular(
-                                            12,
+                                            9,
                                           ),
                                           child: SizedBox(
                                             width: double.infinity,
@@ -2653,63 +2783,53 @@ class _PersonalShoppingScreenState extends State<PersonalShoppingScreen> {
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(height: 8),
+                                      const SizedBox(height: 6),
                                       Text(
                                         p.name,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                          fontSize: 12.5,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w600,
+                                          height: 1.2,
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
+                                      const SizedBox(height: 3),
                                       Text(
-                                        displayShop,
+                                        PartnerFinanceService.formatTaka(
+                                          p.sellPrice,
+                                        ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          color: mutedCol,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: PartnerTheme.primaryBlue,
                                         ),
                                       ),
-                                      const SizedBox(height: 4),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              PartnerFinanceService.formatTaka(
-                                                p.sellPrice,
-                                              ),
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w700,
-                                                color: PartnerTheme.primaryBlue,
-                                              ),
-                                            ),
+                                      const SizedBox(height: 3),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: PartnerTheme.primaryEmerald
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(p.sellPrice * 0.02)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                PartnerTheme.primaryEmerald,
                                           ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: PartnerTheme.primaryEmerald
-                                                  .withValues(alpha: 0.12),
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(p.sellPrice * 0.02)}',
-                                              style: const TextStyle(
-                                                fontSize: 9.5,
-                                                fontWeight: FontWeight.w700,
-                                                color:
-                                                    PartnerTheme.primaryEmerald,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -3109,6 +3229,7 @@ class _PersonalDoctorBookingScreenState
         '${(b['chamberLocation'] ?? '').toString().isNotEmpty ? 'লোকেশন: ${b['chamberLocation']}\n' : ''}'
         '${(b['chamberPhone'] ?? '').toString().isNotEmpty ? 'ফোন: ${b['chamberPhone']}\n' : ''}'
         'রোগী: ${b['patientName'] ?? ''} (${b['phone'] ?? ''})\n'
+        '${((b['note'] ?? b['problem'] ?? '').toString().trim().isNotEmpty) ? 'সমস্যা / নোট: ${b['note'] ?? b['problem']}\n' : ''}'
         'তারিখ ও সময়: ${b['date'] ?? ''} • ${b['slot'] ?? ''}\n'
         'স্ট্যাটাস: ${b['status'] ?? 'বুকিং নিশ্চিত'}';
     await SharePlus.instance.share(
@@ -3136,6 +3257,8 @@ class _PersonalDoctorBookingScreenState
             ['চেম্বার ফোন', '${b['chamberPhone']}'],
           ['রোগীর নাম', '${b['patientName'] ?? ''}'],
           ['মোবাইল', '${b['phone'] ?? ''}'],
+          if ((b['note'] ?? b['problem'] ?? '').toString().trim().isNotEmpty)
+            ['সমস্যা / নোট', '${b['note'] ?? b['problem']}'],
           ['তারিখ ও সময়', '${b['date'] ?? ''} • ${b['slot'] ?? ''}'],
           ['স্ট্যাটাস', '${b['status'] ?? 'বুকিং নিশ্চিত'}'],
         ],
@@ -3714,9 +3837,27 @@ class _PersonalDoctorBookingScreenState
                                   ('সিরিয়াল নম্বর', '#${PartnerFinanceService.toBn(serial)}'),
                                   ('ডাক্তার', '${b['doctorName'] ?? '-'}'),
                                   ('বিশেষজ্ঞতা', '${b['specialty'] ?? '-'}'),
-                                  ('চেম্বার', '${b['chamber'] ?? '-'}'),
+                                  ('চেম্বারের নাম', '${b['chamber'] ?? '-'}'),
+                                  (
+                                    'চেম্বারের লোকেশন',
+                                    (b['chamberLocation']?.toString().isNotEmpty ==
+                                            true)
+                                        ? b['chamberLocation'].toString()
+                                        : ((b['location']?.toString().isNotEmpty ==
+                                                true)
+                                            ? b['location'].toString()
+                                            : AppLocationStore.shortLabel),
+                                  ),
                                   ('রোগীর নাম', '${b['patientName'] ?? '-'}'),
                                   ('মোবাইল', '${b['phone'] ?? '-'}'),
+                                  if ((b['note'] ?? b['problem'] ?? '')
+                                      .toString()
+                                      .trim()
+                                      .isNotEmpty)
+                                    (
+                                      'সমস্যা / নোট',
+                                      '${b['note'] ?? b['problem']}',
+                                    ),
                                   ('তারিখ ও সময়', '${b['date'] ?? '-'} (${b['slot'] ?? '-'})'),
                                 ],
                                 onPdf: () => _downloadBookingSlipPdf(b),
@@ -5048,49 +5189,9 @@ class _PersonalHotDealsFeedState extends State<_PersonalHotDealsFeed> {
   }
 
   void _openHouseRentSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.home_work_rounded, color: Color(0xFFEA580C)),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'বাসা ভাড়া (To-Let)',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'আপনার পছন্দের এলাকায় ফ্যামিলি, ব্যাচেলর ও অফিস স্পেস ভাড়ার তালিকা শীঘ্রই লাইভ হচ্ছে।',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('ঠিক আছে'),
-              ),
-            ),
-          ],
-        ),
-      ),
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PersonalHouseRentScreen()),
     );
   }
 
@@ -5288,13 +5389,14 @@ class _PersonalHotDealsFeedState extends State<_PersonalHotDealsFeed> {
               cardBg: cardBg,
               borderCol: borderCol,
               mutedCol: mutedCol,
-              icon: Icons.miscellaneous_services_rounded,
+              icon: Icons.flight_takeoff_rounded,
               color: const Color(0xFF7C3AED),
-              title: 'অন্যান্য সেবা',
-              subtitle: 'হোম সার্ভিস ও ডেলিভারি',
-              onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('নতুন সার্ভিসগুলো শীঘ্রই যুক্ত হচ্ছে!'),
+              title: 'ট্যুর অ্যান্ড ট্রাভেলস',
+              subtitle: 'ট্যুর প্যাকেজ, হোটেল ও টিকিট',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const PersonalTourTravelsScreen(),
                 ),
               ),
             ),
@@ -11252,105 +11354,163 @@ Future<void> _showTransactionVoucherDialog(
   VoidCallback? onPdf,
   VoidCallback? onShare,
 }) {
+  final voucherKey = GlobalKey();
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      contentPadding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: PartnerTheme.primaryBlue.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.receipt_long_rounded,
-                color: PartnerTheme.primaryBlue,
-                size: 27,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 6),
-            InkWell(
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: txId));
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  SnackBar(
-                    content: Text('ট্রানজেকশন আইডি কপি হয়েছে: $txId'),
-                    backgroundColor: PartnerTheme.primaryEmerald,
+            Align(
+              alignment: Alignment.topRight,
+              child: InkWell(
+                onTap: () => Navigator.pop(ctx),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFF1F5F9),
+                    shape: BoxShape.circle,
                   ),
-                );
-              },
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: Color(0xFF475569),
+                  ),
                 ),
-                child: Row(
+              ),
+            ),
+            RepaintBoundary(
+              key: voucherKey,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      'TXN: $txId',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF4F46E5),
+                    Container(
+                      width: 60,
+                      height: 60,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: PartnerTheme.primaryBlue.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Image.asset(
+                        'assets/images/app_logo.png',
+                        fit: BoxFit.contain,
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    const Icon(
-                      Icons.copy_rounded,
-                      size: 13,
-                      color: Color(0xFF4F46E5),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (amount > 0) ...[
-              const SizedBox(height: 12),
-              Text(
-                PartnerFinanceService.formatTaka(amount),
-                style: const TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.w800,
-                  color: PartnerTheme.primaryEmerald,
-                ),
-              ),
-            ],
-            const Divider(height: 22),
-            ...rows.map(
-              (r) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${r.$1}: ',
-                      style: const TextStyle(
+                    const SizedBox(height: 5),
+                    const Text(
+                      'PriyoDeal',
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF64748B),
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
+                        color: PartnerTheme.primaryBlue,
+                        letterSpacing: 0.3,
                       ),
                     ),
-                    Expanded(
-                      child: Text(
-                        r.$2,
-                        textAlign: TextAlign.end,
+                    const SizedBox(height: 8),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    InkWell(
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: txId));
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text('ট্রানজেকশন আইডি কপি হয়েছে: $txId'),
+                            backgroundColor: PartnerTheme.primaryEmerald,
+                          ),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'TXN: $txId',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w400,
+                                color: Color(0xFF4F46E5),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            const Icon(
+                              Icons.copy_rounded,
+                              size: 13,
+                              color: Color(0xFF4F46E5),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (amount > 0) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        PartnerFinanceService.formatTaka(amount),
                         style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w500,
+                          color: PartnerTheme.primaryEmerald,
+                        ),
+                      ),
+                    ],
+                    const Divider(height: 20),
+                    ...rows.map(
+                      (r) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${r.$1}: ',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                r.$2,
+                                textAlign: TextAlign.end,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: Color(0xFF0F172A),
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -11361,45 +11521,102 @@ Future<void> _showTransactionVoucherDialog(
           ],
         ),
       ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
-        if (onPdf != null)
-          TextButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              onPdf();
-            },
-            icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
-            label: const Text('PDF'),
-          ),
-        if (onShare != null)
-          TextButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              onShare();
-            },
-            icon: const Icon(Icons.share_rounded, size: 17),
-            label: const Text('শেয়ার'),
-          )
-        else
-          TextButton.icon(
-            onPressed: () {
-              final buf = StringBuffer()
-                ..writeln('$title')
-                ..writeln('Transaction ID: $txId');
-              for (final r in rows) {
-                buf.writeln('${r.$1}: ${r.$2}');
-              }
-              if (amount > 0) {
-                buf.writeln('মোট: ${PartnerFinanceService.formatTaka(amount)}');
-              }
-              Share.share(buf.toString());
-            },
-            icon: const Icon(Icons.share_rounded, size: 17),
-            label: const Text('শেয়ার'),
-          ),
-        ElevatedButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('বন্ধ করুন'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () async {
+                try {
+                  final boundary = voucherKey.currentContext?.findRenderObject()
+                      as RenderRepaintBoundary?;
+                  if (boundary != null) {
+                    final ui.Image img = await boundary.toImage(
+                      pixelRatio: 2.5,
+                    );
+                    final byteData = await img.toByteData(
+                      format: ui.ImageByteFormat.png,
+                    );
+                    if (byteData != null) {
+                      final saved = await ReportExport.saveImageAsPdfToDownloads(
+                        pngBytes: byteData.buffer.asUint8List(),
+                        filePrefix: 'voucher-$txId',
+                      );
+                      if (ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'ভাউচার PDF ডাউনলোড হয়েছে (${saved.path.split('/').last})',
+                            ),
+                            backgroundColor: PartnerTheme.primaryEmerald,
+                          ),
+                        );
+                      }
+                      return;
+                    }
+                  }
+                  final saved = await ReportExport.savePdfToDownloads(
+                    title: title,
+                    subtitle: 'Transaction ID: $txId',
+                    headers: const ['বিবরণ', 'তথ্য'],
+                    rows: rows.map((r) => [r.$1, r.$2]).toList(),
+                    totals: amount > 0
+                        ? ['সর্বমোট: ${PartnerFinanceService.formatTaka(amount)}']
+                        : const [],
+                    filePrefix: 'voucher-$txId',
+                  );
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'ভাউচার PDF ডাউনলোড হয়েছে (${saved.path.split('/').last})',
+                        ),
+                        backgroundColor: PartnerTheme.primaryEmerald,
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  await ReportExport.sharePdf(
+                    title: title,
+                    subtitle: 'Transaction ID: $txId',
+                    headers: const ['বিবরণ', 'তথ্য'],
+                    rows: rows.map((r) => [r.$1, r.$2]).toList(),
+                    totals: amount > 0
+                        ? ['সর্বমোট: ${PartnerFinanceService.formatTaka(amount)}']
+                        : const [],
+                    filePrefix: 'voucher-$txId',
+                  );
+                }
+              },
+              icon: const Icon(Icons.download_rounded, size: 16),
+              label: const Text('ডাউনলোড', style: TextStyle(fontSize: 12)),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                if (onShare != null) {
+                  Navigator.pop(ctx);
+                  onShare();
+                  return;
+                }
+                final buf = StringBuffer()
+                  ..writeln(title)
+                  ..writeln('Transaction ID: $txId');
+                for (final r in rows) {
+                  buf.writeln('${r.$1}: ${r.$2}');
+                }
+                if (amount > 0) {
+                  buf.writeln(
+                    'মোট: ${PartnerFinanceService.formatTaka(amount)}',
+                  );
+                }
+                SharePlus.instance.share(ShareParams(text: buf.toString()));
+              },
+              icon: const Icon(Icons.share_rounded, size: 16),
+              label: const Text('শেয়ার', style: TextStyle(fontSize: 12)),
+            ),
+          ],
         ),
       ],
     ),
@@ -11407,13 +11624,1078 @@ Future<void> _showTransactionVoucherDialog(
 }
 
 
+class _PersonalCartStore {
+  static final ValueNotifier<List<({BusinessProduct product, int qty})>> items =
+      ValueNotifier<List<({BusinessProduct product, int qty})>>([]);
+
+  static void add(BusinessProduct product, {int qty = 1}) {
+    final list = List<({BusinessProduct product, int qty})>.from(items.value);
+    final idx = list.indexWhere((e) => e.product.id == product.id);
+    if (idx >= 0) {
+      list[idx] = (product: list[idx].product, qty: list[idx].qty + qty);
+    } else {
+      list.add((product: product, qty: qty));
+    }
+    items.value = list;
+  }
+
+  static void clear() {
+    items.value = [];
+  }
+}
+
+class _PersonalProductDetailPage extends StatefulWidget {
+  final BusinessProduct product;
+  final String shopName;
+  final List<BusinessProduct> catalogProducts;
+
+  const _PersonalProductDetailPage({
+    required this.product,
+    required this.shopName,
+    required this.catalogProducts,
+  });
+
+  @override
+  State<_PersonalProductDetailPage> createState() =>
+      _PersonalProductDetailPageState();
+}
+
+class _PersonalProductDetailPageState
+    extends State<_PersonalProductDetailPage> {
+  int _qty = 1;
+
+  Future<void> _goToCheckout({bool includeCurrentIfNotInCart = true}) async {
+    final cart = List<({BusinessProduct product, int qty})>.from(
+      _PersonalCartStore.items.value,
+    );
+    if (includeCurrentIfNotInCart) {
+      final idx = cart.indexWhere((e) => e.product.id == widget.product.id);
+      if (idx >= 0) {
+        cart[idx] = (product: widget.product, qty: cart[idx].qty);
+      } else {
+        cart.insert(0, (product: widget.product, qty: _qty));
+      }
+    }
+    if (cart.isEmpty) {
+      cart.add((product: widget.product, qty: _qty));
+    }
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _PersonalOrderConfirmPage(
+          initialProduct: cart.first.product,
+          initialCart: cart,
+          shopName: widget.shopName,
+          catalogProducts: widget.catalogProducts,
+        ),
+      ),
+    );
+    if (res != null && mounted) {
+      Navigator.of(context).pop(res);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.product;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final imgPath = (p.imageAsset != null && p.imageAsset!.isNotEmpty)
+        ? p.imageAsset!
+        : PartnerFinanceService.defaultImageForProduct(p.name, p.category);
+    final subtotal = p.sellPrice * _qty;
+    final cashback = subtotal * 0.02;
+
+    Widget infoRow(String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 4,
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 12.5, color: mutedCol),
+              ),
+            ),
+            Expanded(
+              flex: 6,
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'পণ্যের বিস্তারিত',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        actions: [
+          ValueListenableBuilder<List<({BusinessProduct product, int qty})>>(
+            valueListenable: _PersonalCartStore.items,
+            builder: (_, cartItems, _) {
+              final count = cartItems.fold<int>(0, (s, e) => s + e.qty);
+              return IconButton(
+                tooltip: 'কার্ট দেখুন',
+                onPressed: () {
+                  if (cartItems.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('আপনার কার্টে এখনো কোনো পণ্য নেই'),
+                      ),
+                    );
+                    return;
+                  }
+                  _goToCheckout(includeCurrentIfNotInCart: false);
+                },
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.shopping_cart_outlined, size: 22),
+                    if (count > 0)
+                      Positioned(
+                        right: -5,
+                        top: -5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PartnerTheme.dangerRose,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          constraints: const BoxConstraints(minWidth: 16),
+                          child: Text(
+                            PartnerFinanceService.toBnDigits(count),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+        children: [
+          // Product Hero Image
+          Container(
+            height: 230,
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: borderCol),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(17),
+              child: ProductImageThumb(imagePath: imgPath),
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Title, Price & Cashback Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Text(
+                        p.category.isNotEmpty ? p.category : 'সাধারণ পণ্য',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: PartnerTheme.primaryBlue,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PartnerTheme.primaryEmerald.withValues(
+                          alpha: 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Text(
+                        p.stock > 0
+                            ? 'স্টকে আছে (${PartnerFinanceService.toBn(p.stock)} ${p.unit})'
+                            : 'স্টকে আছে',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: PartnerTheme.primaryEmerald,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  p.name,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () async {
+                    final orderRes = await Navigator.of(context)
+                        .push<Map<String, dynamic>>(
+                          MaterialPageRoute(
+                            builder: (_) => _PersonalShopProfilePage(
+                              shopName: widget.shopName,
+                              catalogProducts: widget.catalogProducts,
+                            ),
+                          ),
+                        );
+                    if (orderRes != null && context.mounted) {
+                      Navigator.of(context).pop(orderRes);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: PartnerTheme.primaryBlue.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: PartnerTheme.primaryBlue.withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: PartnerTheme.primaryBlue.withValues(
+                              alpha: 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.storefront_rounded,
+                            size: 17,
+                            color: PartnerTheme.primaryBlue,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.shopName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'দোকানের প্রোফাইল ও সব পণ্য দেখুন',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: mutedCol,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(
+                              alpha: 0.15,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.star_rounded,
+                                size: 14,
+                                color: Color(0xFFD97706),
+                              ),
+                              SizedBox(width: 2),
+                              Text(
+                                '৪.৮',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFFB45309),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: PartnerTheme.primaryBlue,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      PartnerFinanceService.formatTaka(p.sellPrice),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: PartnerTheme.primaryBlue,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PartnerTheme.primaryEmerald.withValues(
+                          alpha: 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(p.sellPrice * 0.02)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: PartnerTheme.primaryEmerald,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 22),
+                // Quantity Selector
+                Row(
+                  children: [
+                    const Text(
+                      'পরিমাণ নির্বাচন করুন',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: borderCol),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            onPressed: _qty > 1
+                                ? () => setState(() => _qty--)
+                                : null,
+                            icon: const Icon(Icons.remove_rounded, size: 18),
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            padding: EdgeInsets.zero,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text(
+                              PartnerFinanceService.toBn(_qty),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => setState(() => _qty++),
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            padding: EdgeInsets.zero,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text(
+                      'মোট ক্রয়মূল্য: ${PartnerFinanceService.formatTaka(subtotal)}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      'মোট ক্যাশব্যাক: ${PartnerFinanceService.formatTaka(cashback)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: PartnerTheme.primaryEmerald,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Detailed Specifications Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'পণ্যের বিস্তারিত তথ্য',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                infoRow('পণ্যের নাম', p.name),
+                const Divider(height: 1),
+                infoRow(
+                  'ক্যাটাগরি',
+                  p.category.isNotEmpty ? p.category : 'সাধারণ',
+                ),
+                const Divider(height: 1),
+                infoRow(
+                  'ব্র্যান্ড',
+                  p.brand.isNotEmpty ? p.brand : 'PriyoDeal',
+                ),
+                const Divider(height: 1),
+                infoRow('একক', p.unit.isNotEmpty ? p.unit : 'পিস'),
+                const Divider(height: 1),
+                infoRow('পণ্য কোড', p.sku.isNotEmpty ? p.sku : p.id),
+                const Divider(height: 1),
+                infoRow('দোকান', widget.shopName),
+                const Divider(height: 1),
+                infoRow('রিটার্ন ও সুবিধা', 'অরিজিনাল পণ্য ও সহজ রিটার্ন'),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderCol)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    _PersonalCartStore.add(p, qty: _qty);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          '${p.name} (${PartnerFinanceService.toBn(_qty)}টি) কার্টে যুক্ত হয়েছে!',
+                        ),
+                        backgroundColor: PartnerTheme.primaryEmerald,
+                        action: SnackBarAction(
+                          label: 'কার্ট দেখুন',
+                          textColor: Colors.white,
+                          onPressed: () =>
+                              _goToCheckout(includeCurrentIfNotInCart: false),
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                  label: const Text(
+                    'কার্টে যোগ করুন',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: PartnerTheme.primaryBlue,
+                    side: const BorderSide(
+                      color: PartnerTheme.primaryBlue,
+                      width: 1.4,
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () =>
+                      _goToCheckout(includeCurrentIfNotInCart: true),
+                  icon: const Icon(Icons.shopping_bag_rounded, size: 18),
+                  label: const Text(
+                    'অর্ডার করুন',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: PartnerTheme.primaryBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PersonalShopProfilePage extends StatefulWidget {
+  final String shopName;
+  final List<BusinessProduct> catalogProducts;
+
+  const _PersonalShopProfilePage({
+    required this.shopName,
+    required this.catalogProducts,
+  });
+
+  @override
+  State<_PersonalShopProfilePage> createState() =>
+      _PersonalShopProfilePageState();
+}
+
+class _PersonalShopProfilePageState extends State<_PersonalShopProfilePage> {
+  final List<Map<String, dynamic>> _reviews = [
+    {
+      'name': 'রাকিবুল হাসান',
+      'rating': 5,
+      'comment': 'পণ্যের মান খুব ভালো এবং ডেলিভারি অনেক দ্রুত ছিল।',
+      'date': 'গতকাল',
+    },
+    {
+      'name': 'সুমাইয়া আক্তার',
+      'rating': 5,
+      'comment': 'অরিজিনাল পণ্য পেয়েছি, সাথে ক্যাশব্যাকও তাৎক্ষণিক যুক্ত হয়েছে!',
+      'date': '৩ দিন আগে',
+    },
+    {
+      'name': 'তানভীর আহমেদ',
+      'rating': 4,
+      'comment': 'প্যাকেজিং সুন্দর ছিল, ব্যবহার ভালো লেগেছে।',
+      'date': '১ সপ্তাহ আগে',
+    },
+  ];
+
+  double get _avgRating {
+    if (_reviews.isEmpty) return 4.8;
+    final sum = _reviews.fold<int>(
+      0,
+      (s, r) => s + ((r['rating'] as num?)?.toInt() ?? 5),
+    );
+    return sum / _reviews.length;
+  }
+
+  Future<void> _openAddReviewSheet() async {
+    int stars = 5;
+    final ctrl = TextEditingController();
+    final submitted = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              16,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${widget.shopName} — রেটিং ও রিভিউ দিন',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(5, (i) {
+                    final idx = i + 1;
+                    return IconButton(
+                      onPressed: () => setSheet(() => stars = idx),
+                      icon: Icon(
+                        idx <= stars
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
+                        size: 34,
+                        color: const Color(0xFFF59E0B),
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: 'দোকান ও পণ্য সম্পর্কে আপনার অভিজ্ঞতা লিখুন...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: PartnerTheme.primaryBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('রিভিউ সাবমিট করুন'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (submitted == true && mounted) {
+      final acc = AuthService.cachedAccount;
+      setState(() {
+        _reviews.insert(0, {
+          'name': (acc?.name.isNotEmpty == true) ? acc!.name : 'গ্রাহক',
+          'rating': stars,
+          'comment': ctrl.text.trim().isNotEmpty
+              ? ctrl.text.trim()
+              : 'চমৎকার সার্ভিস!',
+          'date': 'এইমাত্র',
+        });
+      });
+    }
+    ctrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final ratingBn = _avgRating
+        .toStringAsFixed(1)
+        .replaceAllMapped(
+          RegExp(r'\d'),
+          (m) => '০১২৩৪৫৬৭৮৯'[int.parse(m.group(0)!)],
+        );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'দোকানের প্রোফাইল',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
+        children: [
+          // Shop Header Banner
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF0A3D7A), Color(0xFF1D4ED8)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        color: Colors.white,
+                        size: 30,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  widget.shopName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              const Icon(
+                                Icons.verified_rounded,
+                                color: Color(0xFF86EFAC),
+                                size: 17,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            AppLocationStore.shortLabel,
+                            style: const TextStyle(
+                              color: Color(0xFFDBEAFE),
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                color: Color(0xFFFBBF24),
+                                size: 16,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$ratingBn (${PartnerFinanceService.toBn(_reviews.length)} রিভিউ)',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '• ${PartnerFinanceService.toBn(widget.catalogProducts.length)}টি পণ্য',
+                                style: const TextStyle(
+                                  color: Color(0xFFDBEAFE),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _openAddReviewSheet,
+                        icon: const Icon(
+                          Icons.star_outline_rounded,
+                          size: 17,
+                          color: Colors.white,
+                        ),
+                        label: const Text(
+                          'রেটিং ও রিভিউ দিন',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.5),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Shop Products (3-column grid)
+          const Text(
+            'দোকানের সব পণ্য',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              childAspectRatio: 0.64,
+            ),
+            itemCount: widget.catalogProducts.length,
+            itemBuilder: (_, i) {
+              final prod = widget.catalogProducts[i];
+              final imgPath =
+                  (prod.imageAsset != null && prod.imageAsset!.isNotEmpty)
+                  ? prod.imageAsset!
+                  : PartnerFinanceService.defaultImageForProduct(
+                      prod.name,
+                      prod.category,
+                    );
+              return InkWell(
+                borderRadius: BorderRadius.circular(13),
+                onTap: () async {
+                  final res = await Navigator.of(context)
+                      .push<Map<String, dynamic>>(
+                        MaterialPageRoute(
+                          builder: (_) => _PersonalProductDetailPage(
+                            product: prod,
+                            shopName: widget.shopName,
+                            catalogProducts: widget.catalogProducts,
+                          ),
+                        ),
+                      );
+                  if (res != null && context.mounted) {
+                    Navigator.of(context).pop(res);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: borderCol),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(9),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: ProductImageThumb(imagePath: imgPath),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        prod.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        PartnerFinanceService.formatTaka(prod.sellPrice),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: PartnerTheme.primaryBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(prod.sellPrice * 0.02)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                          color: PartnerTheme.primaryEmerald,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+
+          // Customer Reviews Section
+          Row(
+            children: [
+              const Text(
+                'গ্রাহক রিভিউ ও রেটিং',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              Text(
+                '★ $ratingBn',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ..._reviews.map((r) {
+            final stars = (r['rating'] as num?)?.toInt() ?? 5;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: borderCol),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        r['name'].toString(),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: List.generate(
+                          5,
+                          (i) => Icon(
+                            i < stars
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            size: 14,
+                            color: const Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    r['comment'].toString(),
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    r['date'].toString(),
+                    style: TextStyle(fontSize: 10.5, color: mutedCol),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
 class _PersonalOrderConfirmPage extends StatefulWidget {
   final BusinessProduct initialProduct;
+  final List<({BusinessProduct product, int qty})>? initialCart;
   final String shopName;
   final List<BusinessProduct> catalogProducts;
 
   const _PersonalOrderConfirmPage({
     required this.initialProduct,
+    this.initialCart,
     required this.shopName,
     required this.catalogProducts,
   });
@@ -11427,6 +12709,8 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
   final List<({BusinessProduct product, int qty})> _cart = [];
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneCtrl;
+  late final TextEditingController _districtCtrl;
+  late final TextEditingController _upazilaCtrl;
   late final TextEditingController _addrCtrl;
   final TextEditingController _noteCtrl = TextEditingController();
 
@@ -11436,14 +12720,23 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
   @override
   void initState() {
     super.initState();
-    _cart.add((product: widget.initialProduct, qty: 1));
+    if (widget.initialCart != null && widget.initialCart!.isNotEmpty) {
+      _cart.addAll(widget.initialCart!);
+    } else {
+      _cart.add((product: widget.initialProduct, qty: 1));
+    }
     final acc = AuthService.cachedAccount;
+    final loc = AppLocationStore.notifier.value;
     _nameCtrl = TextEditingController(text: acc?.name ?? '');
     _phoneCtrl = TextEditingController(text: acc?.phone ?? '');
+    _districtCtrl = TextEditingController(
+      text: loc.district == 'সব জেলা' ? '' : loc.district,
+    );
+    _upazilaCtrl = TextEditingController(
+      text: loc.upazila == 'সব উপজেলা' ? '' : loc.upazila,
+    );
     _addrCtrl = TextEditingController(
-      text: (acc?.address.isNotEmpty == true)
-          ? acc!.address
-          : AppLocationStore.shortLabel,
+      text: (acc?.address.isNotEmpty == true) ? acc!.address : '',
     );
   }
 
@@ -11451,6 +12744,8 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _districtCtrl.dispose();
+    _upazilaCtrl.dispose();
     _addrCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
@@ -11579,10 +12874,15 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
       );
       return;
     }
-    if (_addrCtrl.text.trim().isEmpty) {
+    final fullAddress = [
+      _addrCtrl.text.trim(),
+      _upazilaCtrl.text.trim(),
+      _districtCtrl.text.trim(),
+    ].where((s) => s.isNotEmpty).join(', ');
+    if (fullAddress.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('অনুগ্রহ করে ডেলিভারি ঠিকানা লিখুন'),
+          content: Text('অনুগ্রহ করে ডেলিভারি ঠিকানা (জেলা, উপজেলা ও বাড়ি/এলাকা) লিখুন'),
           backgroundColor: PartnerTheme.dangerRose,
         ),
       );
@@ -11594,14 +12894,17 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
     final payLabel = _paymentMethod == 'cod'
         ? 'ক্যাশ অন ডেলিভারি'
         : 'অনলাইন পেমেন্ট ($_onlineChannel)';
+    _PersonalCartStore.clear();
     Navigator.of(context).pop(<String, dynamic>{
+      'subtotal': _subtotal,
+      'deliveryCharge': _deliveryCharge,
       'total': _grandTotal,
       'cashback': _cashbackTaka,
       'productSummary': summary,
       'paymentMethod': payLabel,
       'customerName': _nameCtrl.text.trim(),
       'phone': phoneDigits,
-      'address': _addrCtrl.text.trim(),
+      'address': fullAddress,
       'note': _noteCtrl.text.trim(),
     });
   }
@@ -11613,6 +12916,64 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
     final borderCol =
         isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final inputFill = isDark
+        ? const Color(0xFF151E32)
+        : const Color(0xFFF8FAFC);
+    final totalQty = _cart.fold<int>(0, (s, e) => s + e.qty);
+    final remainingForFreeDelivery = (1500.0 - _subtotal).clamp(0.0, 1500.0);
+
+    InputDecoration fieldDec(String label, IconData icon, {String? hint}) {
+      return InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon, size: 19, color: PartnerTheme.primaryBlue),
+        isDense: true,
+        filled: true,
+        fillColor: inputFill,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: BorderSide(color: borderCol),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: BorderSide(color: borderCol),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(
+            color: PartnerTheme.primaryBlue,
+            width: 1.4,
+          ),
+        ),
+      );
+    }
+
+    Widget sectionHeader(IconData icon, String title, {Widget? trailing}) {
+      return Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: PartnerTheme.primaryBlue),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -11623,9 +12984,141 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
       ),
       body: ListView(
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
         children: [
-          // 1. Cart Products Card
+          // 0. Hero Gradient Checkout Header + Free Delivery Progress
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF0A3D7A), Color(0xFF1D4ED8)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: PartnerTheme.primaryBlue.withValues(alpha: 0.2),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.shopName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'মোট ${PartnerFinanceService.toBn(totalQty)}টি পণ্য • ক্যাশব্যাক ${PartnerFinanceService.formatTaka(_cashbackTaka)}',
+                            style: const TextStyle(
+                              color: Color(0xFFDBEAFE),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_user_outlined,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'নিরাপদ অর্ডার',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 11),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        remainingForFreeDelivery <= 0
+                            ? Icons.celebration_rounded
+                            : Icons.local_shipping_outlined,
+                        color: const Color(0xFF86EFAC),
+                        size: 16,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          remainingForFreeDelivery <= 0
+                              ? 'অভিনন্দন! এই অর্ডারে ডেলিভারি চার্জ সম্পূর্ণ ফ্রি!'
+                              : 'আরও ${PartnerFinanceService.formatTaka(remainingForFreeDelivery)} টাকার পণ্য নিলেই ফ্রি ডেলিভারি!',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 1. Cart Products Card with Thumbnails
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -11636,57 +13129,103 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.shopping_cart_outlined,
-                      size: 19,
-                      color: PartnerTheme.primaryBlue,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'আপনার কার্ট (${PartnerFinanceService.toBn(_cart.length)}টি পণ্য)',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                sectionHeader(
+                  Icons.shopping_cart_outlined,
+                  'আপনার কার্ট (${PartnerFinanceService.toBn(_cart.length)}টি পণ্য)',
+                  trailing: InkWell(
+                    onTap: _openAddMoreProductSheet,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PartnerTheme.primaryBlue.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            size: 15,
+                            color: PartnerTheme.primaryBlue,
+                          ),
+                          SizedBox(width: 3),
+                          Text(
+                            'আরও পণ্য',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: PartnerTheme.primaryBlue,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: _openAddMoreProductSheet,
-                      icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
-                      label: const Text(
-                        'আরও পণ্য',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const Divider(height: 12),
+                const SizedBox(height: 10),
                 ...List.generate(_cart.length, (idx) {
                   final item = _cart[idx];
                   final p = item.product;
                   final lineTotal = p.sellPrice * item.qty;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                  final thumbPath =
+                      (p.imageAsset != null && p.imageAsset!.isNotEmpty)
+                      ? p.imageAsset!
+                      : PartnerFinanceService.defaultImageForProduct(
+                          p.name,
+                          p.category,
+                        );
+                  return Container(
+                    margin: EdgeInsets.only(
+                      bottom: idx == _cart.length - 1 ? 0 : 9,
+                    ),
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: inputFill,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderCol),
+                    ),
                     child: Row(
                       children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: SizedBox(
+                            width: 54,
+                            height: 54,
+                            child: ProductImageThumb(imagePath: thumbPath),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 p.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              const SizedBox(height: 2),
                               Text(
-                                '${PartnerFinanceService.formatTaka(p.sellPrice)} • ক্যাশব্যাক ${PartnerFinanceService.formatTaka(lineTotal * 0.02)}',
+                                PartnerFinanceService.formatTaka(lineTotal),
                                 style: const TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: PartnerTheme.primaryBlue,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(lineTotal * 0.02)}',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
                                   color: PartnerTheme.primaryEmerald,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -11694,31 +13233,50 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
                             ],
                           ),
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _updateQty(idx, -1),
-                              icon: const Icon(Icons.remove_circle_outline_rounded, size: 22),
-                            ),
-                            Text(
-                              PartnerFinanceService.toBn(item.qty),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                        const SizedBox(width: 6),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: borderCol),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
+                                onTap: () => _updateQty(idx, -1),
+                                borderRadius: BorderRadius.circular(9),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(6),
+                                  child: Icon(Icons.remove_rounded, size: 17),
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _updateQty(idx, 1),
-                              icon: const Icon(
-                                Icons.add_circle_rounded,
-                                size: 22,
-                                color: PartnerTheme.primaryBlue,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                ),
+                                child: Text(
+                                  PartnerFinanceService.toBn(item.qty),
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                              InkWell(
+                                onTap: () => _updateQty(idx, 1),
+                                borderRadius: BorderRadius.circular(9),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(6),
+                                  child: Icon(
+                                    Icons.add_rounded,
+                                    size: 17,
+                                    color: PartnerTheme.primaryBlue,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -11740,20 +13298,13 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'ডেলিভারি তথ্য',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
+                sectionHeader(Icons.location_on_outlined, 'ডেলিভারি তথ্য'),
+                const SizedBox(height: 12),
                 TextField(
                   controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'গ্রাহকের নাম *',
-                    prefixIcon: const Icon(Icons.person_outline_rounded, size: 19),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  decoration: fieldDec(
+                    'গ্রাহকের নাম *',
+                    Icons.person_outline_rounded,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -11764,39 +13315,54 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(11),
                   ],
-                  decoration: InputDecoration(
-                    labelText: 'মোবাইল নম্বর (১১ সংখ্যা) *',
-                    hintText: '01XXXXXXXXX',
-                    prefixIcon: const Icon(Icons.phone_outlined, size: 19),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  decoration: fieldDec(
+                    'মোবাইল নম্বর (১১ সংখ্যা) *',
+                    Icons.phone_outlined,
+                    hint: '01XXXXXXXXX',
                   ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _districtCtrl,
+                        decoration: fieldDec(
+                          'জেলা *',
+                          Icons.map_outlined,
+                          hint: 'যেমন: ঢাকা',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _upazilaCtrl,
+                        decoration: fieldDec(
+                          'উপজেলা / থানা *',
+                          Icons.location_city_outlined,
+                          hint: 'যেমন: মিরপুর',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _addrCtrl,
                   maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: 'ডেলিভারি ঠিকানা *',
-                    prefixIcon: const Icon(Icons.location_on_outlined, size: 19),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  decoration: fieldDec(
+                    'বাড়ি / রোড / গ্রাম / এলাকা *',
+                    Icons.home_outlined,
+                    hint: 'বাড়ি নং, রোড নং, বাজার বা মহল্লা',
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _noteCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'অতিরিক্ত নোট (ঐচ্ছিক)',
-                    prefixIcon: const Icon(Icons.note_outlined, size: 19),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  decoration: fieldDec(
+                    'অতিরিক্ত নোট (ঐচ্ছিক)',
+                    Icons.edit_note_rounded,
                   ),
                 ),
               ],
@@ -11815,48 +13381,61 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'পেমেন্ট পদ্ধতি নির্বাচন করুন',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                sectionHeader(
+                  Icons.account_balance_wallet_outlined,
+                  'পেমেন্ট পদ্ধতি',
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: InkWell(
                         onTap: () => setState(() => _paymentMethod = 'cod'),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 12,
+                          ),
                           decoration: BoxDecoration(
                             color: _paymentMethod == 'cod'
-                                ? PartnerTheme.primaryBlue
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
+                                ? PartnerTheme.primaryBlue.withValues(
+                                    alpha: 0.09,
+                                  )
+                                : inputFill,
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(
                               color: _paymentMethod == 'cod'
                                   ? PartnerTheme.primaryBlue
                                   : borderCol,
+                              width: _paymentMethod == 'cod' ? 1.6 : 1,
                             ),
                           ),
                           child: Column(
                             children: [
                               Icon(
-                                Icons.local_shipping_outlined,
-                                size: 20,
-                                color: _paymentMethod == 'cod'
-                                    ? Colors.white
-                                    : PartnerTheme.primaryBlue,
+                                _paymentMethod == 'cod'
+                                    ? Icons.check_circle_rounded
+                                    : Icons.local_shipping_outlined,
+                                size: 22,
+                                color: PartnerTheme.primaryBlue,
                               ),
-                              const SizedBox(height: 4),
-                              Text(
+                              const SizedBox(height: 5),
+                              const Text(
                                 'ক্যাশ অন ডেলিভারি',
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
-                                  color: _paymentMethod == 'cod'
-                                      ? Colors.white
-                                      : null,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'পণ্য হাতে পেয়ে টাকা দিন',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: mutedCol,
                                 ),
                               ),
                             ],
@@ -11868,38 +13447,51 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
                     Expanded(
                       child: InkWell(
                         onTap: () => setState(() => _paymentMethod = 'online'),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 12,
+                          ),
                           decoration: BoxDecoration(
                             color: _paymentMethod == 'online'
-                                ? PartnerTheme.primaryBlue
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
+                                ? PartnerTheme.primaryBlue.withValues(
+                                    alpha: 0.09,
+                                  )
+                                : inputFill,
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(
                               color: _paymentMethod == 'online'
                                   ? PartnerTheme.primaryBlue
                                   : borderCol,
+                              width: _paymentMethod == 'online' ? 1.6 : 1,
                             ),
                           ),
                           child: Column(
                             children: [
                               Icon(
-                                Icons.payment_rounded,
-                                size: 20,
-                                color: _paymentMethod == 'online'
-                                    ? Colors.white
-                                    : PartnerTheme.primaryBlue,
+                                _paymentMethod == 'online'
+                                    ? Icons.check_circle_rounded
+                                    : Icons.payment_rounded,
+                                size: 22,
+                                color: PartnerTheme.primaryBlue,
                               ),
-                              const SizedBox(height: 4),
-                              Text(
+                              const SizedBox(height: 5),
+                              const Text(
                                 'অনলাইন পেমেন্ট',
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
-                                  color: _paymentMethod == 'online'
-                                      ? Colors.white
-                                      : null,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'বিকাশ, নগদ, রকেট, কার্ড',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: mutedCol,
                                 ),
                               ),
                             ],
@@ -11910,21 +13502,33 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
                   ],
                 ),
                 if (_paymentMethod == 'online') ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      for (final ch in const ['বিকাশ', 'নগদ', 'রকেট', 'ব্যাংক কার্ড'])
+                      for (final ch in const [
+                        ('বিকাশ', Color(0xFFE2136E)),
+                        ('নগদ', Color(0xFFF7941D)),
+                        ('রকেট', Color(0xFF8C3494)),
+                        ('ব্যাংক কার্ড', Color(0xFF1D4ED8)),
+                      ])
                         ChoiceChip(
-                          label: Text(ch),
-                          selected: _onlineChannel == ch,
-                          selectedColor: PartnerTheme.primaryBlue,
+                          label: Text(ch.$1),
+                          selected: _onlineChannel == ch.$1,
+                          selectedColor: ch.$2,
+                          side: BorderSide(
+                            color: _onlineChannel == ch.$1 ? ch.$2 : borderCol,
+                          ),
                           labelStyle: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: _onlineChannel == ch ? Colors.white : null,
+                            color: _onlineChannel == ch.$1
+                                ? Colors.white
+                                : null,
                           ),
-                          onSelected: (_) => setState(() => _onlineChannel = ch),
+                          onSelected: (_) =>
+                              setState(() => _onlineChannel = ch.$1),
                         ),
                     ],
                   ),
@@ -11943,28 +13547,71 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
               border: Border.all(color: borderCol),
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sumRow('সাবটোটাল', PartnerFinanceService.formatTaka(_subtotal), mutedCol),
+                sectionHeader(Icons.receipt_long_outlined, 'বিলের হিসাব'),
+                const SizedBox(height: 10),
+                _sumRow(
+                  'পণ্যের ক্রয়মূল্য (সাবটোটাল)',
+                  PartnerFinanceService.formatTaka(_subtotal),
+                  mutedCol,
+                ),
                 _sumRow(
                   'ডেলিভারি চার্জ',
                   _deliveryCharge == 0
                       ? 'ফ্রি'
                       : PartnerFinanceService.formatTaka(_deliveryCharge),
-                  mutedCol,
+                  _deliveryCharge == 0
+                      ? PartnerTheme.primaryEmerald
+                      : mutedCol,
+                  bold: _deliveryCharge == 0,
                 ),
-                _sumRow(
-                  'ওয়ালেট ক্যাশব্যাক পাবেন',
-                  PartnerFinanceService.formatTaka(_cashbackTaka),
-                  PartnerTheme.primaryEmerald,
-                  bold: true,
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: PartnerTheme.primaryEmerald.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.card_giftcard_rounded,
+                        size: 17,
+                        color: PartnerTheme.primaryEmerald,
+                      ),
+                      const SizedBox(width: 7),
+                      const Expanded(
+                        child: Text(
+                          'ওয়ালেট ক্যাশব্যাক পাবেন',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: PartnerTheme.primaryEmerald,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        PartnerFinanceService.formatTaka(_cashbackTaka),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: PartnerTheme.primaryEmerald,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const Divider(height: 16),
+                const Divider(height: 18),
                 Row(
                   children: [
                     const Text(
                       'সর্বমোট পরিশোধযোগ্য',
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -11972,7 +13619,7 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
                     Text(
                       PartnerFinanceService.formatTaka(_grandTotal),
                       style: const TextStyle(
-                        fontSize: 17,
+                        fontSize: 18.5,
                         fontWeight: FontWeight.w800,
                         color: PartnerTheme.primaryBlue,
                       ),
@@ -11985,28 +13632,65 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
         ],
       ),
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: _confirmOrder,
-              icon: const Icon(Icons.check_circle_outline_rounded),
-              label: Text(
-                'অর্ডার কনফার্ম করুন (${PartnerFinanceService.formatTaka(_grandTotal)})',
-                style: const TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderCol)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 10,
+                offset: const Offset(0, -3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'সর্বমোট',
+                    style: TextStyle(fontSize: 11, color: mutedCol),
+                  ),
+                  Text(
+                    PartnerFinanceService.formatTaka(_grandTotal),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: PartnerTheme.primaryBlue,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: _confirmOrder,
+                    icon: const Icon(Icons.check_circle_rounded, size: 19),
+                    label: const Text(
+                      'অর্ডার কনফার্ম করুন',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: PartnerTheme.primaryBlue,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: PartnerTheme.primaryBlue,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
+            ],
           ),
         ),
       ),
@@ -12035,6 +13719,4697 @@ class _PersonalOrderConfirmPageState extends State<_PersonalOrderConfirmPage> {
               fontWeight: FontWeight.w700,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class PersonalTourTravelsScreen extends StatefulWidget {
+  final int initialTab;
+  const PersonalTourTravelsScreen({super.key, this.initialTab = 0});
+
+  @override
+  State<PersonalTourTravelsScreen> createState() =>
+      _PersonalTourTravelsScreenState();
+}
+
+class _PersonalTourTravelsScreenState extends State<PersonalTourTravelsScreen> {
+  static const String _bookingsPrefKey = 'priyodeal_tour_bookings_v1';
+
+  late int _activeTab;
+  String _searchQuery = '';
+  final TextEditingController _fromCtrl = TextEditingController();
+  final TextEditingController _toCtrl = TextEditingController();
+
+  String _bookingDateFilter = 'all'; // all | day | month | year | custom
+  DateTimeRange? _bookingCustomRange;
+  bool _showBookingSearch = false;
+  String _bookingSearchQuery = '';
+  final TextEditingController _bookingSearchCtrl = TextEditingController();
+
+  List<Map<String, dynamic>> _bookings = [];
+
+  static const List<Map<String, dynamic>> _packages = [
+    {
+      'id': 'TRV-001',
+      'title': 'কক্সবাজার ৩ দিন ২ রাত প্যাকেজ',
+      'agency': 'প্রিয়ডিল হলিডেজ',
+      'category': 'ট্যুর প্যাকেজ',
+      'location': 'চট্টগ্রাম • কক্সবাজার',
+      'duration': '৩ দিন ২ রাত',
+      'price': 6500.0,
+      'includes': 'এসি বাস + ৩ স্টার হোটেল + সকালের নাশতা ও গাইড',
+    },
+    {
+      'id': 'TRV-002',
+      'title': 'সাজেক ভ্যালি ও খাগড়াছড়ি গ্রুপ ট্যুর',
+      'agency': 'গ্রিন হিলস ট্রাভেলস',
+      'category': 'ট্যুর প্যাকেজ',
+      'location': 'চট্টগ্রাম • রাঙ্গামাটি',
+      'duration': '২ দিন ১ রাত',
+      'price': 5200.0,
+      'includes': 'চাঁদের গাড়ি + কটেজ + ৬ বেলা খাবার ও সাইটসিইং',
+    },
+    {
+      'id': 'TRV-003',
+      'title': 'সিলেট ও শ্রীমঙ্গল ট্যুর প্যাকেজ',
+      'agency': 'প্রিয়ডিল হলিডেজ',
+      'category': 'ট্যুর প্যাকেজ',
+      'location': 'সিলেট • মৌলভীবাজার',
+      'duration': '২ দিন ১ রাত',
+      'price': 4800.0,
+      'includes': 'চা বাগান, জাফলং, রাতারগুল ও রিসোর্ট স্টে',
+    },
+    {
+      'id': 'TRV-004',
+      'title': 'সেন্টমার্টিন দ্বীপ ২ দিন ১ রাত ট্যুর',
+      'agency': 'সি-ভিউ ট্রাভেলস',
+      'category': 'ট্যুর প্যাকেজ',
+      'location': 'চট্টগ্রাম • কক্সবাজার',
+      'duration': '২ দিন ১ রাত',
+      'price': 7200.0,
+      'includes': 'এসি বাস + জাহাজ টিকিট + বিচ রিসোর্ট ও বারবিকিউ',
+    },
+    {
+      'id': 'TRV-005',
+      'title': 'সুন্দরবন ক্রুজ ৩ দিন ২ রাত ট্যুর',
+      'agency': 'বেঙ্গল অ্যাডভেঞ্চার',
+      'category': 'ট্যুর প্যাকেজ',
+      'location': 'খুলনা • বাগেরহাট',
+      'duration': '৩ দিন ২ রাত',
+      'price': 9500.0,
+      'includes': 'ক্রুজ শিপ + কটকা ও করমজল ভ্রমণ + সকল খাবার',
+    },
+  ];
+
+  static List<String> get _allBangladeshLocations {
+    final set = <String>{
+      'ঢাকা', 'গাজীপুর', 'নারায়ণগঞ্জ', 'নরসিংদী', 'মুন্সীগঞ্জ', 'মানিকগঞ্জ',
+      'টাঙ্গাইল', 'কিশোরগঞ্জ', 'ফরিদপুর', 'মাদারীপুর', 'শরীয়তপুর', 'গোপালগঞ্জ', 'রাজবাড়ী',
+      'চট্টগ্রাম', 'কক্সবাজার', 'রাঙ্গামাটি', 'বান্দরবান', 'খাগড়াছড়ি', 'কুমিল্লা',
+      'ব্রাহ্মণবাড়িয়া', 'চাঁদপুর', 'ফেনী', 'নোয়াখালী', 'লক্ষ্মীপুর',
+      'সিলেট', 'মৌলভীবাজার', 'হবিগঞ্জ', 'সুনামগঞ্জ',
+      'রাজশাহী', 'বগুড়া', 'পাবনা', 'সিরাজগঞ্জ', 'নাটোর', 'নওগাঁ', 'জয়পুরহাট', 'চাঁপাইনবাবগঞ্জ',
+      'খুলনা', 'যশোর', 'সাতক্ষীরা', 'বাগেরহাট', 'কুষ্টিয়া', 'ঝিনাইদহ', 'চুয়াডাঙ্গা', 'মেহেরপুর', 'মাগুরা', 'নড়াইল',
+      'বরিশাল', 'পটুয়াখালী', 'ভোলা', 'পিরোজপুর', 'ঝালকাঠি', 'বরগুনা',
+      'রংপুর', 'দিনাজপুর', 'কুড়িগ্রাম', 'গাইবান্ধা', 'নীলফামারী', 'লালমনিরহাট', 'ঠাকুরগাঁও', 'পঞ্চগড়',
+      'ময়মনসিংহ', 'জামালপুর', 'শেরপুর', 'নেত্রকোনা',
+      'সাজেক ভ্যালি', 'সেন্টমার্টিন', 'শ্রীমঙ্গল', 'জাফলং', 'সুন্দরবন', 'কুয়াকাটা', 'টাঙ্গুয়ার হাওর',
+    };
+    for (final divEntry in AppLocationStore.bdLocations.entries) {
+      if (divEntry.key == 'সব বিভাগ') continue;
+      for (final distEntry in divEntry.value.entries) {
+        if (distEntry.key == 'সব জেলা') continue;
+        set.add(distEntry.key);
+        for (final up in distEntry.value) {
+          if (up != 'সব উপজেলা') set.add('$up, ${distEntry.key}');
+        }
+      }
+    }
+    return set.toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _activeTab = widget.initialTab;
+    AppLocationStore.load().then((_) {
+      if (mounted && _fromCtrl.text.trim().isEmpty) {
+        _fromCtrl.text = AppLocationStore.isNationwide
+            ? 'ঢাকা'
+            : AppLocationStore.shortLabel;
+      }
+    });
+    _loadBookings();
+  }
+
+  @override
+  void dispose() {
+    _fromCtrl.dispose();
+    _toCtrl.dispose();
+    _bookingSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadBookings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_bookingsPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _bookings = decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _saveBookings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_bookingsPrefKey, jsonEncode(_bookings));
+    } catch (_) {}
+  }
+
+  bool _matchesBookingDate(Map<String, dynamic> b) {
+    if (_bookingDateFilter == 'all') return true;
+    final raw = (b['rawDateIso'] ?? '').toString();
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) return true;
+    final now = DateTime.now();
+    if (_bookingDateFilter == 'day') {
+      return dt.year == now.year && dt.month == now.month && dt.day == now.day;
+    }
+    if (_bookingDateFilter == 'month') {
+      return dt.year == now.year && dt.month == now.month;
+    }
+    if (_bookingDateFilter == 'year') {
+      return dt.year == now.year;
+    }
+    if (_bookingDateFilter == 'custom' && _bookingCustomRange != null) {
+      final start = DateTime(
+        _bookingCustomRange!.start.year,
+        _bookingCustomRange!.start.month,
+        _bookingCustomRange!.start.day,
+      );
+      final end = DateTime(
+        _bookingCustomRange!.end.year,
+        _bookingCustomRange!.end.month,
+        _bookingCustomRange!.end.day,
+        23,
+        59,
+        59,
+      );
+      return !dt.isBefore(start) && !dt.isAfter(end);
+    }
+    return true;
+  }
+
+  bool _matchesBookingSearch(Map<String, dynamic> b) {
+    final q = _bookingSearchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final hay =
+        '${b['title'] ?? ''} ${b['agency'] ?? ''} ${b['txId'] ?? ''} ${b['id'] ?? ''} ${b['location'] ?? ''}'
+            .toLowerCase();
+    return hay.contains(q);
+  }
+
+  Future<void> _pickBookingCustomRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 3),
+      lastDate: DateTime(now.year + 1),
+      initialDateRange:
+          _bookingCustomRange ??
+          DateTimeRange(
+            start: now.subtract(const Duration(days: 30)),
+            end: now,
+          ),
+      helpText: 'তারিখ নির্বাচন করুন',
+      saveText: 'প্রয়োগ করুন',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _bookingCustomRange = picked;
+        _bookingDateFilter = 'custom';
+      });
+    }
+  }
+
+  Future<void> _openTourLocationPicker({
+    required String title,
+    required List<String> suggestions,
+    required TextEditingController targetCtrl,
+    bool updateFilter = false,
+  }) async {
+    String q = targetCtrl.text.trim();
+    final searchCtrl = TextEditingController(text: q);
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final filtered = q.isEmpty
+              ? suggestions
+              : suggestions
+                    .where((s) => s.toLowerCase().contains(q.toLowerCase()))
+                    .toList();
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.7,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 10, 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_rounded,
+                            color: Color(0xFF7C3AED),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: TextField(
+                        controller: searchCtrl,
+                        autofocus: true,
+                        onChanged: (v) => setSheet(() => q = v.trim()),
+                        decoration: InputDecoration(
+                          hintText: 'এলাকা বা ঠিকানা লিখুন বা নিচ থেকে বাছুন...',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 19,
+                          ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: const Color(0xFFF1F5F9),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (q.isNotEmpty)
+                      ListTile(
+                        leading: const Icon(
+                          Icons.add_location_alt_outlined,
+                          color: Color(0xFF7C3AED),
+                        ),
+                        title: Text(
+                          'ম্যানুয়াল ঠিকানা ব্যবহার করুন: "$q"',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF7C3AED),
+                          ),
+                        ),
+                        onTap: () => Navigator.pop(ctx, q),
+                      ),
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final item = filtered[i];
+                          return ListTile(
+                            leading: const Icon(
+                              Icons.place_outlined,
+                              size: 19,
+                              color: Color(0xFF64748B),
+                            ),
+                            title: Text(
+                              item,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            onTap: () => Navigator.pop(ctx, item),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+    if (picked != null && mounted) {
+      setState(() {
+        targetCtrl.text = picked;
+        if (updateFilter) {
+          _searchQuery = picked == 'সব গন্তব্য' ? '' : picked;
+        }
+      });
+    }
+  }
+
+  Future<void> _openPackageDetail(Map<String, dynamic> pkg) async {
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _TourPackageDetailPage(
+          pkg: pkg,
+          allPackages: _packages,
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    await _saveTourBookingResult(pkg, res);
+  }
+
+  Future<void> _saveTourBookingResult(
+    Map<String, dynamic> pkg,
+    Map<String, dynamic> res,
+  ) async {
+    final now = DateTime.now();
+    final ts = now.millisecondsSinceEpoch;
+    final bookingId = 'TRV-${ts.toString().substring(7)}';
+    final txId = 'TXN-TRV-${(ts % 1000000).toString().padLeft(6, '0')}';
+    final persons = (res['persons'] as num?)?.toInt() ?? 1;
+    final unitPrice = (pkg['price'] as num).toDouble();
+    final total = (res['total'] as num?)?.toDouble() ?? (unitPrice * persons);
+    final cashback = total * 0.02;
+    final travelDateStr = (res['travelDate'] ?? '').toString();
+    final bookedDateStr = PartnerFinanceService.formatBnDate(now);
+    final phoneDigits = (res['phone'] ?? '').toString();
+    final travelerName = (res['name'] ?? '').toString();
+    final payMethod = (res['paymentMethod'] ?? 'অনলাইন পেমেন্ট (বিকাশ)')
+        .toString();
+    final seats = (res['seats'] ?? '').toString();
+    final packageType = (res['packageType'] ?? 'সিঙ্গেল').toString();
+    final seatList = seats
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (seatList.isNotEmpty) {
+      await _TourSeatStore.bookSeats(
+        (pkg['id'] ?? pkg['title']).toString(),
+        seatList,
+      );
+    }
+
+    setState(() {
+      _bookings.insert(0, {
+        'id': bookingId,
+        'txId': txId,
+        'title': pkg['title'],
+        'agency': pkg['agency'],
+        'location': pkg['location'],
+        'packageType': packageType,
+        'persons': persons,
+        'seats': seats,
+        'travelDate': travelDateStr,
+        'date': bookedDateStr,
+        'rawDateIso': now.toIso8601String(),
+        'amount': total,
+        'cashback': cashback,
+        'paymentMethod': payMethod,
+        'customerName': travelerName,
+        'phone': phoneDigits,
+        'status': 'বুকিং কনফার্মড',
+      });
+      _activeTab = 1;
+    });
+    await _saveBookings();
+    await PersonalWalletStore.addCashback(
+      shopName: pkg['agency'].toString(),
+      productName: pkg['title'].toString(),
+      purchaseAmount: total,
+    );
+    if (!mounted) return;
+    // Congratulations celebration popup before showing the voucher
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        contentPadding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                color: PartnerTheme.primaryEmerald.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.celebration_rounded,
+                size: 36,
+                color: PartnerTheme.primaryEmerald,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'অভিনন্দন!',
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                color: PartnerTheme.primaryEmerald,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'আপনার "${pkg['title']}" বুকিং সফলভাবে সম্পন্ন হয়েছে! শুভ ভ্রমণ ও আনন্দময় যাত্রার শুভেচ্ছা রইলো।',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13.5, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: PartnerTheme.primaryEmerald.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                'ওয়ালেটে ${PartnerFinanceService.formatTaka(cashback)} ক্যাশব্যাক যুক্ত হয়েছে',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: PartnerTheme.primaryEmerald,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                label: const Text(
+                  'ভাউচার দেখুন',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: PartnerTheme.primaryBlue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _showTransactionVoucherDialog(
+      context,
+      title: 'ট্যুর ও ট্রাভেলস ভাউচার',
+      txId: txId,
+      amount: total,
+      rows: [
+        ('বুকিং আইডি', bookingId),
+        ('প্যাকেজ', pkg['title'].toString()),
+        ('প্যাকেজের ধরন', packageType),
+        ('এজেন্সি', pkg['agency'].toString()),
+        if (seats.isNotEmpty) ('সিট নম্বর', seats),
+        ('যাত্রীর নাম', travelerName),
+        ('মোবাইল', phoneDigits),
+        ('যাত্রীর সংখ্যা', '${PartnerFinanceService.toBn(persons)} জন'),
+        ('ভ্রমণের তারিখ', travelDateStr),
+        ('পেমেন্ট পদ্ধতি', payMethod),
+        ('ওয়ালেট ক্যাশব্যাক', PartnerFinanceService.formatTaka(cashback)),
+        ('স্ট্যাটাস', 'বুকিং কনফার্মড'),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    final q = _searchQuery.trim().toLowerCase();
+    final filteredPackages = _packages.where((pkg) {
+      if (!AppLocationStore.isNationwide) {
+        final locText = '${pkg['location']} ${pkg['title']}';
+        if (!AppLocationStore.matchesLocation(locText) &&
+            !locText.contains('সারা দেশ')) {
+          return false;
+        }
+      }
+      if (q.isNotEmpty) {
+        final hay =
+            '${pkg['title']} ${pkg['agency']} ${pkg['location']} ${pkg['category']}'
+                .toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    final filteredBookings = _bookings
+        .where((b) => _matchesBookingDate(b) && _matchesBookingSearch(b))
+        .toList();
+    final totalTourSpend = filteredBookings.fold<double>(
+      0.0,
+      (s, b) => s + ((b['amount'] as num?)?.toDouble() ?? 0.0),
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'ট্যুর অ্যান্ড ট্রাভেলস',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        actions: [
+          AppLocationStore.compactButton(context),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: ValueListenableBuilder(
+        valueListenable: AppLocationStore.notifier,
+        builder: (_, _, _) => Column(
+          children: [
+            // Top 2-Tab Switcher
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF151E32)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Row(
+                  children: [
+                    for (final tab in const [
+                      (0, 'প্যাকেজ ও সেবা'),
+                      (1, 'আমার বুকিং ও ট্র্যাকিং'),
+                    ])
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _activeTab = tab.$1),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            decoration: BoxDecoration(
+                              color: _activeTab == tab.$1
+                                  ? const Color(0xFF7C3AED)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              tab.$2,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: _activeTab == tab.$1
+                                    ? Colors.white
+                                    : mutedCol,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: _activeTab == 0
+                  ? Column(
+                      children: [
+                        // Destination & Packages Dashboard Banner
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF5B21B6), Color(0xFF7C3AED)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.explore_rounded,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'লোকেশন',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981)
+                                            .withValues(alpha: 0.25),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFF86EFAC)
+                                              .withValues(alpha: 0.6),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 6,
+                                            height: 6,
+                                            decoration: const BoxDecoration(
+                                              color: Color(0xFF86EFAC),
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'রানিং ট্যুর: ${PartnerFinanceService.toBn(filteredPackages.length)}টি',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                // Manual Route Builder: কোথা থেকে -> কোথায় যাবেন (Tap to pick or type manually)
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _fromCtrl,
+                                        readOnly: true,
+                                        onTap: () => _openTourLocationPicker(
+                                          title: 'কোথা থেকে যাত্রা করবেন?',
+                                          targetCtrl: _fromCtrl,
+                                          suggestions: _allBangladeshLocations,
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText: 'কোথা থেকে',
+                                          hintStyle: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                          ),
+                                          prefixIcon: const Icon(
+                                            Icons.my_location_rounded,
+                                            size: 15,
+                                            color: Colors.white,
+                                          ),
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 8,
+                                              ),
+                                          filled: true,
+                                          fillColor: Colors.white.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            borderSide: BorderSide.none,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                      ),
+                                      child: Icon(
+                                        Icons.arrow_forward_rounded,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _toCtrl,
+                                        readOnly: true,
+                                        onTap: () => _openTourLocationPicker(
+                                          title: 'গন্তব্য (কোথায় যাবেন?)',
+                                          targetCtrl: _toCtrl,
+                                          updateFilter: false,
+                                          suggestions: [
+                                            'সব গন্তব্য',
+                                            ..._allBangladeshLocations,
+                                          ],
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText: 'কোথায় যাবেন?',
+                                          hintStyle: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                          ),
+                                          prefixIcon: const Icon(
+                                            Icons.location_on_outlined,
+                                            size: 15,
+                                            color: Colors.white,
+                                          ),
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 8,
+                                              ),
+                                          filled: true,
+                                          fillColor: Colors.white.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            borderSide: BorderSide.none,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      final dest = _toCtrl.text.trim();
+                                      setState(() {
+                                        _searchQuery =
+                                            (dest.isEmpty ||
+                                                dest == 'সব গন্তব্য')
+                                            ? ''
+                                            : dest;
+                                      });
+                                    },
+                                    icon: const Icon(
+                                      Icons.search_rounded,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      'ট্যুর সার্চ করুন',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: const Color(0xFF5B21B6),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Expanded(
+                          child: filteredPackages.isEmpty
+                              ? Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.flight_takeoff_rounded,
+                                        size: 44,
+                                        color: mutedCol,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'এই এলাকায় কোনো প্যাকেজ পাওয়া যায়নি',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: mutedCol,
+                                        ),
+                                      ),
+                                      if (!AppLocationStore.isNationwide) ...[
+                                        const SizedBox(height: 10),
+                                        OutlinedButton.icon(
+                                          onPressed: () =>
+                                              AppLocationStore.save(
+                                                'সব বিভাগ',
+                                                'সব জেলা',
+                                                'সব উপজেলা',
+                                              ),
+                                          icon: const Icon(
+                                            Icons.public_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text(
+                                            'সারা দেশের প্যাকেজ দেখুন',
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                )
+                              : GridView.builder(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    4,
+                                    14,
+                                    24,
+                                  ),
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: 2,
+                                        crossAxisSpacing: 10,
+                                        mainAxisSpacing: 10,
+                                        childAspectRatio: 0.67,
+                                      ),
+                                  itemCount: filteredPackages.length,
+                                  itemBuilder: (_, i) {
+                                    final pkg = filteredPackages[i];
+                                    final price = (pkg['price'] as num)
+                                        .toDouble();
+                                    final t = pkg['title'].toString();
+                                    final (
+                                      Color c1,
+                                      Color c2,
+                                      IconData ic,
+                                    ) = t.contains('কক্সবাজার')
+                                        ? (
+                                            const Color(0xFF0284C7),
+                                            const Color(0xFF0EA5E9),
+                                            Icons.beach_access_rounded,
+                                          )
+                                        : t.contains('সাজেক')
+                                        ? (
+                                            const Color(0xFF047857),
+                                            const Color(0xFF10B981),
+                                            Icons.landscape_rounded,
+                                          )
+                                        : t.contains('সিলেট')
+                                        ? (
+                                            const Color(0xFF15803D),
+                                            const Color(0xFF22C55E),
+                                            Icons.park_rounded,
+                                          )
+                                        : t.contains('মাইক্রোবাস')
+                                        ? (
+                                            const Color(0xFF1D4ED8),
+                                            const Color(0xFF3B82F6),
+                                            Icons.directions_car_rounded,
+                                          )
+                                        : (
+                                            const Color(0xFF5B21B6),
+                                            const Color(0xFF7C3AED),
+                                            Icons.flight_takeoff_rounded,
+                                          );
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(15),
+                                      onTap: () => _openPackageDetail(pkg),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(9),
+                                        decoration: BoxDecoration(
+                                          color: cardBg,
+                                          borderRadius:
+                                              BorderRadius.circular(15),
+                                          border: Border.all(color: borderCol),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: Container(
+                                                width: double.infinity,
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    colors: [c1, c2],
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(11),
+                                                ),
+                                                child: Stack(
+                                                  children: [
+                                                    Center(
+                                                      child: Column(
+                                                        mainAxisAlignment:
+                                                            MainAxisAlignment
+                                                                .center,
+                                                        children: [
+                                                          Icon(
+                                                            ic,
+                                                            size: 32,
+                                                            color: Colors.white,
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 4,
+                                                          ),
+                                                          Text(
+                                                            pkg['duration']
+                                                                .toString(),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style:
+                                                                const TextStyle(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  fontSize: 9.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      top: 5,
+                                                      left: 5,
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 5,
+                                                              vertical: 2,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.black
+                                                              .withValues(
+                                                                alpha: 0.45,
+                                                              ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                6,
+                                                              ),
+                                                        ),
+                                                        child: const Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              Icons.star_rounded,
+                                                              size: 11,
+                                                              color: Color(
+                                                                0xFFFBBF24,
+                                                              ),
+                                                            ),
+                                                            SizedBox(width: 2),
+                                                            Text(
+                                                              '৪.৮',
+                                                              style: TextStyle(
+                                                                color: Colors
+                                                                    .white,
+                                                                fontSize: 9.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      bottom: 5,
+                                                      right: 5,
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 5,
+                                                              vertical: 2,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.white
+                                                              .withValues(
+                                                                alpha: 0.22,
+                                                              ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                6,
+                                                              ),
+                                                        ),
+                                                        child: const Text(
+                                                          'সিট প্ল্যান',
+                                                          style: TextStyle(
+                                                            color: Colors.white,
+                                                            fontSize: 8.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 7),
+                                            Text(
+                                              pkg['title'].toString(),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.2,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              pkg['agency'].toString(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                color: mutedCol,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              PartnerFinanceService.formatTaka(
+                                                price,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w800,
+                                                color: PartnerTheme.primaryBlue,
+                                              ),
+                                            ),
+                                            Text(
+                                              'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(price * 0.02)}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w700,
+                                                color:
+                                                    PartnerTheme.primaryEmerald,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                      children: [
+                        // Date filter + Search icon
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final f in const [
+                                      ('all', 'সব'),
+                                      ('day', 'দিন'),
+                                      ('month', 'মাস'),
+                                      ('year', 'বছর'),
+                                      ('custom', 'কাস্টম'),
+                                    ])
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(
+                                            f.$2,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: _bookingDateFilter == f.$1
+                                                  ? Colors.white
+                                                  : null,
+                                            ),
+                                          ),
+                                          selected: _bookingDateFilter == f.$1,
+                                          selectedColor: const Color(
+                                            0xFF7C3AED,
+                                          ),
+                                          onSelected: (_) {
+                                            if (f.$1 == 'custom') {
+                                              _pickBookingCustomRange();
+                                            } else {
+                                              setState(
+                                                () =>
+                                                    _bookingDateFilter = f.$1,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'খুঁজুন',
+                              onPressed: () => setState(
+                                () => _showBookingSearch = !_showBookingSearch,
+                              ),
+                              icon: Icon(
+                                _showBookingSearch
+                                    ? Icons.search_off_rounded
+                                    : Icons.search_rounded,
+                                color: const Color(0xFF7C3AED),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_showBookingSearch) ...[
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _bookingSearchCtrl,
+                            onChanged: (v) =>
+                                setState(() => _bookingSearchQuery = v),
+                            decoration: InputDecoration(
+                              hintText: 'বুকিং বা ট্রানজেকশন আইডি খুঁজুন...',
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 19,
+                              ),
+                              isDense: true,
+                              filled: true,
+                              fillColor: cardBg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        // Total Tour Spend Card
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF5B21B6), Color(0xFF7C3AED)],
+                            ),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.flight_takeoff_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'মোট ট্যুর ও ট্রাভেলস',
+                                      style: TextStyle(
+                                        color: Color(0xFFEDE9FE),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      PartnerFinanceService.formatTaka(
+                                        totalTourSpend,
+                                      ),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '${PartnerFinanceService.toBn(filteredBookings.length)}টি বুকিং',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (filteredBookings.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Center(
+                              child: Text(
+                                'এখনো কোনো ট্যুর বা টিকিট বুকিং নেই',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: mutedCol,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          ...filteredBookings.map((b) {
+                            final txId = (b['txId'] ?? b['id'] ?? '')
+                                .toString();
+                            final amt =
+                                (b['amount'] as num?)?.toDouble() ?? 0.0;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(13),
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(color: borderCol),
+                              ),
+                              child: InkWell(
+                                onTap: () => _showTransactionVoucherDialog(
+                                  context,
+                                  title: 'ট্যুর ও ট্রাভেলস ভাউচার',
+                                  txId: txId,
+                                  amount: amt,
+                                  rows: [
+                                    ('বুকিং আইডি', (b['id'] ?? '').toString()),
+                                    ('প্যাকেজ', (b['title'] ?? '').toString()),
+                                    if ((b['packageType'] ?? '')
+                                        .toString()
+                                        .isNotEmpty)
+                                      (
+                                        'প্যাকেজের ধরন',
+                                        (b['packageType'] ?? '').toString(),
+                                      ),
+                                    ('এজেন্সি', (b['agency'] ?? '').toString()),
+                                    if ((b['seats'] ?? '')
+                                        .toString()
+                                        .isNotEmpty)
+                                      ('সিট নম্বর', (b['seats'] ?? '').toString()),
+                                    if ((b['customerName'] ?? '')
+                                        .toString()
+                                        .isNotEmpty)
+                                      (
+                                        'যাত্রীর নাম',
+                                        (b['customerName'] ?? '').toString(),
+                                      ),
+                                    if ((b['phone'] ?? '')
+                                        .toString()
+                                        .isNotEmpty)
+                                      ('মোবাইল', (b['phone'] ?? '').toString()),
+                                    if (b['persons'] != null)
+                                      (
+                                        'যাত্রীর সংখ্যা',
+                                        '${PartnerFinanceService.toBn((b['persons'] as num).toInt())} জন',
+                                      ),
+                                    (
+                                      'ভ্রমণের তারিখ',
+                                      (b['travelDate'] ?? '').toString(),
+                                    ),
+                                    (
+                                      'পেমেন্ট পদ্ধতি',
+                                      (b['paymentMethod'] ?? '').toString(),
+                                    ),
+                                    if (b['cashback'] != null)
+                                      (
+                                        'ওয়ালেট ক্যাশব্যাক',
+                                        PartnerFinanceService.formatTaka(
+                                          (b['cashback'] as num).toDouble(),
+                                        ),
+                                      ),
+                                    ('তারিখ', (b['date'] ?? '').toString()),
+                                    (
+                                      'স্ট্যাটাস',
+                                      (b['status'] ?? 'বুকিং কনফার্মড')
+                                          .toString(),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          txId,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF7C3AED),
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          PartnerFinanceService.formatTaka(amt),
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: PartnerTheme.primaryBlue,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      (b['title'] ?? '').toString(),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${b['agency']} • ভ্রমণ: ${b['travelDate']}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: mutedCol,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HouseRentDetailPage extends StatefulWidget {
+  final Map<String, dynamic> listing;
+  const _HouseRentDetailPage({required this.listing});
+
+  @override
+  State<_HouseRentDetailPage> createState() => _HouseRentDetailPageState();
+}
+
+class _HouseRentDetailPageState extends State<_HouseRentDetailPage> {
+  final PageController _pageCtrl = PageController();
+  int _photoIdx = 0;
+
+  static const List<({String title, String subtitle, IconData icon, Color c1, Color c2})>
+      _galleryPhotos = [
+    (
+      title: 'ড্রয়িং ও ডাইনিং রুম',
+      subtitle: 'প্রশস্ত খোলামেলা লিভিং স্পেস ও আধুনিক টাইলস',
+      icon: Icons.weekend_rounded,
+      c1: Color(0xFFEA580C),
+      c2: Color(0xFFF97316),
+    ),
+    (
+      title: 'মাস্টার বেডরুম',
+      subtitle: 'পর্যাপ্ত আলো-বাতাস, অ্যাটাচড বাথ ও বারান্দা',
+      icon: Icons.bed_rounded,
+      c1: Color(0xFF0A3D7A),
+      c2: Color(0xFF1D4ED8),
+    ),
+    (
+      title: 'আধুনিক কিচেন ও বারান্দা',
+      subtitle: 'লাইনের গ্যাস / সিলিন্ডার ও কেবিনেট সুবিধা',
+      icon: Icons.kitchen_rounded,
+      c1: Color(0xFF047857),
+      c2: Color(0xFF10B981),
+    ),
+    (
+      title: 'ভবনের বাইরের দৃশ্য ও পার্কিং',
+      subtitle: '২৪ ঘণ্টা সিসিটিভি, লিফট ও নিরাপত্তা প্রহরী',
+      icon: Icons.apartment_rounded,
+      c1: Color(0xFF5B21B6),
+      c2: Color(0xFF7C3AED),
+    ),
+  ];
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openVisitRequestSheet() async {
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _HouseVisitRequestPage(listing: widget.listing),
+      ),
+    );
+    if (res == null || !mounted) return;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final txId = 'VST-RNT-${(ts % 1000000).toString().padLeft(6, '0')}';
+    final rent = (widget.listing['rent'] as num).toDouble();
+    await _showTransactionVoucherDialog(
+      context,
+      title: 'বাসা ভিজিট আবেদন কনফার্মড',
+      txId: txId,
+      amount: rent,
+      rows: [
+        ('বাসা', widget.listing['title'].toString()),
+        ('এলাকা', widget.listing['location'].toString()),
+        ('মাসিক ভাড়া', PartnerFinanceService.formatTaka(rent)),
+        ('আবেদনকারী', (res['name'] ?? '').toString()),
+        ('মোবাইল', (res['phone'] ?? '').toString()),
+        ('ভিজিটের তারিখ', (res['visitDate'] ?? '').toString()),
+        ('সময়', (res['timeSlot'] ?? '').toString()),
+        ('মালিক', '${widget.listing['owner']} (${widget.listing['phone']})'),
+        ('স্ট্যাটাস', 'ভিজিট আবেদন গৃহীত'),
+      ],
+    );
+    if (!mounted) return;
+    Navigator.of(context).pop(<String, dynamic>{
+      'txId': txId,
+      'title': widget.listing['title'],
+      'location': widget.listing['location'],
+      'rent': rent,
+      'owner': '${widget.listing['owner']} (${widget.listing['phone']})',
+      'visitDate': (res['visitDate'] ?? '').toString(),
+      'timeSlot': (res['timeSlot'] ?? '').toString(),
+      'rawDateIso': DateTime.now().toIso8601String(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.listing;
+    final rent = (item['rent'] as num).toDouble();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const orange = Color(0xFFEA580C);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'বাসার ছবি ও বিস্তারিত',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 100),
+        children: [
+          // Swipeable Photo Gallery
+          SizedBox(
+            height: 210,
+            child: PageView.builder(
+              controller: _pageCtrl,
+              itemCount: _galleryPhotos.length,
+              onPageChanged: (i) => setState(() => _photoIdx = i),
+              itemBuilder: (_, i) {
+                final ph = _galleryPhotos[i];
+                return Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [ph.c1, ph.c2],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 66,
+                        height: 66,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(ph.icon, size: 36, color: Colors.white),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        ph.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        ph.subtitle,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFFF1F5F9),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(_galleryPhotos.length, (i) {
+              final active = i == _photoIdx;
+              return Container(
+                width: active ? 22 : 7,
+                height: 7,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: active ? orange : borderCol,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 14),
+          // Details Card
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: orange.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        item['type'].toString(),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: orange,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${PartnerFinanceService.formatTaka(rent)} / মাস',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: orange,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  item['title'].toString(),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(Icons.location_on_outlined, size: 16, color: mutedCol),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        item['location'].toString(),
+                        style: TextStyle(fontSize: 13, color: mutedCol),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 22),
+                Text(
+                  'বিস্তারিত তথ্য: ${item['size']}',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'মালিক / যোগাযোগ: ${item['owner']} (${item['phone']})',
+                  style: TextStyle(fontSize: 12.5, color: mutedCol),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderCol)),
+          ),
+          child: SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: _openVisitRequestSheet,
+              icon: const Icon(Icons.event_available_rounded),
+              label: const Text(
+                'ভিজিটের জন্য আবেদন করুন',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: orange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PersonalHouseRentScreen extends StatefulWidget {
+  const PersonalHouseRentScreen({super.key});
+
+  @override
+  State<PersonalHouseRentScreen> createState() =>
+      _PersonalHouseRentScreenState();
+}
+
+class _PersonalHouseRentScreenState extends State<PersonalHouseRentScreen> {
+  static const String _visitsPrefKey = 'priyodeal_house_visits_v1';
+  int _activeTab = 0; // 0 = বাসা ভাড়া, 1 = অর্ডার ও ট্র্যাকিং
+  double _minRent = 0;
+  double _maxRent = 50000;
+  final TextEditingController _minRentCtrl = TextEditingController(
+    text: '0',
+  );
+  final TextEditingController _maxRentCtrl = TextEditingController(
+    text: '50000',
+  );
+  String _selectedType = 'সব';
+  String _searchQuery = '';
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  String _visitDateFilter = 'all'; // all | day | month | year | custom
+  DateTimeRange? _visitCustomRange;
+  bool _showVisitSearch = false;
+  String _visitSearchQuery = '';
+  final TextEditingController _visitSearchCtrl = TextEditingController();
+  List<Map<String, dynamic>> _visits = [];
+
+  static const List<Map<String, dynamic>> _listings = [
+    {
+      'id': 'RNT-001',
+      'title': '৩ বেডরুম আধুনিক ফ্যামিলি ফ্ল্যাট',
+      'type': 'ফ্যামিলি',
+      'location': 'ঢাকা • মিরপুর ১০',
+      'rent': 16500.0,
+      'size': '১২৫০ বর্গফুট • ৩ বেড • ২ বাথ',
+      'owner': 'মো. কামাল হোসেন',
+      'phone': '01711000111',
+      'booked': false,
+    },
+    {
+      'id': 'RNT-002',
+      'title': '২ বেডরুম আলো-বাতাসযুক্ত ফ্ল্যাট',
+      'type': 'ফ্যামিলি',
+      'location': 'ঢাকা • উত্তরা সেক্টর ৭',
+      'rent': 12000.0,
+      'size': '৯৫০ বর্গফুট • ২ বেড • ২ বাথ',
+      'owner': 'হাজী আব্দুল মতিন',
+      'phone': '01812000222',
+      'booked': false,
+    },
+    {
+      'id': 'RNT-003',
+      'title': 'ব্যাচেলর সিঙ্গেল রুম (অ্যাটাচড বাথ)',
+      'type': 'ব্যাচেলর',
+      'location': 'ঢাকা • ধানমন্ডি ১৫',
+      'rent': 6500.0,
+      'size': '১ রুম • ওয়াইফাই ও লিফট সুবিধা',
+      'owner': 'সাঈদুর রহমান',
+      'phone': '01913000333',
+      'booked': true,
+    },
+    {
+      'id': 'RNT-004',
+      'title': 'কমার্শিয়াল অফিস স্পেস (মেইন রোড)',
+      'type': 'অফিস স্পেস',
+      'location': 'চট্টগ্রাম • আগ্রাবাদ',
+      'rent': 28000.0,
+      'size': '১৫০০ বর্গফুট • জেনারেটর ও পার্কিং',
+      'owner': 'সিটি প্রপার্টিজ',
+      'phone': '01614000444',
+      'booked': false,
+    },
+    {
+      'id': 'RNT-005',
+      'title': 'সাবলেট রুম (ছোট পরিবার / চাকরিজীবী)',
+      'type': 'সাবলেট',
+      'location': 'রাজশাহী • সাহেব বাজার',
+      'rent': 4500.0,
+      'size': '১ বেড • শেয়ার্ড কিচেন ও বারান্দা',
+      'owner': 'নাসরিন আক্তার',
+      'phone': '01715000555',
+      'booked': true,
+    },
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    AppLocationStore.load();
+    _loadVisits();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _minRentCtrl.dispose();
+    _maxRentCtrl.dispose();
+    _visitSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadVisits() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_visitsPrefKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _visits = decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _saveVisits() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_visitsPrefKey, jsonEncode(_visits));
+    } catch (_) {}
+  }
+
+  bool _matchesVisitDate(Map<String, dynamic> v) {
+    if (_visitDateFilter == 'all') return true;
+    final dt = DateTime.tryParse((v['rawDateIso'] ?? '').toString());
+    if (dt == null) return true;
+    final now = DateTime.now();
+    if (_visitDateFilter == 'day') {
+      return dt.year == now.year && dt.month == now.month && dt.day == now.day;
+    }
+    if (_visitDateFilter == 'month') {
+      return dt.year == now.year && dt.month == now.month;
+    }
+    if (_visitDateFilter == 'year') return dt.year == now.year;
+    if (_visitDateFilter == 'custom' && _visitCustomRange != null) {
+      final start = DateTime(
+        _visitCustomRange!.start.year,
+        _visitCustomRange!.start.month,
+        _visitCustomRange!.start.day,
+      );
+      final end = DateTime(
+        _visitCustomRange!.end.year,
+        _visitCustomRange!.end.month,
+        _visitCustomRange!.end.day,
+        23,
+        59,
+        59,
+      );
+      return !dt.isBefore(start) && !dt.isAfter(end);
+    }
+    return true;
+  }
+
+  bool _matchesVisitSearch(Map<String, dynamic> v) {
+    final q = _visitSearchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final hay =
+        '${v['title'] ?? ''} ${v['location'] ?? ''} ${v['txId'] ?? ''} ${v['owner'] ?? ''}'
+            .toLowerCase();
+    return hay.contains(q);
+  }
+
+  Future<void> _pickVisitCustomRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 3),
+      lastDate: DateTime(now.year + 1),
+      initialDateRange:
+          _visitCustomRange ??
+          DateTimeRange(
+            start: now.subtract(const Duration(days: 30)),
+            end: now,
+          ),
+      helpText: 'তারিখ নির্বাচন করুন',
+      saveText: 'প্রয়োগ করুন',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _visitCustomRange = picked;
+        _visitDateFilter = 'custom';
+      });
+    }
+  }
+
+  void _setRentBounds(double minVal, double maxVal, {bool syncText = true}) {
+    setState(() {
+      _minRent = minVal;
+      _maxRent = maxVal;
+      if (syncText) {
+        _minRentCtrl.text = minVal.round().toString();
+        _maxRentCtrl.text = maxVal.round().toString();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const orange = Color(0xFFEA580C);
+
+    final q = _searchQuery.trim().toLowerCase();
+    final filtered = _listings.where((item) {
+      final rent = (item['rent'] as num).toDouble();
+      if (rent < _minRent || rent > _maxRent) return false;
+      if (_selectedType != 'সব' && item['type'] != _selectedType) return false;
+      if (!AppLocationStore.isNationwide &&
+          !AppLocationStore.matchesLocation(
+            '${item['location']} ${item['title']}',
+          )) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final hay =
+            '${item['title']} ${item['location']} ${item['type']} ${item['size']}'
+                .toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'বাসা ভাড়া (To-Let)',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        actions: [
+          AppLocationStore.compactButton(context),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: ValueListenableBuilder(
+        valueListenable: AppLocationStore.notifier,
+        builder: (_, _, _) => Column(
+          children: [
+            // Top 2-Tab Switcher: বাসা ভাড়া | অর্ডার ও ট্র্যাকিং
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF151E32)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Row(
+                  children: [
+                    for (final tab in const [
+                      (0, 'বাসা ভাড়া'),
+                      (1, 'অর্ডার ও ট্র্যাকিং'),
+                    ])
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _activeTab = tab.$1),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            decoration: BoxDecoration(
+                              color: _activeTab == tab.$1
+                                  ? orange
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              tab.$2,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: _activeTab == tab.$1
+                                    ? Colors.white
+                                    : mutedCol,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (_activeTab == 1)
+              Expanded(
+                child: Builder(
+                  builder: (_) {
+                    final filteredVisits = _visits
+                        .where(
+                          (v) => _matchesVisitDate(v) && _matchesVisitSearch(v),
+                        )
+                        .toList();
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final f in const [
+                                      ('all', 'সব'),
+                                      ('day', 'দিন'),
+                                      ('month', 'মাস'),
+                                      ('year', 'বছর'),
+                                      ('custom', 'কাস্টম'),
+                                    ])
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(
+                                            f.$2,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: _visitDateFilter == f.$1
+                                                  ? Colors.white
+                                                  : null,
+                                            ),
+                                          ),
+                                          selected: _visitDateFilter == f.$1,
+                                          selectedColor: orange,
+                                          onSelected: (_) {
+                                            if (f.$1 == 'custom') {
+                                              _pickVisitCustomRange();
+                                            } else {
+                                              setState(
+                                                () => _visitDateFilter = f.$1,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'খুঁজুন',
+                              onPressed: () => setState(
+                                () => _showVisitSearch = !_showVisitSearch,
+                              ),
+                              icon: Icon(
+                                _showVisitSearch
+                                    ? Icons.search_off_rounded
+                                    : Icons.search_rounded,
+                                color: orange,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_showVisitSearch) ...[
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _visitSearchCtrl,
+                            onChanged: (v) =>
+                                setState(() => _visitSearchQuery = v),
+                            decoration: InputDecoration(
+                              hintText: 'বাসা বা ট্রানজেকশন আইডি খুঁজুন...',
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 19,
+                              ),
+                              isDense: true,
+                              filled: true,
+                              fillColor: cardBg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFC2410C), Color(0xFFEA580C)],
+                            ),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.home_work_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'মোট বাসা ভিজিট আবেদন',
+                                      style: TextStyle(
+                                        color: Color(0xFFFFEDD5),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${PartnerFinanceService.toBn(filteredVisits.length)}টি আবেদন',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (filteredVisits.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Center(
+                              child: Text(
+                                'এখনো কোনো বাসা ভিজিট আবেদন নেই',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: mutedCol,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          ...filteredVisits.map((v) {
+                            final txId = (v['txId'] ?? '').toString();
+                            final rent =
+                                (v['rent'] as num?)?.toDouble() ?? 0.0;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(13),
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(color: borderCol),
+                              ),
+                              child: InkWell(
+                                onTap: () => _showTransactionVoucherDialog(
+                                  context,
+                                  title: 'বাসা ভিজিট আবেদন ভাউচার',
+                                  txId: txId,
+                                  amount: rent,
+                                  rows: [
+                                    ('বাসা', (v['title'] ?? '').toString()),
+                                    ('এলাকা', (v['location'] ?? '').toString()),
+                                    (
+                                      'মাসিক ভাড়া',
+                                      PartnerFinanceService.formatTaka(rent),
+                                    ),
+                                    (
+                                      'ভিজিটের তারিখ',
+                                      (v['visitDate'] ?? '').toString(),
+                                    ),
+                                    ('সময়', (v['timeSlot'] ?? '').toString()),
+                                    ('মালিক', (v['owner'] ?? '').toString()),
+                                    ('স্ট্যাটাস', 'ভিজিট আবেদন গৃহীত'),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          txId,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: orange,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          '${PartnerFinanceService.formatTaka(rent)} / মাস',
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: orange,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      (v['title'] ?? '').toString(),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${v['location']} • ভিজিট: ${v['visitDate']}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: mutedCol,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                      ],
+                    );
+                  },
+                ),
+              )
+            else ...[
+            // Search & Budget Range Filter Card
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _searchCtrl,
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                      decoration: InputDecoration(
+                        hintText: 'এলাকা বা বাসার ধরন খুঁজুন...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        isDense: true,
+                        filled: true,
+                        fillColor: isDark
+                            ? const Color(0xFF151E32)
+                            : const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: borderCol),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: borderCol),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Icon(Icons.tune_rounded, size: 17, color: orange),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'ভাড়ার রেঞ্জ:',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${PartnerFinanceService.formatTaka(_minRent)} - ${PartnerFinanceService.formatTaka(_maxRent)}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: orange,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _minRentCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            onChanged: (v) {
+                              final parsed = double.tryParse(v.trim()) ?? 0;
+                              _setRentBounds(
+                                parsed,
+                                _maxRent < parsed ? parsed : _maxRent,
+                                syncText: false,
+                              );
+                            },
+                            decoration: InputDecoration(
+                              labelText: 'সর্বনিম্ন (৳)',
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 9,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: _maxRentCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            onChanged: (v) {
+                              final parsed =
+                                  double.tryParse(v.trim()) ?? 500000;
+                              _setRentBounds(
+                                _minRent > parsed ? 0 : _minRent,
+                                parsed,
+                                syncText: false,
+                              );
+                            },
+                            decoration: InputDecoration(
+                              labelText: 'সর্বোচ্চ (৳)',
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 9,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        PopupMenuButton<String>(
+                          tooltip: 'বাসার ধরন ফিল্টার',
+                          initialValue: _selectedType,
+                          onSelected: (val) =>
+                              setState(() => _selectedType = val),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'সব', child: Text('সব ধরন')),
+                            PopupMenuItem(
+                              value: 'ফ্যামিলি',
+                              child: Text('ফ্যামিলি'),
+                            ),
+                            PopupMenuItem(
+                              value: 'ব্যাচেলর',
+                              child: Text('ব্যাচেলর'),
+                            ),
+                            PopupMenuItem(
+                              value: 'অফিস স্পেস',
+                              child: Text('অফিস স্পেস'),
+                            ),
+                            PopupMenuItem(
+                              value: 'সাবলেট',
+                              child: Text('সাবলেট'),
+                            ),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _selectedType == 'সব'
+                                  ? orange.withValues(alpha: 0.1)
+                                  : orange,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: orange.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.filter_list_rounded,
+                                  size: 16,
+                                  color: _selectedType == 'সব'
+                                      ? orange
+                                      : Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _selectedType == 'সব'
+                                      ? 'ধরন'
+                                      : _selectedType,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _selectedType == 'সব'
+                                        ? orange
+                                        : Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Online vs Booked Summary Row
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PartnerTheme.primaryEmerald.withValues(
+                          alpha: 0.1,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: PartnerTheme.primaryEmerald.withValues(
+                            alpha: 0.25,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: PartnerTheme.primaryEmerald,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'অনলাইনে আছে: ${PartnerFinanceService.toBn(filtered.where((e) => e['booked'] != true).length)}টি',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: PartnerTheme.primaryEmerald,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: orange.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: orange.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 14,
+                            color: orange,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'বুকড হয়েছে: ${PartnerFinanceService.toBn(filtered.where((e) => e['booked'] == true).length)}টি',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: orange,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: filtered.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.home_work_outlined,
+                            size: 44,
+                            color: mutedCol,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'এই রেঞ্জে কোনো বাসা পাওয়া যায়নি',
+                            style: TextStyle(fontSize: 13, color: mutedCol),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            onPressed: () {
+                              _setRentBounds(0, 50000);
+                              setState(() => _selectedType = 'সব');
+                              AppLocationStore.save(
+                                'সব বিভাগ',
+                                'সব জেলা',
+                                'সব উপজেলা',
+                              );
+                            },
+                            child: const Text('ফিল্টার রিসেট করুন'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(14, 2, 14, 24),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            childAspectRatio: 0.72,
+                          ),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, i) {
+                        final item = filtered[i];
+                        final rent = (item['rent'] as num).toDouble();
+                        final isBooked = item['booked'] == true;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(15),
+                          onTap: () async {
+                            final visit = await Navigator.push<
+                              Map<String, dynamic>
+                            >(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    _HouseRentDetailPage(listing: item),
+                              ),
+                            );
+                            if (visit != null && mounted) {
+                              setState(() {
+                                _visits.insert(0, visit);
+                                _activeTab = 1;
+                              });
+                              await _saveVisits();
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(15),
+                              border: Border.all(color: borderCol),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Compact Photo Header with Status Badge
+                                Expanded(
+                                  child: Container(
+                                    width: double.infinity,
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: isBooked
+                                            ? [
+                                                const Color(0xFF64748B)
+                                                    .withValues(alpha: 0.2),
+                                                const Color(0xFF94A3B8)
+                                                    .withValues(alpha: 0.1),
+                                              ]
+                                            : [
+                                                orange.withValues(alpha: 0.18),
+                                                PartnerTheme.primaryBlue
+                                                    .withValues(alpha: 0.08),
+                                              ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                      ),
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
+                                    child: Stack(
+                                      children: [
+                                        Center(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons.home_work_rounded,
+                                                size: 30,
+                                                color: isBooked
+                                                    ? const Color(0xFF64748B)
+                                                    : orange,
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                '৪টি ছবি দেখুন',
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isBooked
+                                                      ? const Color(0xFF64748B)
+                                                      : orange,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Positioned(
+                                          top: 5,
+                                          left: 5,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isBooked
+                                                  ? const Color(0xFFDC2626)
+                                                  : PartnerTheme.primaryEmerald,
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              isBooked ? 'বুকড' : 'অনলাইন',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          top: 5,
+                                          right: 5,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.5,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              item['type'].toString(),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Text(
+                                  item['title'].toString(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  item['location'].toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: mutedCol,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${PartnerFinanceService.formatTaka(rent)} / মাস',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: orange,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _HouseVisitRequestPage extends StatefulWidget {
+  final Map<String, dynamic> listing;
+  const _HouseVisitRequestPage({required this.listing});
+
+  @override
+  State<_HouseVisitRequestPage> createState() => _HouseVisitRequestPageState();
+}
+
+class _HouseVisitRequestPageState extends State<_HouseVisitRequestPage> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  final TextEditingController _noteCtrl = TextEditingController();
+  DateTime _visitDate = DateTime.now().add(const Duration(days: 1));
+  String _timeSlot = 'বিকাল (৪টা - ৬টা)';
+
+  @override
+  void initState() {
+    super.initState();
+    final acc = AuthService.cachedAccount;
+    _nameCtrl = TextEditingController(text: acc?.name ?? '');
+    _phoneCtrl = TextEditingController(text: acc?.phone ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final phoneDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (_nameCtrl.text.trim().isEmpty || phoneDigits.length != 11) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('অনুগ্রহ করে নাম ও ১১ সংখ্যার মোবাইল নম্বর দিন'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop(<String, dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'phone': phoneDigits,
+      'visitDate': PartnerFinanceService.formatBnDate(_visitDate),
+      'timeSlot': _timeSlot,
+      'note': _noteCtrl.text.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.listing;
+    final rent = (item['rent'] as num).toDouble();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const orange = Color(0xFFEA580C);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'বাসা ভিজিটের আবেদন',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFEA580C), Color(0xFFF97316)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item['title'].toString(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${item['location']} • ${PartnerFinanceService.formatTaka(rent)} / মাস',
+                  style: const TextStyle(
+                    color: Color(0xFFFFEDD5),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'মালিক: ${item['owner']}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'আবেদনকারীর তথ্য',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'আপনার নাম *',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(11),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'মোবাইল নম্বর (১১ সংখ্যা) *',
+                    hintText: '01XXXXXXXXX',
+                    prefixIcon: const Icon(Icons.phone_outlined),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _visitDate,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 60)),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _visitDate = picked);
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 13,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: borderCol),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                          color: orange,
+                        ),
+                        const SizedBox(width: 9),
+                        Text(
+                          'ভিজিটের তারিখ: ${PartnerFinanceService.formatBnDate(_visitDate)}',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'পছন্দের সময় নির্বাচন করুন',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: mutedCol,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final slot in const [
+                      'সকাল (১০টা - ১২টা)',
+                      'দুপুর (২টা - ৪টা)',
+                      'বিকাল (৪টা - ৬টা)',
+                    ])
+                      ChoiceChip(
+                        label: Text(
+                          slot,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        selected: _timeSlot == slot,
+                        selectedColor: orange,
+                        labelStyle: TextStyle(
+                          color: _timeSlot == slot ? Colors.white : null,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        onSelected: (_) => setState(() => _timeSlot = slot),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _noteCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'অতিরিক্ত নোট (ঐচ্ছিক)',
+                    hintText: 'যেমন: ফ্যামিলি মেম্বার সংখ্যা বা বিশেষ কোনো প্রশ্ন',
+                    prefixIcon: const Icon(Icons.note_outlined),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderCol)),
+          ),
+          child: SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: _submit,
+              icon: const Icon(Icons.check_circle_rounded),
+              label: const Text(
+                'ভিজিট আবেদন নিশ্চিত করুন',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: orange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _TourSeatStore {
+  static const String _prefKey = 'priyodeal_tour_booked_seats_v1';
+  static const Set<String> _defaultDemoBooked = {
+    'A1',
+    'A2',
+    'B3',
+    'C2',
+    'D4',
+    'F1',
+    'G3',
+    'H2',
+  };
+
+  static Future<Set<String>> loadForPackage(String pkgId) async {
+    final result = Set<String>.from(_defaultDemoBooked);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded[pkgId] is List) {
+          for (final s in (decoded[pkgId] as List)) {
+            final code = s.toString().trim();
+            if (code.isNotEmpty) result.add(code);
+          }
+        }
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  static Future<void> bookSeats(String pkgId, List<String> seats) async {
+    if (seats.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefKey);
+      final Map<String, dynamic> map = (raw != null && raw.isNotEmpty)
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      final existing = <String>{
+        ..._defaultDemoBooked,
+        if (map[pkgId] is List)
+          ...(map[pkgId] as List).map((e) => e.toString()),
+      };
+      existing.addAll(seats);
+      map[pkgId] = existing.toList();
+      await prefs.setString(_prefKey, jsonEncode(map));
+    } catch (_) {}
+  }
+}
+
+class _TourPackageDetailPage extends StatefulWidget {
+  final Map<String, dynamic> pkg;
+  final List<Map<String, dynamic>> allPackages;
+  const _TourPackageDetailPage({
+    required this.pkg,
+    this.allPackages = const [],
+  });
+
+  @override
+  State<_TourPackageDetailPage> createState() => _TourPackageDetailPageState();
+}
+
+class _TourPackageDetailPageState extends State<_TourPackageDetailPage> {
+  static const List<List<String>> _seatRows = [
+    ['A1', 'A2', 'A3', 'A4'],
+    ['B1', 'B2', 'B3', 'B4'],
+    ['C1', 'C2', 'C3', 'C4'],
+    ['D1', 'D2', 'D3', 'D4'],
+    ['E1', 'E2', 'E3', 'E4'],
+    ['F1', 'F2', 'F3', 'F4'],
+    ['G1', 'G2', 'G3', 'G4'],
+    ['H1', 'H2', 'H3', 'H4'],
+    ['I1', 'I2', 'I3', 'I4'],
+    ['J1', 'J2', 'J3', 'J4'],
+  ];
+
+  // Loaded & persisted booked seats per package (locked so nobody can re-book)
+  Set<String> _bookedSeats = Set<String>.from(_TourSeatStore._defaultDemoBooked);
+  final Set<String> _selectedSeats = {};
+  String _packageType = 'সিঙ্গেল'; // সিঙ্গেল | কাপল
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBookedSeats();
+  }
+
+  Future<void> _loadBookedSeats() async {
+    final pkgId = (widget.pkg['id'] ?? widget.pkg['title']).toString();
+    final loaded = await _TourSeatStore.loadForPackage(pkgId);
+    if (mounted) {
+      setState(() {
+        _bookedSeats = loaded;
+        _selectedSeats.removeWhere(_bookedSeats.contains);
+      });
+    }
+  }
+
+  void _toggleSeat(String seat) {
+    if (_bookedSeats.contains(seat)) return;
+    setState(() {
+      if (_selectedSeats.contains(seat)) {
+        _selectedSeats.remove(seat);
+      } else {
+        _selectedSeats.add(seat);
+      }
+    });
+  }
+
+  Future<void> _proceedToBooking() async {
+    if (_selectedSeats.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('অনুগ্রহ করে প্রথমে সিট প্ল্যান থেকে সিট নির্বাচন করুন'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+    if (_packageType == 'কাপল' && _selectedSeats.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('কাপল প্যাকেজের জন্য কমপক্ষে ২টি সিট নির্বাচন করুন'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+    final seatsList = _selectedSeats.toList()..sort();
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _TourBookingFormPage(
+          pkg: widget.pkg,
+          initialSeats: seatsList,
+          initialPackageType: _packageType,
+        ),
+      ),
+    );
+    if (res != null && mounted) {
+      Navigator.of(context).pop(res);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pkg = widget.pkg;
+    final price = (pkg['price'] as num).toDouble();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const purple = Color(0xFF7C3AED);
+
+    final totalSeats = _seatRows.length * 4;
+    final availableCount = totalSeats - _bookedSeats.length;
+    final effectiveCount = _selectedSeats.isEmpty
+        ? (_packageType == 'কাপল' ? 2 : 1)
+        : _selectedSeats.length;
+    final coupleRate = (price * 1.15).roundToDouble();
+    final unitRate = _packageType == 'কাপল' ? coupleRate : price;
+    final totalFare = unitRate * effectiveCount;
+
+    Widget seatTile(String code) {
+      final booked = _bookedSeats.contains(code);
+      final selected = _selectedSeats.contains(code);
+      return Expanded(
+        child: InkWell(
+          onTap: booked ? null : () => _toggleSeat(code),
+          borderRadius: BorderRadius.circular(9),
+          child: Container(
+            height: 40,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: booked
+                  ? const Color(0xFFEF4444).withValues(alpha: 0.16)
+                  : selected
+                  ? purple
+                  : (isDark ? const Color(0xFF151E32) : const Color(0xFFF8FAFC)),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: booked
+                    ? const Color(0xFFEF4444).withValues(alpha: 0.45)
+                    : selected
+                    ? purple
+                    : borderCol,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.event_seat_rounded,
+                  size: 14,
+                  color: booked
+                      ? const Color(0xFFDC2626)
+                      : selected
+                      ? Colors.white
+                      : PartnerTheme.primaryEmerald,
+                ),
+                Text(
+                  code,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: booked
+                        ? const Color(0xFFDC2626)
+                        : selected
+                        ? Colors.white
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'ট্যুর প্যাকেজের বিস্তারিত',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 110),
+        children: [
+          // Destination Hero Banner
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF5B21B6), Color(0xFF7C3AED)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        pkg['category'].toString(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.star_rounded,
+                            size: 14,
+                            color: Color(0xFFFBBF24),
+                          ),
+                          SizedBox(width: 3),
+                          Text(
+                            '৪.৮ রেটিং',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  pkg['title'].toString(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '${pkg['agency']} • ${pkg['location']} • ${pkg['duration']}',
+                  style: const TextStyle(
+                    color: Color(0xFFEDE9FE),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Clickable Organizer Profile & Rating Card
+          InkWell(
+            borderRadius: BorderRadius.circular(15),
+            onTap: () async {
+              final agency = pkg['agency'].toString();
+              final orgPackages = widget.allPackages
+                  .where((p) => p['agency'].toString() == agency)
+                  .toList();
+              final res = await Navigator.of(context)
+                  .push<Map<String, dynamic>>(
+                    MaterialPageRoute(
+                      builder: (_) => _TourOrganizerProfilePage(
+                        organizerName: agency,
+                        packages: orgPackages.isNotEmpty
+                            ? orgPackages
+                            : [pkg],
+                        allPackages: widget.allPackages.isNotEmpty
+                            ? widget.allPackages
+                            : [pkg],
+                      ),
+                    ),
+                  );
+              if (res != null && context.mounted) {
+                Navigator.of(context).pop(res);
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: purple.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: purple.withValues(alpha: 0.22)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: purple.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.travel_explore_rounded,
+                      size: 20,
+                      color: purple,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          pkg['agency'].toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'অর্গানাইজার প্রোফাইল, সব প্যাকেজ ও রেটিং দেখুন',
+                          style: TextStyle(fontSize: 10.5, color: mutedCol),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.star_rounded,
+                          size: 14,
+                          color: Color(0xFFD97706),
+                        ),
+                        SizedBox(width: 2),
+                        Text(
+                          '৪.৮',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: purple,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Package Details & Price Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '${PartnerFinanceService.formatTaka(price)} / জনপ্রতি',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: PartnerTheme.primaryBlue,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PartnerTheme.primaryEmerald.withValues(
+                          alpha: 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(price * 0.02)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: PartnerTheme.primaryEmerald,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 18),
+                const Text(
+                  'প্যাকেজের ধরন নির্বাচন করুন',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (final opt in [
+                      (
+                        'সিঙ্গেল',
+                        Icons.person_outline_rounded,
+                        '${PartnerFinanceService.formatTaka(price)} / জন',
+                      ),
+                      (
+                        'কাপল',
+                        Icons.people_outline_rounded,
+                        '${PartnerFinanceService.formatTaka(coupleRate)} / জন',
+                      ),
+                    ])
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: opt.$1 == 'সিঙ্গেল' ? 8 : 0,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () =>
+                                setState(() => _packageType = opt.$1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _packageType == opt.$1
+                                    ? purple.withValues(alpha: 0.12)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _packageType == opt.$1
+                                      ? purple
+                                      : borderCol,
+                                  width: _packageType == opt.$1 ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    opt.$2,
+                                    size: 18,
+                                    color: _packageType == opt.$1
+                                        ? purple
+                                        : mutedCol,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          opt.$1,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: _packageType == opt.$1
+                                                ? purple
+                                                : null,
+                                          ),
+                                        ),
+                                        Text(
+                                          opt.$3,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: mutedCol,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const Divider(height: 18),
+                const Text(
+                  'প্যাকেজের সুবিধাসমূহ',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  pkg['includes'].toString(),
+                  style: TextStyle(fontSize: 13, color: mutedCol),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Interactive Live Seat Plan Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.event_seat_rounded, color: purple, size: 20),
+                    const SizedBox(width: 7),
+                    const Expanded(
+                      child: Text(
+                        'সিট প্ল্যান (সিট নির্বাচন করুন)',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'ফাঁকা: ${PartnerFinanceService.toBn(availableCount)}টি • বুকড: ${PartnerFinanceService.toBn(_bookedSeats.length)}টি',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: mutedCol,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // Legend
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _seatLegend(
+                      PartnerTheme.primaryEmerald,
+                      'ফাঁকা সিট',
+                      borderCol,
+                    ),
+                    _seatLegend(purple, 'নির্বাচিত', purple),
+                    _seatLegend(
+                      const Color(0xFFDC2626),
+                      'বুকড সিট',
+                      const Color(0xFFEF4444),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Driver indicator
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: borderCol.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.directions_bus_rounded, size: 14),
+                        SizedBox(width: 4),
+                        Text(
+                          'ড্রাইভার',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                // 2 + aisle + 2 seat grid
+                ..._seatRows.map(
+                  (row) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        seatTile(row[0]),
+                        seatTile(row[1]),
+                        const SizedBox(width: 24),
+                        seatTile(row[2]),
+                        seatTile(row[3]),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_selectedSeats.isNotEmpty) ...[
+                  const Divider(height: 18),
+                  Text(
+                    'নির্বাচিত সিট: ${(_selectedSeats.toList()..sort()).join(', ')} (${PartnerFinanceService.toBn(_selectedSeats.length)}টি)',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: purple,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderCol)),
+          ),
+          child: Row(
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'মোট (${PartnerFinanceService.toBn(effectiveCount)} সিট)',
+                    style: TextStyle(fontSize: 11, color: mutedCol),
+                  ),
+                  Text(
+                    PartnerFinanceService.formatTaka(totalFare),
+                    style: const TextStyle(
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w800,
+                      color: PartnerTheme.primaryBlue,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: _proceedToBooking,
+                    icon: const Icon(Icons.check_circle_rounded, size: 19),
+                    label: const Text(
+                      'বুকিং পেজে যান',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: purple,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _seatLegend(Color iconCol, String label, Color border) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.event_seat_rounded, size: 15, color: iconCol),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: iconCol,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TourBookingFormPage extends StatefulWidget {
+  final Map<String, dynamic> pkg;
+  final List<String> initialSeats;
+  final String initialPackageType;
+
+  const _TourBookingFormPage({
+    required this.pkg,
+    this.initialSeats = const [],
+    this.initialPackageType = 'সিঙ্গেল',
+  });
+
+  @override
+  State<_TourBookingFormPage> createState() => _TourBookingFormPageState();
+}
+
+class _TourBookingFormPageState extends State<_TourBookingFormPage> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  final TextEditingController _noteCtrl = TextEditingController();
+  late int _persons;
+  late String _packageType;
+  DateTime _travelDate = DateTime.now().add(const Duration(days: 3));
+  String _payMethod = 'অনলাইন পেমেন্ট (বিকাশ)';
+
+  @override
+  void initState() {
+    super.initState();
+    final acc = AuthService.cachedAccount;
+    _nameCtrl = TextEditingController(text: acc?.name ?? '');
+    _phoneCtrl = TextEditingController(text: acc?.phone ?? '');
+    _packageType = widget.initialPackageType;
+    _persons = widget.initialSeats.isNotEmpty
+        ? widget.initialSeats.length
+        : (_packageType == 'কাপল' ? 2 : 1);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final phoneDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (_nameCtrl.text.trim().isEmpty || phoneDigits.length != 11) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('অনুগ্রহ করে নাম ও ১১ সংখ্যার মোবাইল নম্বর দিন'),
+          backgroundColor: PartnerTheme.dangerRose,
+        ),
+      );
+      return;
+    }
+    final unitPrice = (widget.pkg['price'] as num).toDouble();
+    final effectiveUnit =
+        _packageType == 'কাপল' ? (unitPrice * 1.15).roundToDouble() : unitPrice;
+    Navigator.of(context).pop(<String, dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'phone': phoneDigits,
+      'packageType': _packageType,
+      'persons': _persons,
+      'seats': widget.initialSeats.join(', '),
+      'travelDate': PartnerFinanceService.formatBnDate(_travelDate),
+      'paymentMethod': _payMethod,
+      'total': effectiveUnit * _persons,
+      'note': _noteCtrl.text.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pkg = widget.pkg;
+    final unitPrice = (pkg['price'] as num).toDouble();
+    final effectiveUnit =
+        _packageType == 'কাপল' ? (unitPrice * 1.15).roundToDouble() : unitPrice;
+    final total = effectiveUnit * _persons;
+    final cashback = total * 0.02;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const purple = Color(0xFF7C3AED);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'ট্যুর বুকিং কনফার্ম করুন',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF5B21B6), Color(0xFF7C3AED)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  pkg['title'].toString(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${pkg['agency']} • ${pkg['duration']}',
+                  style: const TextStyle(
+                    color: Color(0xFFEDE9FE),
+                    fontSize: 12,
+                  ),
+                ),
+                if (widget.initialSeats.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'নির্বাচিত সিট: ${widget.initialSeats.join(', ')}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'যাত্রীর তথ্য',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final pt in const ['সিঙ্গেল', 'কাপল'])
+                      ChoiceChip(
+                        label: Text(
+                          pt,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        selected: _packageType == pt,
+                        selectedColor: purple,
+                        labelStyle: TextStyle(
+                          color: _packageType == pt ? Colors.white : null,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        onSelected: (_) => setState(() {
+                          _packageType = pt;
+                          if (pt == 'কাপল' && _persons < 2) _persons = 2;
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'যাত্রীর নাম *',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(11),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'মোবাইল নম্বর (১১ সংখ্যা) *',
+                    hintText: '01XXXXXXXXX',
+                    prefixIcon: const Icon(Icons.phone_outlined),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Text(
+                      'যাত্রীর সংখ্যা',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: _persons > 1
+                          ? () => setState(() => _persons--)
+                          : null,
+                      icon: const Icon(Icons.remove_circle_outline_rounded),
+                    ),
+                    Text(
+                      PartnerFinanceService.toBn(_persons),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => setState(() => _persons++),
+                      icon: const Icon(
+                        Icons.add_circle_rounded,
+                        color: purple,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _travelDate,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _travelDate = picked);
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: borderCol),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                          color: purple,
+                        ),
+                        const SizedBox(width: 9),
+                        Text(
+                          'ভ্রমণের তারিখ: ${PartnerFinanceService.formatBnDate(_travelDate)}',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'পেমেন্ট পদ্ধতি',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: mutedCol,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final m in const [
+                      'অনলাইন পেমেন্ট (বিকাশ)',
+                      'অনলাইন পেমেন্ট (নগদ)',
+                      'অফিস / ক্যাশ পেমেন্ট',
+                    ])
+                      ChoiceChip(
+                        label: Text(m, style: const TextStyle(fontSize: 11.5)),
+                        selected: _payMethod == m,
+                        selectedColor: purple,
+                        labelStyle: TextStyle(
+                          color: _payMethod == m ? Colors.white : null,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        onSelected: (_) => setState(() => _payMethod = m),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _noteCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'অতিরিক্ত নোট (ঐচ্ছিক)',
+                    prefixIcon: const Icon(Icons.note_outlined),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: PartnerTheme.primaryEmerald.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  'মোট ভাড়া: ${PartnerFinanceService.formatTaka(total)}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: PartnerTheme.primaryBlue,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  'ক্যাশব্যাক ${PartnerFinanceService.formatTaka(cashback)}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: PartnerTheme.primaryEmerald,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderCol)),
+          ),
+          child: SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: _confirm,
+              icon: const Icon(Icons.check_circle_rounded),
+              label: Text(
+                'বুকিং কনফার্ম করুন (${PartnerFinanceService.formatTaka(total)})',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: purple,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _TourOrganizerProfilePage extends StatefulWidget {
+  final String organizerName;
+  final List<Map<String, dynamic>> packages;
+  final List<Map<String, dynamic>> allPackages;
+
+  const _TourOrganizerProfilePage({
+    required this.organizerName,
+    required this.packages,
+    required this.allPackages,
+  });
+
+  @override
+  State<_TourOrganizerProfilePage> createState() =>
+      _TourOrganizerProfilePageState();
+}
+
+class _TourOrganizerProfilePageState extends State<_TourOrganizerProfilePage> {
+  final List<Map<String, dynamic>> _reviews = [
+    {
+      'name': 'মাহমুদুল ইসলাম',
+      'rating': 5,
+      'comment': 'অর্গানাইজারের ব্যবস্থাপনা দারুণ ছিল, হোটেল ও গাড়ি দুটোই খুব ভালো।',
+      'date': '২ দিন আগে',
+    },
+    {
+      'name': 'ফারহানা রহমান',
+      'rating': 5,
+      'comment': 'ফ্যামিলি নিয়ে নিরাপদে ঘুরে এসেছি—সময়মতো সব সার্ভিস পেয়েছি।',
+      'date': '৫ দিন আগে',
+    },
+    {
+      'name': 'নাহিদ হাসান',
+      'rating': 4,
+      'comment': 'খাবার ও গাইড সার্ভিস বেশ ভালো ছিল।',
+      'date': '১ সপ্তাহ আগে',
+    },
+  ];
+
+  double get _avgRating {
+    if (_reviews.isEmpty) return 4.8;
+    final sum = _reviews.fold<int>(
+      0,
+      (s, r) => s + ((r['rating'] as num?)?.toInt() ?? 5),
+    );
+    return sum / _reviews.length;
+  }
+
+  Future<void> _openRateDialog() async {
+    int stars = 5;
+    final ctrl = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              16,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${widget.organizerName} — রেটিং ও রিভিউ দিন',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(5, (i) {
+                    final idx = i + 1;
+                    return IconButton(
+                      onPressed: () => setSheet(() => stars = idx),
+                      icon: Icon(
+                        idx <= stars
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
+                        size: 34,
+                        color: const Color(0xFFF59E0B),
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: 'ট্যুর অর্গানাইজার সম্পর্কে আপনার মতামত লিখুন...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF7C3AED),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('রিভিউ সাবমিট করুন'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok == true && mounted) {
+      final acc = AuthService.cachedAccount;
+      setState(() {
+        _reviews.insert(0, {
+          'name': (acc?.name.isNotEmpty == true) ? acc!.name : 'যাত্রী',
+          'rating': stars,
+          'comment': ctrl.text.trim().isNotEmpty
+              ? ctrl.text.trim()
+              : 'চমৎকার ভ্রমণ অভিজ্ঞতা!',
+          'date': 'এইমাত্র',
+        });
+      });
+    }
+    ctrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = Theme.of(context).cardTheme.color ?? Colors.white;
+    final borderCol =
+        isDark ? const Color(0xFF23304A) : const Color(0xFFE6EBF4);
+    final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const purple = Color(0xFF7C3AED);
+    final ratingBn = _avgRating
+        .toStringAsFixed(1)
+        .replaceAllMapped(
+          RegExp(r'\d'),
+          (m) => '০১২৩৪৫৬৭৮৯'[int.parse(m.group(0)!)],
+        );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'ট্যুর অর্গানাইজার প্রোফাইল',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF5B21B6), Color(0xFF7C3AED)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(
+                        Icons.travel_explore_rounded,
+                        color: Colors.white,
+                        size: 30,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  widget.organizerName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              const Icon(
+                                Icons.verified_rounded,
+                                color: Color(0xFF86EFAC),
+                                size: 17,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                color: Color(0xFFFBBF24),
+                                size: 16,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$ratingBn (${PartnerFinanceService.toBn(_reviews.length)} রিভিউ)',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '• ${PartnerFinanceService.toBn(widget.packages.length)}টি প্যাকেজ',
+                                style: const TextStyle(
+                                  color: Color(0xFFEDE9FE),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _openRateDialog,
+                    icon: const Icon(
+                      Icons.star_outline_rounded,
+                      size: 17,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      'অর্গানাইজারকে রেটিং ও রিভিউ দিন',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.55),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'এই অর্গানাইজারের সব ট্যুর প্যাকেজ',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 0.72,
+            ),
+            itemCount: widget.packages.length,
+            itemBuilder: (_, i) {
+              final p = widget.packages[i];
+              final price = (p['price'] as num).toDouble();
+              return InkWell(
+                borderRadius: BorderRadius.circular(15),
+                onTap: () async {
+                  final res = await Navigator.of(context)
+                      .push<Map<String, dynamic>>(
+                        MaterialPageRoute(
+                          builder: (_) => _TourPackageDetailPage(
+                            pkg: p,
+                            allPackages: widget.allPackages,
+                          ),
+                        ),
+                      );
+                  if (res != null && context.mounted) {
+                    Navigator.of(context).pop(res);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(color: borderCol),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF5B21B6), Color(0xFF7C3AED)],
+                            ),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.flight_takeoff_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                p['duration'].toString(),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        p['title'].toString(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        p['location'].toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10.5, color: mutedCol),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        PartnerFinanceService.formatTaka(price),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: purple,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              const Text(
+                'যাত্রীদের রিভিউ ও রেটিং',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              Text(
+                '★ $ratingBn',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ..._reviews.map((r) {
+            final stars = (r['rating'] as num?)?.toInt() ?? 5;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: borderCol),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        r['name'].toString(),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: List.generate(
+                          5,
+                          (i) => Icon(
+                            i < stars
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            size: 14,
+                            color: const Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    r['comment'].toString(),
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    r['date'].toString(),
+                    style: TextStyle(fontSize: 10.5, color: mutedCol),
+                  ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
     );

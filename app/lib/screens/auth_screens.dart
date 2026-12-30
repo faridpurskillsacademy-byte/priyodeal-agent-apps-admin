@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../widgets/business_category_dropdown.dart';
 import 'doctor_dashboard_screen.dart';
 import 'main_navigation_screen.dart';
+import 'role_dashboards.dart';
 import 'staff_login_screen.dart';
 
 const _brand = Color(0xFF0047AB);
@@ -108,6 +111,7 @@ class _AuthScaffold extends StatelessWidget {
     required this.subtitle,
     required this.child,
     this.isLoading = false,
+    this.showLogoCard = true,
   });
 
   final AuthStrings strings;
@@ -115,6 +119,7 @@ class _AuthScaffold extends StatelessWidget {
   final String subtitle;
   final Widget child;
   final bool isLoading;
+  final bool showLogoCard;
 
   @override
   Widget build(BuildContext context) {
@@ -124,90 +129,121 @@ class _AuthScaffold extends StatelessWidget {
       body: Stack(
         children: [
           SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+            child: Align(
+              alignment: showLogoCard ? Alignment.center : Alignment.topCenter,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20, showLogoCard ? 12 : 10, 20, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (Navigator.of(context).canPop())
-                        const BackButton(color: _brand),
-                      const Spacer(),
-                      const LanguageSwitcher(),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: const Color(0xFFE1EAF6)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x140047AB),
-                          blurRadius: 18,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Image.asset(
-                          'assets/images/app_logo.png',
-                          height: 92,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.handshake_rounded,
-                            size: 64,
-                            color: _brand,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Container(
-                          height: 4,
-                          width: 72,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [_brand, Color.fromARGB(255, 255, 0, 0)],
+                      Row(
+                        children: [
+                          if (Navigator.of(context).canPop())
+                            const BackButton(color: _brand),
+                          const Spacer(),
+                          const LanguageSwitcher(),
+                        ],
+                      ),
+                      if (!showLogoCard) ...[
+                        const SizedBox(height: 6),
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
                             ),
-                            borderRadius: BorderRadius.circular(4),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color(0xFFD7E3F5),
+                              ),
+                            ),
+                            child: Image.asset(
+                              'assets/images/app_logo.png',
+                              height: 44,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => const Icon(
+                                Icons.handshake_rounded,
+                                size: 32,
+                                color: _brand,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'প্রিয়ডিল অ্যাপ',
-                          style: TextStyle(
-                            color: _brand,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          strings.tagline,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Color(0xFF5B6B82)),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? null : _brand,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
+                      const SizedBox(height: 14),
+                      if (showLogoCard) ...[
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: const Color(0xFFE1EAF6)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x140047AB),
+                                blurRadius: 18,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            children: [
+                              Image.asset(
+                                'assets/images/app_logo.png',
+                                height: 92,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.handshake_rounded,
+                                  size: 64,
+                                  color: _brand,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Container(
+                                height: 4,
+                                width: 72,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [_brand, Color.fromARGB(255, 255, 0, 0)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'প্রিয়ডিল অ্যাপ',
+                                style: TextStyle(
+                                  color: _brand,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                strings.tagline,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Color(0xFF5B6B82)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                      ],
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? null : _brand,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
                       color: isDark ? Colors.white70 : const Color(0xFF5B6B82),
                     ),
                   ),
@@ -377,6 +413,11 @@ Widget _passwordField({
     controller: controller,
     obscureText: obscure,
     maxLength: 6,
+    keyboardType: TextInputType.number,
+    inputFormatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(6),
+    ],
     textInputAction: TextInputAction.done,
     decoration: _decoration(
       label,
@@ -392,9 +433,11 @@ Widget _passwordField({
     validator:
         validator ??
         (v) {
-          final val = v ?? '';
+          final val = (v ?? '').trim();
           if (val.isEmpty) return strings.passwordRequired;
-          if (val.length != 6) return 'পাসওয়ার্ড ঠিক ৬ সংখ্যার হতে হবে';
+          if (!RegExp(r'^\d{6}$').hasMatch(val)) {
+            return 'পাসওয়ার্ড অবশ্যই ঠিক ৬ সংখ্যার (০-৯) হতে হবে';
+          }
           return null;
         },
   );
@@ -423,11 +466,35 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const _savedLoginIdKey = 'priyodeal_last_login_identifier_v1';
   final _form = GlobalKey<FormState>();
   final _identifier = TextEditingController();
   final _password = TextEditingController();
   bool _obscure = true;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedIdentifier();
+  }
+
+  Future<void> _loadSavedIdentifier() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_savedLoginIdKey);
+      if (saved != null && saved.trim().isNotEmpty && mounted) {
+        setState(() => _identifier.text = saved.trim());
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistIdentifier(String id) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_savedLoginIdKey, id.trim());
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -445,6 +512,7 @@ class _LoginScreenState extends State<LoginScreen> {
       pin: _password.text.trim(),
     );
     if (staffSession != null) {
+      await _persistIdentifier(_identifier.text);
       if (!mounted) return;
       setState(() => _busy = false);
       final sName = '${staffSession['name'] ?? 'স্টাফ'}';
@@ -471,6 +539,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _showMessage(context, e.message);
       return;
     }
+    await _persistIdentifier(_identifier.text);
     if (!mounted) return;
     setState(() => _busy = false);
     _showMessage(context, strings.welcomeBack);
@@ -560,6 +629,112 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _email = TextEditingController();
   final _shop = TextEditingController();
   String _selectedDoctorSpecialty = DoctorAccountStore.specialties.first;
+  String _selectedServiceCategory = 'ট্যুর অ্যান্ড ট্রাভেলস';
+  static const List<String> _serviceCategories = [
+    'ট্যুর অ্যান্ড ট্রাভেলস',
+    'বাসা ভাড়া / টু-লেট',
+  ];
+
+  Future<void> _openSearchableOptionPicker({
+    required String title,
+    required List<String> options,
+    required String current,
+    required ValueChanged<String> onSelected,
+  }) async {
+    String q = '';
+    final picked = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setPage) {
+            final filtered = q.isEmpty
+                ? options
+                : options
+                    .where((o) => o.toLowerCase().contains(q.toLowerCase()))
+                    .toList();
+            return Scaffold(
+              appBar: AppBar(
+                title: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              body: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                    child: TextField(
+                      autofocus: true,
+                      onChanged: (v) => setPage(() => q = v.trim()),
+                      decoration: InputDecoration(
+                        hintText: 'ক্যাটাগরি খুঁজুন...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        isDense: true,
+                        filled: true,
+                        fillColor: const Color(0xFFF1F5F9),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'কোনো ক্যাটাগরি পাওয়া যায়নি',
+                              style: TextStyle(color: Color(0xFF64748B)),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1),
+                            itemBuilder: (_, i) {
+                              final item = filtered[i];
+                              final sel = item == current;
+                              return ListTile(
+                                title: Text(
+                                  item,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: sel
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: sel ? _brand : null,
+                                  ),
+                                ),
+                                trailing: sel
+                                    ? const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: _brand,
+                                        size: 21,
+                                      )
+                                    : const Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 19,
+                                        color: Color(0xFF94A3B8),
+                                      ),
+                                onTap: () => Navigator.pop(ctx, item),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      onSelected(picked);
+    }
+  }
   final _address = TextEditingController();
   final _referral = TextEditingController();
   final _password = TextEditingController();
@@ -616,6 +791,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
           qualification: '',
           specialty: _selectedDoctorSpecialty,
           chamber: '',
+        );
+      } else if (_selectedRoleKey == 'service') {
+        await ServiceRoleStore.saveRole(
+          phone: _phone.text,
+          email: _email.text,
+          role: _selectedServiceCategory.contains('বাসা')
+              ? 'house_rent'
+              : 'tour',
+          orgName: _shop.text,
         );
       }
     } on ApiException catch (e) {
@@ -685,6 +869,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
         title: s.bn ? 'ডাক্তার অ্যাকাউন্ট' : 'Doctor Account',
         subtitle: s.bn ? 'চেম্বার, সিরিয়াল ও রোগী ব্যবস্থাপনা' : 'Chamber, serial & patients',
         icon: Icons.medical_services_outlined,
+        accountType: 'business',
+      ),
+      (
+        key: 'service',
+        title: s.bn ? 'সার্ভিস অ্যাকাউন্ট' : 'Service Account',
+        subtitle: s.bn
+            ? 'ট্যুর অ্যান্ড ট্রাভেলস ও বাসা ভাড়া / টু-লেট'
+            : 'Tours & travels and house rent / to-let',
+        icon: Icons.miscellaneous_services_rounded,
         accountType: 'business',
       ),
     ];
@@ -776,6 +969,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return _AuthScaffold(
           strings: s,
           title: s.registerTitle,
+          showLogoCard: false,
           subtitle: _selectedCategoryTitle == null
               ? (s.bn
                   ? 'প্রথমে আপনার অ্যাকাউন্টের ক্যাটাগরি নির্বাচন করুন'
@@ -837,7 +1031,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      // Single Business Category selector ONLY for Business Account (no duplicates)
+                      // 1. Category selector at the very top for Business, Doctor & Service accounts
                       if (_selectedRoleKey == 'business') ...[
                         BusinessCategoryDropdown(
                           bn: s.bn,
@@ -848,13 +1042,97 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         const SizedBox(height: 14),
                       ],
+                      if (_selectedRoleKey == 'doctor') ...[
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _openSearchableOptionPicker(
+                            title: s.bn
+                                ? 'ডাক্তারের ক্যাটাগরি নির্বাচন করুন'
+                                : 'Select Doctor Category',
+                            options: DoctorAccountStore.specialties,
+                            current: _selectedDoctorSpecialty,
+                            onSelected: (v) =>
+                                setState(() => _selectedDoctorSpecialty = v),
+                          ),
+                          child: InputDecorator(
+                            decoration: _decoration(
+                              s.bn
+                                  ? 'ডাক্তারের ক্যাটাগরি (স্পেশালিটি)'
+                                  : 'Doctor Category',
+                              Icons.local_hospital_outlined,
+                              suffix: const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: _brand,
+                              ),
+                            ),
+                            child: Text(
+                              _selectedDoctorSpecialty,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      if (_selectedRoleKey == 'service') ...[
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _openSearchableOptionPicker(
+                            title: s.bn
+                                ? 'সার্ভিসের ক্যাটাগরি নির্বাচন করুন'
+                                : 'Select Service Category',
+                            options: _serviceCategories,
+                            current: _selectedServiceCategory,
+                            onSelected: (v) =>
+                                setState(() => _selectedServiceCategory = v),
+                          ),
+                          child: InputDecorator(
+                            decoration: _decoration(
+                              s.bn ? 'সার্ভিসের ক্যাটাগরি' : 'Service Category',
+                              Icons.miscellaneous_services_rounded,
+                              suffix: const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: _brand,
+                              ),
+                            ),
+                            child: Text(
+                              _selectedServiceCategory,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          key: const ValueKey('register-service-shop'),
+                          controller: _shop,
+                          textInputAction: TextInputAction.next,
+                          decoration: _decoration(
+                            s.bn ? 'প্রতিষ্ঠানের নাম' : 'Organization Name',
+                            Icons.business_outlined,
+                          ),
+                          validator: (v) => (v ?? '').trim().isEmpty
+                              ? s.shopNameRequired
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                 // 3. Name (role-specific label: মালিকের নাম / ডাক্তারের নাম / পুরো নাম)
                 TextFormField(
                   key: const ValueKey('register-name'),
                   controller: _name,
                   textInputAction: TextInputAction.next,
                   decoration: _decoration(
-                    _selectedRoleKey == 'business'
+                    (_selectedRoleKey == 'business' ||
+                            _selectedRoleKey == 'service')
                         ? (s.bn ? 'মালিকের নাম' : 'Owner Name')
                         : (_selectedRoleKey == 'doctor'
                             ? (s.bn ? 'ডাক্তারের নাম' : 'Doctor Name')
@@ -864,31 +1142,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   validator: (v) =>
                       (v ?? '').trim().length < 3 ? s.nameRequired : null,
                 ),
-                // 3B. Doctor Specialty Category Dropdown (Doctor Account only; qualification & chambers editable in Profile)
-                if (_selectedRoleKey == 'doctor') ...[
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey('register-doctor-specialty'),
-                    initialValue: _selectedDoctorSpecialty,
-                    isExpanded: true,
-                    decoration: _decoration(
-                      s.bn ? 'ডাক্তারের ক্যাটাগরি (স্পেশালিটি)' : 'Doctor Specialty',
-                      Icons.local_hospital_outlined,
-                    ),
-                    items: DoctorAccountStore.specialties
-                        .map(
-                          (sp) => DropdownMenuItem<String>(
-                            value: sp,
-                            child: Text(sp, overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _selectedDoctorSpecialty = v);
-                    },
-                  ),
-                ],
-                // 4. Institution Name (Business only)
+                // 4. Institution Name (Business only; Service already has it right below Category)
                 if (_selectedRoleKey == 'business') ...[
                   const SizedBox(height: 14),
                   TextFormField(

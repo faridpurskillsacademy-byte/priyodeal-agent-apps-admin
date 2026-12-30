@@ -61,8 +61,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="apk-v1.0.3-build7"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PriyoDeal Partner v1.0.3+7" --notes "Policies in app (Privacy, Terms, Return/Refund, Delivery, Merchant Agreement blank template, Referral & Commission), admin-editable via Website Pages. Design unchanged."
+          TAG="apk-v1.0.4-build8"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PriyoDeal Partner v1.0.4+8" --notes "Moshiur update sync: Doctor/Tour/HouseRent dashboards, seat locking, all-BD location picker, Bangla voucher PDF, shopping 3-col, profile photo. Policies preserved, admin design preserved."
           gh release upload "$TAG" PriyoDeal-Partner-arm64.apk --clobber
 
       - name: Upload APK artifact

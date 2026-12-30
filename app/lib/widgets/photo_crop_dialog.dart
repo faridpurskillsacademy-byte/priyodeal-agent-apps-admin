@@ -7,22 +7,48 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 
-/// Reliable cross-screen store for the user's profile photo.
-/// Persists cropped PNG bytes as Base64 in SharedPreferences so Android temp
-/// file cleanup or FileImage caching can never break profile photo updates.
+/// Reliable per-account cross-screen store for the user's profile photo.
+/// Scoped by current account ID/phone so one account's photo never leaks to another.
 class ProfilePhotoStore {
-  static const String _b64Key = 'profile_owner_photo_b64_v1';
-  static const String _pathKey = 'profile_owner_photo_path_v1';
-
   static final ValueNotifier<Uint8List?> bytesNotifier =
       ValueNotifier<Uint8List?>(null);
 
-  static Uint8List? get cachedBytes => bytesNotifier.value;
+  static String? _loadedScope;
 
-  static Future<Uint8List?> load() async {
-    if (bytesNotifier.value != null) return bytesNotifier.value;
+  static Uint8List? get cachedBytes {
+    final curScope = _currentScope();
+    if (_loadedScope != null && _loadedScope != curScope) {
+      return null;
+    }
+    return bytesNotifier.value;
+  }
+
+  static String _currentScope() {
+    final acc = AuthService.cachedAccount;
+    if (acc == null) return 'guest';
+    final keyPart = acc.id.trim().isNotEmpty
+        ? acc.id.trim()
+        : (acc.phone.trim().isNotEmpty ? acc.phone.trim() : acc.email.trim());
+    return '${acc.accountType}_${keyPart.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
+  }
+
+  static String get _b64Key => 'profile_owner_photo_b64_v2_${_currentScope()}';
+  static String get _pathKey => 'profile_owner_photo_path_v2_${_currentScope()}';
+
+  static void clearMemory() {
+    _loadedScope = null;
+    bytesNotifier.value = null;
+  }
+
+  static Future<Uint8List?> load({bool forceReload = false}) async {
+    final scope = _currentScope();
+    if (!forceReload && _loadedScope == scope && bytesNotifier.value != null) {
+      return bytesNotifier.value;
+    }
+    _loadedScope = scope;
     try {
       final prefs = await SharedPreferences.getInstance();
       final b64 = prefs.getString(_b64Key);
@@ -38,10 +64,12 @@ class ProfilePhotoStore {
         return b;
       }
     } catch (_) {}
+    bytesNotifier.value = null;
     return null;
   }
 
   static Future<void> save(Uint8List bytes, {String? path}) async {
+    _loadedScope = _currentScope();
     bytesNotifier.value = bytes;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -89,7 +117,7 @@ Future<({String path, Uint8List bytes})?> showPhotoCropPositionDialog(
             final boundary = boundaryKey.currentContext?.findRenderObject()
                 as RenderRepaintBoundary?;
             if (boundary != null) {
-              final ui.Image image = await boundary.toImage(pixelRatio: 1.6);
+              final ui.Image image = await boundary.toImage(pixelRatio: 1.15);
               final byteData =
                   await image.toByteData(format: ui.ImageByteFormat.png);
               if (byteData != null) {

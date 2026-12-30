@@ -22,9 +22,9 @@ import 'reward_points_screen.dart';
 import 'shop_qr_screen.dart';
 import 'staff_login_screen.dart';
 import 'partner_application_screen.dart';
-import 'policies_screen.dart';
 import 'personal_profile_screen.dart';
 import 'personal_services_screens.dart';
+import 'policies_screen.dart';
 import 'staff_roles_screen.dart';
 
 class ProfileTabScreen extends StatefulWidget {
@@ -77,7 +77,7 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
   Future<void> _loadProfile() async {
     final acc = await AuthService.currentAccount();
     await StaffSessionStore.loadSession();
-    await ProfilePhotoStore.load();
+    await ProfilePhotoStore.load(forceReload: true);
     String? savedOwner;
     String? savedShop;
     try {
@@ -261,11 +261,12 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
 
   Future<void> _pickPhoto(ImageSource source) async {
     try {
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await Future<void>.delayed(const Duration(milliseconds: 180));
       final picked = await ImagePicker().pickImage(
         source: source,
-        imageQuality: 85,
-        maxWidth: 1024,
+        imageQuality: 75,
+        maxWidth: 640,
+        requestFullMetadata: false,
       );
       if (picked != null && mounted) {
         final bytes = await picked.readAsBytes();
@@ -1062,31 +1063,40 @@ class _ProfileTabScreenState extends State<ProfileTabScreen> {
                               ),
                             ),
                             clipBehavior: Clip.antiAlias,
-                            child: ProfilePhotoStore.cachedBytes != null
-                                ? Image.memory(
-                                    ProfilePhotoStore.cachedBytes!,
+                            child: ValueListenableBuilder<Uint8List?>(
+                              valueListenable: ProfilePhotoStore.bytesNotifier,
+                              builder: (_, liveBytes, _) {
+                                final bytes =
+                                    liveBytes ?? ProfilePhotoStore.cachedBytes;
+                                if (bytes != null) {
+                                  return Image.memory(
+                                    bytes,
                                     fit: BoxFit.cover,
-                                  )
-                                : (_ownerPhotoPath != null &&
-                                        File(_ownerPhotoPath!).existsSync())
-                                    ? Image.file(
-                                        File(_ownerPhotoPath!),
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, _, _) => Padding(
-                                          padding: const EdgeInsets.all(8),
-                                          child: Image.asset(
-                                            'assets/images/app_logo.png',
-                                            fit: BoxFit.contain,
-                                          ),
-                                        ),
-                                      )
-                                    : Padding(
-                                        padding: const EdgeInsets.all(8),
-                                        child: Image.asset(
-                                          'assets/images/app_logo.png',
-                                          fit: BoxFit.contain,
-                                        ),
+                                  );
+                                }
+                                if (_ownerPhotoPath != null &&
+                                    File(_ownerPhotoPath!).existsSync()) {
+                                  return Image.file(
+                                    File(_ownerPhotoPath!),
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Padding(
+                                      padding: const EdgeInsets.all(8),
+                                      child: Image.asset(
+                                        'assets/images/app_logo.png',
+                                        fit: BoxFit.contain,
                                       ),
+                                    ),
+                                  );
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Image.asset(
+                                    'assets/images/app_logo.png',
+                                    fit: BoxFit.contain,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                           Positioned(
                             right: 0,
