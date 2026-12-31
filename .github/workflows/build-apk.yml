@@ -61,8 +61,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="apk-v1.0.5-build9"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PriyoDeal Partner v1.0.5+9" --notes "Login role fix: Doctor, Tour, House-rent and Business are separate server roles — doctor login opens Doctor Dashboard, tour login opens Tour Dashboard, business login opens Business Dashboard on any device. Design unchanged."
+          TAG="apk-v1.0.6-build10"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PriyoDeal Partner v1.0.6+10" --notes "Doctor login fix: doctor account opens Doctor Dashboard (never Merchant home / Merchant account required error), canonical PDD- ID, legacy role/code rows healed on server. Design unchanged."
           gh release upload "$TAG" PriyoDeal-Partner-arm64.apk --clobber
 
       - name: Upload APK artifact
