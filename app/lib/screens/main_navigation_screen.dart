@@ -58,7 +58,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         ? 'tour'
         : ((acc?.isHouseRent ?? false) ? 'house_rent' : null);
     PartnerFinanceService.revision.addListener(_onData);
-    PartnerFinanceService.refresh();
+    // Doctor / tour / house-rent dashboards load their own data; the
+    // merchant ERP refresh calls merchant-only APIs and must not run
+    // for them ('Merchant (Business) account required' on login).
+    if (!_isDoctor && _serviceRole == null) {
+      PartnerFinanceService.refresh();
+    }
     ProfilePhotoStore.load(forceReload: true);
     AppLocationStore.load();
     _checkDoctorMode();
@@ -80,10 +85,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         await AuthService.currentAccount();
       } catch (_) {}
     }
-    if (mounted && (doc != _isDoctor || srv != _serviceRole)) {
+    // Server role is truth: local store may add doctor/service mode
+    // (legacy heal) but must never remove a server doctor/service role.
+    final serverDoc = AuthService.cachedAccount?.isDoctor ?? false;
+    final nextDoc = doc || serverDoc;
+    final nextSrv = nextDoc ? null : (srv ?? _serviceRole);
+    if (mounted && (nextDoc != _isDoctor || nextSrv != _serviceRole)) {
       setState(() {
-        _isDoctor = doc;
-        _serviceRole = srv;
+        _isDoctor = nextDoc;
+        _serviceRole = nextSrv;
       });
     }
   }
@@ -782,7 +792,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isDoctor) {
+    if (_isDoctor || AuthService.isDoctorAccount) {
       return const DoctorDashboardScreen();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;

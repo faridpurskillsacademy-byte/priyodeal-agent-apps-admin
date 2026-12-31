@@ -498,6 +498,23 @@ function ensure_migrations(PDO $pdo): void {
   ensure_business_categories($pdo);
 }
 
+/** Canonical login type: account_type wins, legacy role column next,
+ *  doctor specialty in shop_name last (old builds registered doctors
+ *  as business). Never lets a doctor fall through to merchant. */
+function pd_api_agent_type(array $a): string {
+  $t = strtolower(trim((string)($a['account_type'] ?? '')));
+  if (in_array($t, ['personal','doctor','tour','house_rent'], true)) return $t;
+  $r = strtolower(trim((string)($a['role'] ?? '')));
+  if (in_array($r, ['doctor','tour','house_rent'], true)) return $r;
+  if ($r === 'user') return 'personal';
+  if (function_exists('pd_is_doctor_specialty') && pd_is_doctor_specialty($a['shop_name'] ?? null)) return 'doctor';
+  return 'business';
+}
+function pd_api_role(array $a): string {
+  $t = pd_api_agent_type($a);
+  return in_array($t, ['doctor','tour','house_rent'], true) ? $t
+    : ($t === 'personal' ? 'user' : 'merchant');
+}
 function agent_auth(): array {
   $h = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
   if (!preg_match('/Bearer\s+(.+)/i', $h, $m)) out(['ok'=>false,'error'=>'Token required'], 401);
@@ -506,9 +523,8 @@ function agent_auth(): array {
   $st->execute([hash('sha256', trim($m[1]))]); $a = $st->fetch();
   if (!$a) out(['ok'=>false,'error'=>'Invalid/expired token or account not approved'], 401);
   $a['id'] = (int)$a['id'];
-  $a['role'] = in_array($a['account_type']??'', ['doctor','tour','house_rent'], true)
-    ? $a['account_type']
-    : ((($a['account_type']??'')==='personal') ? 'user' : 'merchant');
+  $a['account_type'] = pd_api_agent_type($a);
+  $a['role'] = pd_api_role($a);
   unset($a['password_hash']); return $a;
 }
 function require_merchant(): array { $a=agent_auth(); if (($a['role']??'')!=='merchant') out(['ok'=>false,'error'=>'Merchant (Business) account required for this feature'],403); return $a; }
@@ -520,18 +536,24 @@ function fresh_agent(PDO $pdo, int $id): array {
     FROM agents a LEFT JOIN business_categories bc ON bc.id = a.business_category_id
     WHERE a.id=?");
   $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id'];
-  $a['account_type'] = in_array($a['account_type'] ?? '', ['personal','doctor','tour','house_rent'], true)
-    ? $a['account_type'] : 'business';
-  try { $cs=$pdo->prepare("SELECT merchant_id,user_id FROM agents WHERE id=?"); $cs->execute([$id]); $cr=$cs->fetch()?:[]; } catch (Throwable $ex) { $cr=[]; }
+  try { $cs=$pdo->prepare("SELECT merchant_id,user_id,role FROM agents WHERE id=?"); $cs->execute([$id]); $cr=$cs->fetch()?:[]; }
+  catch (Throwable $ex) {
+    try { $cs=$pdo->prepare("SELECT merchant_id,user_id FROM agents WHERE id=?"); $cs->execute([$id]); $cr=$cs->fetch()?:[]; }
+    catch (Throwable $ex2) { $cr=[]; }
+  }
+  $a['role'] = $cr['role'] ?? null;
+  $a['account_type'] = pd_api_agent_type($a);
   $prefix = ['business'=>'PDM-','doctor'=>'PDD-','tour'=>'PDT-','house_rent'=>'PDH-'][$a['account_type']] ?? null;
+  // Only a stored code carrying this type's own prefix is trusted;
+  // stale PD0001 / Pdm0001 / PDM- on a doctor regenerate canonically.
+  $storedMid = trim((string)($cr['merchant_id'] ?? ''));
   $a['merchant_id'] = $prefix
-    ? ($cr['merchant_id'] ?? ($prefix.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
-  if ($a['merchant_id'] && str_starts_with((string)$a['merchant_id'],'PD-M-')) $a['merchant_id']='PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT);
-  $a['user_id'] = $a['account_type']==='personal' ? ($cr['user_id'] ?? ('PD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
+    ? (str_starts_with($storedMid, $prefix) ? $storedMid : $prefix.str_pad((string)$id,3,'0',STR_PAD_LEFT)) : null;
+  $storedUid = trim((string)($cr['user_id'] ?? ''));
+  $a['user_id'] = $a['account_type']==='personal'
+    ? (str_starts_with($storedUid, 'PD-') ? $storedUid : 'PD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT)) : null;
   $a['display_id'] = $a['merchant_id'] ?: $a['user_id'];
-  $a['role'] = in_array($a['account_type'], ['doctor','tour','house_rent'], true)
-    ? $a['account_type']
-    : ($a['account_type']==='personal' ? 'user' : 'merchant');
+  $a['role'] = pd_api_role($a);
   $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
   $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
     'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
@@ -745,6 +767,14 @@ try {
     if (!$sets) fail('Nothing to update');
     $vals[] = $a['id'];
     $pdo->prepare("UPDATE agents SET ".implode(',', $sets)." WHERE id=?")->execute($vals);
+    // Keep display code canonical for the (possibly healed) type.
+    try {
+      $pfx = ['business'=>'PDM-','doctor'=>'PDD-','tour'=>'PDT-','house_rent'=>'PDH-'][$newType] ?? null;
+      if ($pfx) $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL WHERE id=?")
+        ->execute([$pfx.str_pad((string)$a['id'],3,'0',STR_PAD_LEFT), $a['id']]);
+      elseif ($newType === 'personal') $pdo->prepare("UPDATE agents SET user_id=?, merchant_id=NULL WHERE id=?")
+        ->execute(['PD-'.str_pad((string)$a['id'],3,'0',STR_PAD_LEFT), $a['id']]);
+    } catch (Throwable $ex) {}
     out(['ok'=>true,'agent'=>fresh_agent($pdo, $a['id'])]);
   }
 

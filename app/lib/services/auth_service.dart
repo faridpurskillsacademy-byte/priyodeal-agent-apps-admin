@@ -81,9 +81,17 @@ class AuthAccount {
           if (t == 'merchant') t = 'business';
           if (t == 'user') t = 'personal';
         }
-        return ['personal', 'doctor', 'tour', 'house_rent'].contains(t)
-            ? t
-            : 'business';
+        if (['personal', 'doctor', 'tour', 'house_rent'].contains(t)) {
+          return t;
+        }
+        // Legacy rows may carry the role only in the display code
+        // (PDD-/PDT-/PDH-) while account_type still says business.
+        final code = apiStr(json, ['display_id', 'merchant_id', 'user_id'])
+            .toUpperCase();
+        if (code.startsWith('PDD-')) return 'doctor';
+        if (code.startsWith('PDT-')) return 'tour';
+        if (code.startsWith('PDH-')) return 'house_rent';
+        return 'business';
       }(),
       businessCategoryId:
           BusinessCategory.parseCategoryId(json['business_category_id']) ??

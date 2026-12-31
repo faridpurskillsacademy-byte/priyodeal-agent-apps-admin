@@ -11,7 +11,7 @@ require_once __DIR__.'/includes/business_categories.php';
 $a = require_admin();
 $pdo = db();
 ensure_business_categories($pdo); // doctor enum + legacy doctor backfill
-pd_super_schema($pdo); pd_ensure_merchant_id($pdo); pd_ensure_role($pdo); pd_p0_schema($pdo);
+pd_super_schema($pdo); pd_ensure_role($pdo); pd_ensure_merchant_id($pdo); pd_p0_schema($pdo);
 $tab = $_GET['tab'] ?? 'dashboard';
 if ($tab === 'dashboard' && empty($_GET['mod'])) { header('Location: index.php?page=dashboard'); exit; } // merged into single Dashboard
 $mod = $_GET['mod'] ?? '';

@@ -9,8 +9,18 @@ declare(strict_types=1);
 //  admin    = Web admin only (admins table), all permission
 //  supplier = Per-merchant record (parties type=supplier), no app login,
 //             merchant purchase/stock/due hisab-er jonno
+function pd_agent_type(array $a): string {
+  $t = strtolower(trim((string)($a['account_type'] ?? '')));
+  if (in_array($t, ['personal','doctor','tour','house_rent'], true)) return $t;
+  // Legacy rows: role column carries the real login role while
+  // account_type stayed 'business' (doctor login showed Merchant home).
+  $r = strtolower(trim((string)($a['role'] ?? '')));
+  if (in_array($r, ['doctor','tour','house_rent'], true)) return $r;
+  if ($r === 'user') return 'personal';
+  return 'business';
+}
 function pd_role_of(array $a): string {
-  $t = $a['account_type'] ?? '';
+  $t = pd_agent_type($a);
   return in_array($t, ['doctor','tour','house_rent'], true) ? $t
     : ($t === 'personal' ? 'user' : 'merchant');
 }
@@ -35,6 +45,13 @@ function pd_ensure_role(PDO $pdo): void {
     if (!pd_table_exists($pdo,'agents')) return;
     if (!pd_has_col($pdo,'agents','role'))
       $pdo->exec("ALTER TABLE agents ADD COLUMN role VARCHAR(20) NULL");
+    // Heal legacy rows first: role says doctor/tour/house_rent/user but
+    // account_type stayed 'business' — account_type is the source the
+    // app + admin lists read, so bring it in line with the role.
+    foreach (['doctor','tour','house_rent'] as $rt) {
+      try { $pdo->exec("UPDATE agents SET account_type='$rt', business_category_id=NULL WHERE account_type='business' AND LOWER(TRIM(role))='$rt'"); } catch (Throwable $ex) {}
+    }
+    try { $pdo->exec("UPDATE agents SET account_type='personal', business_category_id=NULL WHERE account_type='business' AND LOWER(TRIM(role))='user'"); } catch (Throwable $ex) {}
     $pdo->exec("UPDATE agents SET role='user' WHERE account_type='personal' AND (role IS NULL OR role<>'user')");
     $pdo->exec("UPDATE agents SET role='merchant' WHERE account_type='business' AND (role IS NULL OR role<>'merchant')");
     $pdo->exec("UPDATE agents SET role='doctor' WHERE account_type='doctor' AND (role IS NULL OR role<>'doctor')");

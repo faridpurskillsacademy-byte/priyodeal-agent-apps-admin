@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/roles.php';
 function pd_sidebar(string $page): void {
   $a = admin(); if (!$a) return;
   // New PDF sidebar (somonnoy): Agent nai, Vendors/Sellers = Merchant.
@@ -380,12 +381,19 @@ function pd_merchant_code(int $id): string { return 'PDM-' . str_pad((string)$id
 function pd_user_code(int $id): string { return 'PD-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
 function pd_doctor_code(int $id): string { return 'PDD-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
 function pd_person_code(array $r): string {
-  if (($r['account_type'] ?? 'business') === 'personal')
-    return !empty($r['user_id']) ? (string)$r['user_id'] : pd_user_code((int)($r['id'] ?? 0));
-  if (!empty($r['merchant_id']) && !str_starts_with((string)$r['merchant_id'],'PD-M-'))
-    return (string)$r['merchant_id'];
-  return (($r['account_type'] ?? '') === 'doctor')
-    ? pd_doctor_code((int)($r['id'] ?? 0)) : pd_merchant_code((int)($r['id'] ?? 0));
+  $id = (int)($r['id'] ?? 0);
+  $type = function_exists('pd_agent_type') ? pd_agent_type($r)
+    : strtolower(trim((string)($r['account_type'] ?? 'business')));
+  $prefix = ['business'=>'PDM-','doctor'=>'PDD-','tour'=>'PDT-','house_rent'=>'PDH-'][$type] ?? null;
+  if ($type === 'personal') {
+    $uid = trim((string)($r['user_id'] ?? ''));
+    return str_starts_with($uid, 'PD-') ? $uid : pd_user_code($id);
+  }
+  // Stale codes from other systems (PD0001 / Pdm0001 / old PDM- on a
+  // doctor) must never display — only a code with this type's own
+  // prefix is trusted, otherwise generate the canonical one.
+  $mid = trim((string)($r['merchant_id'] ?? ''));
+  return ($prefix && str_starts_with($mid, $prefix)) ? $mid : $prefix . str_pad((string)$id, 3, '0', STR_PAD_LEFT);
 }
 /** Display: Name (ID), e.g. Mosarof Hosen (PDM-005) */
 function pd_person_label(array $r): string {
@@ -400,11 +408,16 @@ function pd_ensure_merchant_id(PDO $pdo): void {
     if (!pd_has_col($pdo,'agents','user_id')) $pdo->exec("ALTER TABLE agents ADD COLUMN user_id VARCHAR(20) NULL");
     try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_merchant_id (merchant_id)"); } catch (Throwable $ex) {}
     try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_user_id (user_id)"); } catch (Throwable $ex) {}
-    // Migrate old PD-M-000005 -> PDM-005, backfill missing, clear wrong-type code.
-    $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PDM-',LPAD(id,3,'0')), user_id=NULL WHERE account_type='business' AND (merchant_id IS NULL OR merchant_id='' OR merchant_id LIKE 'PD-M-%')");
-    $pdo->exec("UPDATE agents SET user_id=CONCAT('PD-',LPAD(id,3,'0')), merchant_id=NULL WHERE account_type='personal' AND (user_id IS NULL OR user_id='')");
-    // Doctors: PDD- code in merchant_id (backfilled doctors keep their old PDM- code).
-    $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PDD-',LPAD(id,3,'0')), user_id=NULL WHERE account_type='doctor' AND (merchant_id IS NULL OR merchant_id='')");
+    // Canonical codes per type: PD-/PDM-/PDD-/PDT-/PDH- + id. Any code
+    // without its own type prefix (PD0001, Pdm0001, PD-M-..., a doctor
+    // still carrying PDM-) is regenerated; wrong-type column cleared.
+    // Each UPDATE isolated so a unique-index clash on one type cannot
+    // stop the others.
+    foreach (['business'=>'PDM-','doctor'=>'PDD-','tour'=>'PDT-','house_rent'=>'PDH-'] as $t=>$pfx) {
+      try { $pdo->exec("UPDATE agents SET merchant_id=CONCAT('$pfx',LPAD(id,3,'0')), user_id=NULL WHERE account_type='$t' AND (merchant_id IS NULL OR merchant_id NOT LIKE '$pfx%')"); } catch (Throwable $ex) {}
+      try { $pdo->exec("UPDATE agents SET user_id=NULL WHERE account_type='$t' AND user_id IS NOT NULL"); } catch (Throwable $ex) {}
+    }
+    try { $pdo->exec("UPDATE agents SET user_id=CONCAT('PD-',LPAD(id,3,'0')), merchant_id=NULL WHERE account_type='personal' AND (user_id IS NULL OR user_id NOT LIKE 'PD-%')"); } catch (Throwable $ex) {}
   } catch (Throwable $ex) {}
 }
 /** Merchant <select> options for filter forms (value = merchant id, 0 = all). */

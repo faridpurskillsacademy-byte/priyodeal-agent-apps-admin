@@ -167,7 +167,7 @@ class PartnerFinanceService {
       safeList('orders', ['orders']),
       safeList('cashbook', ['cashbook', 'entries', 'transactions']),
       safeList('purchases', ['purchases']),
-      safeList('staff', ['staff', 'staffs']),
+      safeList('staff', ['staff', 'staffs'], core: false),
       safeList('parties', ['parties'], core: false),
       safeList('accounts', ['accounts'], core: false),
       safe('settings', core: false),

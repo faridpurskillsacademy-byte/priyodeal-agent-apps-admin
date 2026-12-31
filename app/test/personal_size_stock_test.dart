@@ -45,6 +45,33 @@ void main() {
 
     // Legacy accounts without the field stay business.
     expect(AuthAccount.fromJson({'name': 'C'}).isBusiness, isTrue);
+
+    // Doctor login role: server account_type, role fallback, and
+    // legacy display-code prefix all route to Doctor, never Merchant.
+    expect(
+      AuthAccount.fromJson({'name': 'D', 'account_type': 'doctor'}).isDoctor,
+      isTrue,
+    );
+    expect(
+      AuthAccount.fromJson({'name': 'E', 'role': 'doctor'}).isDoctor,
+      isTrue,
+    );
+    expect(
+      AuthAccount.fromJson({
+        'name': 'F',
+        'account_type': 'business',
+        'merchant_id': 'PDD-001',
+      }).isDoctor,
+      isTrue,
+    );
+    expect(
+      AuthAccount.fromJson({
+        'name': 'G',
+        'account_type': 'business',
+        'merchant_id': 'Pdm0001',
+      }).isBusiness,
+      isTrue,
+    );
   });
 
   test('register payload: personal sends no category/shop', () async {

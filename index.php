@@ -5,7 +5,7 @@ require_once __DIR__.'/includes/product_attributes.php';
 require_once __DIR__.'/includes/upload.php';
 require_once __DIR__.'/includes/p0.php';
 $a=require_admin(); $page=$_GET['page']??'dashboard';
-$pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo); pd_ensure_merchant_id($pdo); pd_p0_schema($pdo);
+$pdo=db(); ensure_business_categories($pdo); pd_ensure_product_attributes($pdo); pd_ensure_role($pdo); pd_ensure_merchant_id($pdo); pd_p0_schema($pdo);
 if ($page==='agents') { header('Location: super-admin.php?tab=merchants'); exit; } // Agent system removed, Merchant only
 // POST actions
 if ($_SERVER['REQUEST_METHOD']==='POST') {
