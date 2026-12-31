@@ -38,7 +38,10 @@ class ServiceRoleStore {
 
   static Future<String?> currentServiceRole() async {
     final acc = AuthService.cachedAccount;
-    if (acc == null || acc.isPersonal) return null;
+    if (acc == null || acc.isPersonal || acc.isDoctor) return null;
+    // Server account_type is the source of truth (any device/reinstall).
+    if (acc.isTour) return 'tour';
+    if (acc.isHouseRent) return 'house_rent';
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_prefKey);

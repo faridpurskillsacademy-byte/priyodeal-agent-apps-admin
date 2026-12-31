@@ -37,7 +37,8 @@ class AuthAccount {
   final String address;
   final String status;
 
-  /// 'personal' (personal accounting only), 'business' or 'doctor'.
+  /// 'personal', 'business', 'doctor', 'tour' or 'house_rent' — each
+  /// login role is separate and comes from the server account_type/role.
   /// Accounts created before this field existed default to business.
   final String accountType;
   final int? businessCategoryId;
@@ -46,6 +47,8 @@ class AuthAccount {
 
   bool get isPersonal => accountType == 'personal';
   bool get isDoctor => accountType == 'doctor';
+  bool get isTour => accountType == 'tour';
+  bool get isHouseRent => accountType == 'house_rent';
   bool get isBusiness => accountType == 'business';
 
   /// Feature keys enabled for this account's business category.
@@ -70,8 +73,17 @@ class AuthAccount {
       address: apiStr(json, ['address']),
       status: apiStr(json, ['status']),
       accountType: () {
-        final t = apiStr(json, ['account_type', 'accountType']).toLowerCase();
-        return (t == 'personal' || t == 'doctor') ? t : 'business';
+        var t = apiStr(json, ['account_type', 'accountType']).toLowerCase();
+        // Server role is the same signal (doctor/tour/house_rent/merchant/user).
+        if (!['personal', 'business', 'doctor', 'tour', 'house_rent']
+            .contains(t)) {
+          t = apiStr(json, ['role']).toLowerCase();
+          if (t == 'merchant') t = 'business';
+          if (t == 'user') t = 'personal';
+        }
+        return ['personal', 'doctor', 'tour', 'house_rent'].contains(t)
+            ? t
+            : 'business';
       }(),
       businessCategoryId:
           BusinessCategory.parseCategoryId(json['business_category_id']) ??
@@ -99,6 +111,8 @@ class AuthService {
 
   /// True when the signed-in account is a doctor account.
   static bool get isDoctorAccount => _cached?.isDoctor ?? false;
+  static bool get isTourAccount => _cached?.isTour ?? false;
+  static bool get isHouseRentAccount => _cached?.isHouseRent ?? false;
 
   static Future<void> initLanguage() async {
     final prefs = await SharedPreferences.getInstance();
@@ -192,21 +206,22 @@ class AuthService {
     String referralCode = '',
   }) async {
     final personal = accountType == 'personal';
-    final doctor = accountType == 'doctor';
+    final type = ['personal', 'doctor', 'tour', 'house_rent']
+            .contains(accountType)
+        ? accountType
+        : 'business';
     final res = await ApiService.post('register', {
       'name': name.trim(),
       'mobile': normalizePhone(phone),
       'email': email.trim().toLowerCase(),
       'password': password,
-      'account_type': personal
-          ? 'personal'
-          : (doctor ? 'doctor' : 'business'),
+      'account_type': type,
       'auto_approve': true,
       'status': 'active',
       if (address.trim().isNotEmpty) 'address': address.trim(),
       if (referralCode.trim().isNotEmpty) 'referral_code': referralCode.trim().toUpperCase(),
       if (!personal) 'shop_name': shopName.trim(),
-      if (!personal && !doctor && businessCategoryId != null)
+      if (type == 'business' && businessCategoryId != null)
         'business_category_id': businessCategoryId,
     }, auth: false);
     return ApiService.messageOf(res) ??
@@ -283,6 +298,10 @@ class AuthService {
     int? businessCategoryId,
   }) async {
     final personal = isPersonalAccount;
+    // Keep the server login role exactly (doctor/tour/house_rent/business/
+    // personal) — a profile edit must never turn a doctor/tour account
+    // into a business account.
+    final keepType = _cached?.accountType ?? (personal ? 'personal' : 'business');
     final cleanName = name.trim();
     final cleanPhone = normalizePhone(phone);
     final cleanEmail = email.trim().toLowerCase();
@@ -294,10 +313,10 @@ class AuthService {
         'name': cleanName,
         'mobile': cleanPhone,
         'email': cleanEmail,
-        'account_type': personal ? 'personal' : 'business',
+        'account_type': keepType,
         if (!personal) 'shop_name': cleanShop,
         'address': cleanAddr,
-        if (!personal && businessCategoryId != null)
+        if (keepType == 'business' && businessCategoryId != null)
           'business_category_id': businessCategoryId,
       });
     } catch (_) {
@@ -324,7 +343,7 @@ class AuthService {
           : (cleanShop.isNotEmpty ? cleanShop : (_cached?.shopName ?? '')),
       address: cleanAddr,
       status: _cached?.status ?? 'active',
-      accountType: _cached?.accountType ?? (personal ? 'personal' : 'business'),
+      accountType: keepType,
       businessCategoryId: businessCategoryId ?? _cached?.businessCategoryId,
       businessCategory: matchedCat,
       photoUrl: _cached?.photoUrl ?? '',

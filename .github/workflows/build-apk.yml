@@ -61,8 +61,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="apk-v1.0.4-build8"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PriyoDeal Partner v1.0.4+8" --notes "Moshiur update sync: Doctor/Tour/HouseRent dashboards, seat locking, all-BD location picker, Bangla voucher PDF, shopping 3-col, profile photo. Policies preserved, admin design preserved."
+          TAG="apk-v1.0.5-build9"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PriyoDeal Partner v1.0.5+9" --notes "Login role fix: Doctor, Tour, House-rent and Business are separate server roles — doctor login opens Doctor Dashboard, tour login opens Tour Dashboard, business login opens Business Dashboard on any device. Design unchanged."
           gh release upload "$TAG" PriyoDeal-Partner-arm64.apk --clobber
 
       - name: Upload APK artifact

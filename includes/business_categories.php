@@ -92,7 +92,7 @@ function ensure_business_categories(PDO $pdo): void {
       AND COLUMN_NAME = 'account_type'");
   if (!(int)$st->fetchColumn()) {
     $pdo->exec("ALTER TABLE agents ADD COLUMN
-      account_type ENUM('personal','business','doctor') NOT NULL DEFAULT 'business'");
+      account_type ENUM('personal','business','doctor','tour','house_rent') NOT NULL DEFAULT 'business'");
   } else {
     // Doctor accounts are their own type (31 Dec 2026): widen the enum on
     // already-migrated DBs, then backfill doctors that registered as
@@ -100,9 +100,11 @@ function ensure_business_categories(PDO $pdo): void {
     $ct = (string)$pdo->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'agents'
         AND COLUMN_NAME = 'account_type'")->fetchColumn();
-    if (!str_contains($ct, "'doctor'")) {
+    if (!str_contains($ct, "'tour'")) {
+      // Doctor / Tour / House-rent are separate login roles (31 Dec 2026),
+      // never stored as 'business'.
       $pdo->exec("ALTER TABLE agents MODIFY account_type
-        ENUM('personal','business','doctor') NOT NULL DEFAULT 'business'");
+        ENUM('personal','business','doctor','tour','house_rent') NOT NULL DEFAULT 'business'");
     }
     $spec = pd_doctor_specialties();
     $marks = implode(',', array_fill(0, count($spec), '?'));

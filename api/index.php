@@ -506,8 +506,9 @@ function agent_auth(): array {
   $st->execute([hash('sha256', trim($m[1]))]); $a = $st->fetch();
   if (!$a) out(['ok'=>false,'error'=>'Invalid/expired token or account not approved'], 401);
   $a['id'] = (int)$a['id'];
-  $a['role'] = (($a['account_type']??'')==='personal') ? 'user'
-    : ((($a['account_type']??'')==='doctor') ? 'doctor' : 'merchant');
+  $a['role'] = in_array($a['account_type']??'', ['doctor','tour','house_rent'], true)
+    ? $a['account_type']
+    : ((($a['account_type']??'')==='personal') ? 'user' : 'merchant');
   unset($a['password_hash']); return $a;
 }
 function require_merchant(): array { $a=agent_auth(); if (($a['role']??'')!=='merchant') out(['ok'=>false,'error'=>'Merchant (Business) account required for this feature'],403); return $a; }
@@ -519,18 +520,18 @@ function fresh_agent(PDO $pdo, int $id): array {
     FROM agents a LEFT JOIN business_categories bc ON bc.id = a.business_category_id
     WHERE a.id=?");
   $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id'];
-  $a['account_type'] = in_array($a['account_type'] ?? '', ['personal','doctor'], true)
+  $a['account_type'] = in_array($a['account_type'] ?? '', ['personal','doctor','tour','house_rent'], true)
     ? $a['account_type'] : 'business';
   try { $cs=$pdo->prepare("SELECT merchant_id,user_id FROM agents WHERE id=?"); $cs->execute([$id]); $cr=$cs->fetch()?:[]; } catch (Throwable $ex) { $cr=[]; }
-  $a['merchant_id'] = $a['account_type']==='business'
-    ? ($cr['merchant_id'] ?? ('PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT)))
-    : ($a['account_type']==='doctor'
-        ? ($cr['merchant_id'] ?? ('PDD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null);
+  $prefix = ['business'=>'PDM-','doctor'=>'PDD-','tour'=>'PDT-','house_rent'=>'PDH-'][$a['account_type']] ?? null;
+  $a['merchant_id'] = $prefix
+    ? ($cr['merchant_id'] ?? ($prefix.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
   if ($a['merchant_id'] && str_starts_with((string)$a['merchant_id'],'PD-M-')) $a['merchant_id']='PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT);
   $a['user_id'] = $a['account_type']==='personal' ? ($cr['user_id'] ?? ('PD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
   $a['display_id'] = $a['merchant_id'] ?: $a['user_id'];
-  $a['role'] = $a['account_type']==='personal' ? 'user'
-    : ($a['account_type']==='doctor' ? 'doctor' : 'merchant');
+  $a['role'] = in_array($a['account_type'], ['doctor','tour','house_rent'], true)
+    ? $a['account_type']
+    : ($a['account_type']==='personal' ? 'user' : 'merchant');
   $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
   $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
     'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
@@ -556,8 +557,8 @@ function norm_agent_account_type(array $in, string $default = 'business'): strin
   }
   $s = strtolower(trim((string)$in['account_type']));
   if ($s === 'individual') $s = 'personal';
-  if (!in_array($s, ['personal', 'business', 'doctor'], true)) {
-    fail('account_type must be personal, business or doctor');
+  if (!in_array($s, ['personal', 'business', 'doctor', 'tour', 'house_rent'], true)) {
+    fail('account_type must be personal, business, doctor, tour or house_rent');
   }
   return $s;
 }
@@ -648,11 +649,11 @@ try {
         if (!$cols) $pdo->exec("ALTER TABLE agents ADD COLUMN $col VARCHAR(20) NULL");
         try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_$col ($col)"); } catch (Throwable $ex) {}
       }
-      if ($acctType === 'business' || $acctType === 'doctor') {
-        $merchantId = ($acctType === 'doctor' ? 'PDD-' : 'PDM-')
+      if ($acctType !== 'personal') {
+        $merchantId = (['business'=>'PDM-','doctor'=>'PDD-','tour'=>'PDT-','house_rent'=>'PDH-'][$acctType])
           . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
         $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL, role=? WHERE id=?")
-          ->execute([$merchantId, $acctType === 'doctor' ? 'doctor' : 'merchant', $agentId]);
+          ->execute([$merchantId, $acctType === 'business' ? 'merchant' : $acctType, $agentId]);
       } else {
         $userId = 'PD-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
         $pdo->prepare("UPDATE agents SET user_id=?, merchant_id=NULL, role='user' WHERE id=?")->execute([$userId, $agentId]);
@@ -660,7 +661,7 @@ try {
     } catch (Throwable $ex) { $merchantId = null; $userId = null; }
     out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,'merchant_id'=>$merchantId,'user_id'=>$userId,'display_id'=>$merchantId ?: $userId,
          'account_type'=>$acctType,
-         'role'=>$acctType==='personal'?'user':($acctType==='doctor'?'doctor':'merchant'),
+         'role'=>$acctType==='personal'?'user':($acctType==='business'?'merchant':$acctType),
          'business_category_id'=>$bcId,
          'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);
   }
@@ -714,12 +715,26 @@ try {
     // -> business accepts business_category_id (missing/empty = general,
     // same fallback as register). Category sent for a personal account
     // is ignored/cleared so personal always stores NULL.
-    $curType = in_array($a['account_type'] ?? '', ['personal','doctor'], true)
+    $curType = in_array($a['account_type'] ?? '', ['personal','doctor','tour','house_rent'], true)
       ? $a['account_type'] : 'business';
     $hasType = array_key_exists('account_type', $in)
       && $in['account_type'] !== null && trim((string)$in['account_type']) !== '';
     $newType = $hasType ? norm_agent_account_type($in, $curType) : $curType;
-    if ($hasType) { $sets[] = 'account_type=?'; $vals[] = $newType; }
+    // Old app builds send account_type='business' on every profile edit —
+    // never let that downgrade a doctor/tour/house-rent login role.
+    if (in_array($curType, ['doctor','tour','house_rent'], true)
+        && in_array($newType, ['business','personal'], true)) {
+      $newType = $curType; $hasType = false;
+    }
+    if ($hasType) {
+      $sets[] = 'account_type=?'; $vals[] = $newType;
+      try {
+        $rc = $pdo->query("SHOW COLUMNS FROM agents LIKE 'role'")->fetchAll();
+        if ($rc) { $sets[] = 'role=?';
+          $vals[] = $newType==='personal' ? 'user'
+            : ($newType==='business' ? 'merchant' : $newType); }
+      } catch (Throwable $ex) {}
+    }
     if ($newType !== 'business') {
       if ($hasType || array_key_exists('business_category_id', $in)) {
         $sets[] = 'business_category_id=?'; $vals[] = null;

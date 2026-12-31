@@ -770,12 +770,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _busy = true);
     String message;
     try {
+      // Doctor / Tour / House-rent / Business are separate server roles.
+      final effectiveType = _selectedRoleKey == 'service'
+          ? (_selectedServiceCategory.contains('বাসা')
+              ? 'house_rent'
+              : 'tour')
+          : _accountType;
       message = await AuthService.register(
         name: _name.text,
         phone: _phone.text,
         email: _email.text,
         password: _password.text,
-        accountType: _accountType,
+        accountType: effectiveType,
         shopName: _selectedRoleKey == 'doctor'
             ? _selectedDoctorSpecialty
             : _shop.text,

@@ -50,6 +50,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   void initState() {
     super.initState();
+    // Role from the server profile immediately — no business-dashboard
+    // flash for doctor/tour/house-rent logins.
+    final acc = AuthService.cachedAccount;
+    _isDoctor = acc?.isDoctor ?? false;
+    _serviceRole = (acc?.isTour ?? false)
+        ? 'tour'
+        : ((acc?.isHouseRent ?? false) ? 'house_rent' : null);
     PartnerFinanceService.revision.addListener(_onData);
     PartnerFinanceService.refresh();
     ProfilePhotoStore.load(forceReload: true);
@@ -60,6 +67,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Future<void> _checkDoctorMode() async {
     final doc = await DoctorAccountStore.isCurrentAccountDoctor();
     final srv = await ServiceRoleStore.currentServiceRole();
+    // Legacy heal: accounts registered by old builds were stored on the
+    // server as 'business' with the role only on this device. Push the
+    // real role to the server once so every device routes correctly.
+    final acc = AuthService.cachedAccount;
+    final heal = (acc != null && acc.isBusiness)
+        ? (doc ? 'doctor' : srv)
+        : null;
+    if (heal != null) {
+      try {
+        await ApiService.post('profile/update', {'account_type': heal});
+        await AuthService.currentAccount();
+      } catch (_) {}
+    }
     if (mounted && (doc != _isDoctor || srv != _serviceRole)) {
       setState(() {
         _isDoctor = doc;
