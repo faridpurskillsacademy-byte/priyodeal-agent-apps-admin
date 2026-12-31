@@ -742,7 +742,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscure = true;
   bool _busy = false;
   int? _businessCategoryId;
-  String _accountType = 'personal'; // 'personal' | 'business'
+  String _accountType = 'personal'; // 'personal' | 'business' | 'doctor'
   String? _selectedRoleKey; // 'personal' | 'business' | 'doctor'
   String? _selectedCategoryTitle;
 
@@ -781,7 +781,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             : _shop.text,
         address: _address.text,
         referralCode: _referral.text,
-        businessCategoryId: _isPersonal ? null : _businessCategoryId,
+        businessCategoryId: _selectedRoleKey == 'business'
+            ? _businessCategoryId
+            : null,
       );
       if (_selectedRoleKey == 'doctor') {
         await DoctorAccountStore.saveRegisteredDoctor(
@@ -869,7 +871,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         title: s.bn ? 'ডাক্তার অ্যাকাউন্ট' : 'Doctor Account',
         subtitle: s.bn ? 'চেম্বার, সিরিয়াল ও রোগী ব্যবস্থাপনা' : 'Chamber, serial & patients',
         icon: Icons.medical_services_outlined,
-        accountType: 'business',
+        accountType: 'doctor',
       ),
       (
         key: 'service',

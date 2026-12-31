@@ -37,7 +37,7 @@ class AuthAccount {
   final String address;
   final String status;
 
-  /// 'personal' (personal accounting only) or 'business'.
+  /// 'personal' (personal accounting only), 'business' or 'doctor'.
   /// Accounts created before this field existed default to business.
   final String accountType;
   final int? businessCategoryId;
@@ -45,7 +45,8 @@ class AuthAccount {
   final String photoUrl;
 
   bool get isPersonal => accountType == 'personal';
-  bool get isBusiness => !isPersonal;
+  bool get isDoctor => accountType == 'doctor';
+  bool get isBusiness => accountType == 'business';
 
   /// Feature keys enabled for this account's business category.
   Set<String> get features => businessCategory?.features ?? const {};
@@ -68,11 +69,10 @@ class AuthAccount {
       shopName: apiStr(json, ['shop_name', 'shopName', 'shop']),
       address: apiStr(json, ['address']),
       status: apiStr(json, ['status']),
-      accountType:
-          apiStr(json, ['account_type', 'accountType']).toLowerCase() ==
-              'personal'
-          ? 'personal'
-          : 'business',
+      accountType: () {
+        final t = apiStr(json, ['account_type', 'accountType']).toLowerCase();
+        return (t == 'personal' || t == 'doctor') ? t : 'business';
+      }(),
       businessCategoryId:
           BusinessCategory.parseCategoryId(json['business_category_id']) ??
           category?.id,
@@ -96,6 +96,9 @@ class AuthService {
   /// Unknown / not-yet-loaded accounts are treated as business so
   /// existing users never lose modules.
   static bool get isPersonalAccount => _cached?.isPersonal ?? false;
+
+  /// True when the signed-in account is a doctor account.
+  static bool get isDoctorAccount => _cached?.isDoctor ?? false;
 
   static Future<void> initLanguage() async {
     final prefs = await SharedPreferences.getInstance();
@@ -189,18 +192,21 @@ class AuthService {
     String referralCode = '',
   }) async {
     final personal = accountType == 'personal';
+    final doctor = accountType == 'doctor';
     final res = await ApiService.post('register', {
       'name': name.trim(),
       'mobile': normalizePhone(phone),
       'email': email.trim().toLowerCase(),
       'password': password,
-      'account_type': personal ? 'personal' : 'business',
+      'account_type': personal
+          ? 'personal'
+          : (doctor ? 'doctor' : 'business'),
       'auto_approve': true,
       'status': 'active',
       if (address.trim().isNotEmpty) 'address': address.trim(),
       if (referralCode.trim().isNotEmpty) 'referral_code': referralCode.trim().toUpperCase(),
       if (!personal) 'shop_name': shopName.trim(),
-      if (!personal && businessCategoryId != null)
+      if (!personal && !doctor && businessCategoryId != null)
         'business_category_id': businessCategoryId,
     }, auth: false);
     return ApiService.messageOf(res) ??

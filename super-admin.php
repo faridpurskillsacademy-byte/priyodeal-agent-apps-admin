@@ -7,8 +7,10 @@ require_once __DIR__.'/includes/upload.php';
 require_once __DIR__.'/includes/roles.php';
 require_once __DIR__.'/includes/p0.php';
 require_once __DIR__.'/includes/security.php';
+require_once __DIR__.'/includes/business_categories.php';
 $a = require_admin();
 $pdo = db();
+ensure_business_categories($pdo); // doctor enum + legacy doctor backfill
 pd_super_schema($pdo); pd_ensure_merchant_id($pdo); pd_ensure_role($pdo); pd_p0_schema($pdo);
 $tab = $_GET['tab'] ?? 'dashboard';
 if ($tab === 'dashboard' && empty($_GET['mod'])) { header('Location: index.php?page=dashboard'); exit; } // merged into single Dashboard
@@ -300,7 +302,10 @@ if ($tab === 'dashboard') {
     ['মোট লাভ (বিক্রি−খরচ)', taka($sales - $expense)],
     ['পেমেন্ট পেন্ডিং (বাকি)', taka($q("SELECT COALESCE(SUM(due),0) FROM orders WHERE status<>'cancelled'"))],
     ['রিফান্ড পেন্ডিং', taka($q("SELECT COALESCE(SUM(refund_amount),0) FROM product_returns"))],
-    ['নতুন মার্চেন্ট আবেদন', $q("SELECT COUNT(*) FROM agents WHERE status='pending'")],
+    ['নতুন মার্চেন্ট আবেদন', $q("SELECT COUNT(*) FROM agents WHERE account_type='business' AND status='pending'")],
+    ['Pending Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='pending'")],
+    ['Verified Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='active'")],
+    ['মোট Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor'")],
     ['নতুন গ্রাহক (৭ দিন)', $q("SELECT COUNT(*) FROM parties WHERE created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")],
     ['Blocked ইউজার', $q("SELECT COUNT(*) FROM agents WHERE status='blocked'")],
     ['Low / Out of Stock', $q("SELECT COUNT(*) FROM products WHERE stock<=5 AND stock>0 AND status='active'").' / '.$q("SELECT COUNT(*) FROM products WHERE stock<=0 AND status='active'")],
@@ -324,6 +329,77 @@ if ($tab === 'dashboard') {
   $top=[]; foreach($rows("SELECT product_name,SUM(subtotal)s FROM order_items GROUP BY product_name ORDER BY s DESC LIMIT 8") as $r) $top[$r['product_name']]=(float)$r['s'];
   pd_chart_bars('Top পণ্য (বিক্রি)',$top,true);
   echo '</div>';
+} elseif ($tab === 'doctors') {
+  // Doctor users: app Doctor Account registrations (account_type='doctor',
+  // specialty in shop_name). Separate menus: Pending / Verified / Report.
+  $status = $_GET['status'] ?? 'pending'; $search = trim($_GET['q'] ?? '');
+  $docCards = [
+    ['Pending Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='pending'")],
+    ['Verified Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='active'")],
+    ['Blocked Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='blocked'")],
+    ['মোট Doctor', $q("SELECT COUNT(*) FROM agents WHERE account_type='doctor'")],
+  ];
+  if (($_GET['view'] ?? '') === 'report') {
+    echo '<h2>Doctor Report</h2>';
+    $cards($docCards);
+    $byStatus = [];
+    foreach ($rows("SELECT status,COUNT(*) c FROM agents WHERE account_type='doctor' GROUP BY status") as $r)
+      $byStatus[$r['status'] === 'active' ? 'Verified' : ucfirst($r['status'])] = (int)$r['c'];
+    $byMonth = [];
+    foreach ($rows("SELECT DATE_FORMAT(created_at,'%Y-%m') m,COUNT(*) c FROM agents
+        WHERE account_type='doctor' AND created_at>=DATE_SUB(CURDATE(),INTERVAL 6 MONTH)
+        GROUP BY m ORDER BY m") as $r) $byMonth[$r['m']] = (int)$r['c'];
+    echo '<div class="chart-grid">';
+    pd_chart_bars('Doctor স্ট্যাটাস অনুযায়ী', $byStatus);
+    pd_chart_bars('নতুন Doctor আবেদন (শেষ ৬ মাস)', $byMonth);
+    echo '</div>';
+    $specRows = $rows("SELECT COALESCE(NULLIF(shop_name,''),'—') specialty,COUNT(*) total,
+        SUM(status='pending') pending,SUM(status='active') verified,SUM(status='blocked') blocked
+      FROM agents WHERE account_type='doctor' GROUP BY specialty ORDER BY total DESC");
+    echo '<div class="card" style="margin-top:14px"><h2>স্পেশালিটি অনুযায়ী Doctor</h2>'
+       . '<div class="tbl"><table><tr><th>স্পেশালিটি</th><th>মোট</th><th>Pending</th><th>Verified</th><th>Blocked</th></tr>';
+    foreach ($specRows as $r)
+      echo '<tr><td>'.e($r['specialty']).'</td><td>'.e($r['total']).'</td><td>'.e($r['pending'])
+         . '</td><td>'.e($r['verified']).'</td><td>'.e($r['blocked']).'</td></tr>';
+    if (!$specRows) echo '<tr><td colspan="5">কোনো Doctor আবেদন নেই।</td></tr>';
+    echo '</table></div></div>';
+    echo '<p class="muted"><a href="super-admin.php?tab=doctors&status=pending">Doctor Pending</a> · '
+       . '<a href="super-admin.php?tab=doctors&status=active">Doctor Verified</a></p>';
+  } else {
+  echo '<h2>'.($status === 'active' ? 'Doctor Verified'
+    : ($status === 'pending' ? 'Doctor Pending' : 'Doctor Users')).'</h2>';
+  $cards($docCards);
+  echo '<form class="card filter-bar" method="get"><input type="hidden" name="tab" value="doctors">'
+     . '<label>খুঁজুন<input type="search" name="q" placeholder="Doctor ID (PDD-)/নাম/মোবাইল/ইমেইল/স্পেশালিটি" value="'.e($search).'"></label><label>স্ট্যাটাস<select name="status"><option value="">সব স্ট্যাটাস</option>';
+  foreach (['pending','active','blocked'] as $s2) echo '<option'.($status === $s2 ? ' selected' : '').'>'.$s2.'</option>';
+  echo '</select></label>';
+  echo '<div class="filter-actions"><button class="btn">Filter</button> <a class="btn ghost" href="super-admin.php?tab=doctors">Clear</a></div></form>';
+  $where = ["a.account_type='doctor'"]; $p = [];
+  if (in_array($status, ['pending','active','blocked'], true)) { $where[] = 'a.status=?'; $p[] = $status; }
+  if ($search) {
+    $where[] = '(a.name LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR a.shop_name LIKE ? OR a.merchant_id LIKE ?)';
+    array_push($p, pd_like($search), pd_like($search), pd_like($search), pd_like($search), pd_like($search));
+  }
+  $list = $rows("SELECT a.* FROM agents a WHERE ".implode(' AND ', $where)." ORDER BY a.id DESC LIMIT 300", $p);
+  pd_result_count(count($list));
+  echo '<div class="tbl"><table><tr><th>ডাক্তারের নাম</th><th>মোবাইল/ইমেইল</th><th>স্পেশালিটি</th><th>স্ট্যাটাস</th><th>আবেদনের তারিখ</th><th>অ্যাকশন</th></tr>';
+  foreach ($list as $r) {
+    echo '<tr><td><b>'.e(pd_person_label($r)).'</b><br><small class="muted">doctor</small></td>'
+       . '<td>'.e($r['mobile']).'<br>'.e($r['email']).'</td>'
+       . '<td><span class="badge">'.e($r['shop_name'] ?: '—').'</span></td>'
+       . '<td><span class="badge st-'.e($r['status']).'">'.e($r['status']).'</span></td>'
+       . '<td>'.e($r['created_at']).'</td><td>'
+       . '<a class="btn ghost" href="profile.php?id='.e($r['id']).'">Profile</a> ';
+    foreach (['active'=>'Approve','blocked'=>'Block/Suspend','pending'=>'Pending'] as $s2 => $label)
+      echo '<form method="post" style="display:inline">'.csrf_field()
+         . '<input type="hidden" name="action" value="agent_status"><input type="hidden" name="id" value="'.e($r['id']).'">'
+         . '<input type="hidden" name="status" value="'.$s2.'"><button class="btn ghost">'.$label.'</button></form> ';
+    echo '</td></tr>';
+  }
+  if (!$list) echo '<tr><td colspan="6">কোনো Doctor আবেদন নেই।</td></tr>';
+  echo '</table></div><p class="muted">Approve করলে ডাক্তার app-এ login করে Doctor Dashboard পাবে। '
+     . 'Doctor listing (public) manage: <a href="super-admin.php?tab=services&mod=doctors">Others Services → Doctor</a>।</p>';
+  }
 } elseif ($tab === 'users' || $tab === 'merchants') {
   $isMerchants = $tab === 'merchants';
   $type = $isMerchants ? 'business' : 'personal'; // Customers/Users = personal (PD-) only, Merchants = business (PDM-) only

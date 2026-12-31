@@ -505,7 +505,10 @@ function agent_auth(): array {
     WHERE t.token_hash=? AND a.status='active' AND (t.expires_at IS NULL OR t.expires_at>NOW()) LIMIT 1");
   $st->execute([hash('sha256', trim($m[1]))]); $a = $st->fetch();
   if (!$a) out(['ok'=>false,'error'=>'Invalid/expired token or account not approved'], 401);
-  $a['id'] = (int)$a['id']; $a['role'] = (($a['account_type']??'')==='personal') ? 'user' : 'merchant'; unset($a['password_hash']); return $a;
+  $a['id'] = (int)$a['id'];
+  $a['role'] = (($a['account_type']??'')==='personal') ? 'user'
+    : ((($a['account_type']??'')==='doctor') ? 'doctor' : 'merchant');
+  unset($a['password_hash']); return $a;
 }
 function require_merchant(): array { $a=agent_auth(); if (($a['role']??'')!=='merchant') out(['ok'=>false,'error'=>'Merchant (Business) account required for this feature'],403); return $a; }
 function fresh_agent(PDO $pdo, int $id): array {
@@ -516,13 +519,18 @@ function fresh_agent(PDO $pdo, int $id): array {
     FROM agents a LEFT JOIN business_categories bc ON bc.id = a.business_category_id
     WHERE a.id=?");
   $st->execute([$id]); $a = $st->fetch(); $a['id'] = (int)$a['id'];
-  $a['account_type'] = ($a['account_type'] ?? '') === 'personal' ? 'personal' : 'business';
+  $a['account_type'] = in_array($a['account_type'] ?? '', ['personal','doctor'], true)
+    ? $a['account_type'] : 'business';
   try { $cs=$pdo->prepare("SELECT merchant_id,user_id FROM agents WHERE id=?"); $cs->execute([$id]); $cr=$cs->fetch()?:[]; } catch (Throwable $ex) { $cr=[]; }
-  $a['merchant_id'] = $a['account_type']==='business' ? ($cr['merchant_id'] ?? ('PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
+  $a['merchant_id'] = $a['account_type']==='business'
+    ? ($cr['merchant_id'] ?? ('PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT)))
+    : ($a['account_type']==='doctor'
+        ? ($cr['merchant_id'] ?? ('PDD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null);
   if ($a['merchant_id'] && str_starts_with((string)$a['merchant_id'],'PD-M-')) $a['merchant_id']='PDM-'.str_pad((string)$id,3,'0',STR_PAD_LEFT);
   $a['user_id'] = $a['account_type']==='personal' ? ($cr['user_id'] ?? ('PD-'.str_pad((string)$id,3,'0',STR_PAD_LEFT))) : null;
   $a['display_id'] = $a['merchant_id'] ?: $a['user_id'];
-  $a['role'] = $a['account_type']==='personal' ? 'user' : 'merchant';
+  $a['role'] = $a['account_type']==='personal' ? 'user'
+    : ($a['account_type']==='doctor' ? 'doctor' : 'merchant');
   $a['business_category_id'] = $a['business_category_id'] === null ? null : (int)$a['business_category_id'];
   $a['business_category'] = $a['bc_slug'] === null ? null : bc_format([
     'id' => $a['business_category_id'], 'name_bn' => $a['bc_name_bn'],
@@ -535,8 +543,9 @@ function fresh_agent(PDO $pdo, int $id): array {
 }
 /**
  * Agent account_type from request: 'personal' (ব্যক্তিগত, personal
- * accounting only, no business category) or 'business'
- * (ব্যবসায়/প্রতিষ্ঠান). Missing/empty -> $default (old app builds that
+ * accounting only, no business category), 'business'
+ * (ব্যবসায়/প্রতিষ্ঠান) or 'doctor' (ডাক্তার, specialty in shop_name, no
+ * business category). Missing/empty -> $default (old app builds that
  * do not send it register as business, as before).
  * NOTE: unrelated to orders/cashbook account_type (cash/bank/mfs).
  */
@@ -547,8 +556,8 @@ function norm_agent_account_type(array $in, string $default = 'business'): strin
   }
   $s = strtolower(trim((string)$in['account_type']));
   if ($s === 'individual') $s = 'personal';
-  if (!in_array($s, ['personal', 'business'], true)) {
-    fail('account_type must be personal or business');
+  if (!in_array($s, ['personal', 'business', 'doctor'], true)) {
+    fail('account_type must be personal, business or doctor');
   }
   return $s;
 }
@@ -615,10 +624,18 @@ try {
         ? 'This mobile number is already registered. Please login.'
         : 'This email is already registered. Please login.', 409);
     }
-    // Personal: no business category (stored NULL, picker not required).
+    // Personal/doctor: no business category (stored NULL, picker not required).
     // Business (incl. old apps sending no account_type): category as before.
     $acctType = norm_agent_account_type($in);
-    $bcId = $acctType === 'personal' ? null : resolve_business_category_id($pdo, $in);
+    // Old app builds register doctors as 'business' with the specialty as
+    // shop_name and no business_category_id — store them as doctor so the
+    // admin Doctor Pending list and the app Doctor Dashboard both work.
+    if ($acctType === 'business'
+        && empty($in['business_category_id'])
+        && pd_is_doctor_specialty($in['shop_name'] ?? null)) {
+      $acctType = 'doctor';
+    }
+    $bcId = $acctType === 'business' ? resolve_business_category_id($pdo, $in) : null;
     $pdo->prepare("INSERT INTO agents(name,mobile,email,password_hash,shop_name,address,account_type,business_category_id,status) VALUES(?,?,?,?,?,?,?,?,'pending')")
       ->execute([$name, $mobile, $email, password_hash($pass, PASSWORD_DEFAULT),
                  trim($in['shop_name'] ?? '') ?: null, trim($in['address'] ?? '') ?: null,
@@ -631,16 +648,19 @@ try {
         if (!$cols) $pdo->exec("ALTER TABLE agents ADD COLUMN $col VARCHAR(20) NULL");
         try { $pdo->exec("ALTER TABLE agents ADD UNIQUE INDEX uq_agents_$col ($col)"); } catch (Throwable $ex) {}
       }
-      if ($acctType === 'business') {
-        $merchantId = 'PDM-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
-        $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL, role='merchant' WHERE id=?")->execute([$merchantId, $agentId]);
+      if ($acctType === 'business' || $acctType === 'doctor') {
+        $merchantId = ($acctType === 'doctor' ? 'PDD-' : 'PDM-')
+          . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
+        $pdo->prepare("UPDATE agents SET merchant_id=?, user_id=NULL, role=? WHERE id=?")
+          ->execute([$merchantId, $acctType === 'doctor' ? 'doctor' : 'merchant', $agentId]);
       } else {
         $userId = 'PD-' . str_pad((string)$agentId, 3, '0', STR_PAD_LEFT);
         $pdo->prepare("UPDATE agents SET user_id=?, merchant_id=NULL, role='user' WHERE id=?")->execute([$userId, $agentId]);
       }
     } catch (Throwable $ex) { $merchantId = null; $userId = null; }
     out(['ok'=>true,'message'=>'Registration received. Admin approval pending.','agent_id'=>$agentId,'merchant_id'=>$merchantId,'user_id'=>$userId,'display_id'=>$merchantId ?: $userId,
-         'account_type'=>$acctType,'role'=>$acctType==='personal'?'user':'merchant',
+         'account_type'=>$acctType,
+         'role'=>$acctType==='personal'?'user':($acctType==='doctor'?'doctor':'merchant'),
          'business_category_id'=>$bcId,
          'business_category'=>fresh_agent($pdo, $agentId)['business_category']], 201);
   }
@@ -694,12 +714,13 @@ try {
     // -> business accepts business_category_id (missing/empty = general,
     // same fallback as register). Category sent for a personal account
     // is ignored/cleared so personal always stores NULL.
-    $curType = ($a['account_type'] ?? '') === 'personal' ? 'personal' : 'business';
+    $curType = in_array($a['account_type'] ?? '', ['personal','doctor'], true)
+      ? $a['account_type'] : 'business';
     $hasType = array_key_exists('account_type', $in)
       && $in['account_type'] !== null && trim((string)$in['account_type']) !== '';
     $newType = $hasType ? norm_agent_account_type($in, $curType) : $curType;
     if ($hasType) { $sets[] = 'account_type=?'; $vals[] = $newType; }
-    if ($newType === 'personal') {
+    if ($newType !== 'business') {
       if ($hasType || array_key_exists('business_category_id', $in)) {
         $sets[] = 'business_category_id=?'; $vals[] = null;
       }

@@ -71,6 +71,12 @@ class DoctorAccountStore {
   static Future<bool> isCurrentAccountDoctor() async {
     final acc = AuthService.cachedAccount;
     if (acc == null) return false;
+    // Server account_type is the source of truth (doctor accounts used to
+    // register as business, so the specialty in shop_name is the legacy
+    // signal for accounts approved before the backfill).
+    if (acc.isDoctor || specialties.contains(acc.shopName.trim())) {
+      return true;
+    }
     final catStr = '${acc.businessCategoryName} ${acc.shopName}'.toLowerCase();
     if (catStr.contains('ডাক্তার') || catStr.contains('doctor')) {
       return true;

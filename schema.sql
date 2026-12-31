@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS agents(
  merchant_id VARCHAR(20) NULL UNIQUE,
  name VARCHAR(120) NOT NULL, mobile VARCHAR(30) NOT NULL UNIQUE, email VARCHAR(190) NULL UNIQUE,
  password_hash VARCHAR(255) NOT NULL, shop_name VARCHAR(190) NULL, address TEXT NULL,
- account_type ENUM('personal','business') NOT NULL DEFAULT 'business',
+ account_type ENUM('personal','business','doctor') NOT NULL DEFAULT 'business',
  business_category_id INT UNSIGNED NULL,
  status ENUM('pending','active','blocked') NOT NULL DEFAULT 'pending',
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

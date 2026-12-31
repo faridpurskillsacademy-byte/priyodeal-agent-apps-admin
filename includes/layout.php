@@ -12,7 +12,7 @@ function pd_sidebar(string $page): void {
     'Delivery' => [['super-delivery-partners','super-admin.php?tab=delivery&mod=delivery_partners','Courier / Delivery Partners'],['super-delivery','super-admin.php?tab=delivery&mod=delivery_assignments','Delivery / Tracking'],['transactions-courier','transactions.php?tab=courier','Courier COD Transactions']],
     'Payments & Finance' => [['transactions','transactions.php?tab=merchant','Transactions'],['super-payments','super-admin.php?tab=payments&mod=payment_transactions','Payment Records'],['cashbook','index.php?page=cashbook','Platform Cashbook'],['accounts','accounts.php','Accounts'],['parties','parties.php','Due / Receivable'],['purchases','purchases.php','Purchases'],['super-accounting','super-admin.php?tab=accounting','Ledger / VAT / Tax'],['super-chart','super-admin.php?tab=accounting&mod=chart_accounts','Chart of Accounts'],['super-paymethods','super-admin.php?tab=payments&mod=payment_methods','Payment Methods']],
     'Offers & Coupons' => [['super-coupons','super-admin.php?tab=marketing&mod=coupons','Coupons'],['super-campaigns','super-admin.php?tab=marketing&mod=campaigns','Offers / Campaigns'],['super-banners','super-admin.php?tab=marketing&mod=banners','Banners']],
-    'Others Services' => [['super-tour','super-admin.php?tab=services&mod=tour_packages','Tour & Travel'],['super-tolet','super-admin.php?tab=services&mod=to_let_listings','To-let'],['super-doctors','super-admin.php?tab=services&mod=doctors','Doctor'],['super-houserent','super-admin.php?tab=services&mod=house_rent_listings','HouseRent'],['super-property','super-admin.php?tab=services&mod=properties','Property'],['super-service-bookings','super-admin.php?tab=services&mod=bookings','Service Bookings']],
+    'Others Services' => [['super-tour','super-admin.php?tab=services&mod=tour_packages','Tour & Travel'],['super-tolet','super-admin.php?tab=services&mod=to_let_listings','To-let'],['super-doctor-pending','super-admin.php?tab=doctors&status=pending','Doctor Pending'],['super-doctor-verified','super-admin.php?tab=doctors&status=active','Doctor Verified'],['super-doctor-report','super-admin.php?tab=doctors&view=report','Doctor Report'],['super-doctors','super-admin.php?tab=services&mod=doctors','Doctor'],['super-houserent','super-admin.php?tab=services&mod=house_rent_listings','HouseRent'],['super-property','super-admin.php?tab=services&mod=properties','Property'],['super-service-bookings','super-admin.php?tab=services&mod=bookings','Service Bookings']],
     'Reports' => [['super-reports','super-admin.php?tab=reports','Reports & Analytics'],['activity-log','activity-log.php','Activity Logs']],
     'Support' => [['super-support','super-admin.php?tab=support&mod=support_tickets','Tickets / Complaints'],['super-faqs','super-admin.php?tab=support&mod=faqs','FAQs']],
     'Team / Referral' => [['staff','staff.php','Employees / Staff'],['super-attendance','super-admin.php?tab=employees&mod=attendance','Attendance'],['super-salary','super-admin.php?tab=employees&mod=salary_payments','Salary'],['super-branches','super-admin.php?tab=employees&mod=branches','Branches'],['super-departments','super-admin.php?tab=employees&mod=departments','Departments'],['super-referral','super-admin.php?tab=referral&mod=referrals','Referral Users'],['super-commissions','super-admin.php?tab=referral&mod=commissions','Commissions'],['super-withdrawals','super-admin.php?tab=referral&mod=withdrawals','Withdrawals']],
@@ -24,7 +24,12 @@ function pd_sidebar(string $page): void {
     if ($page === 'transactions') return $key === 'transactions' || ($key === 'transactions-courier' && ($_GET['tab'] ?? '') === 'courier');
     if ($page !== 'super-admin') return $page === $key;
     parse_str(parse_url($href, PHP_URL_QUERY) ?? '', $hq);
-    return ($hq['tab'] ?? '') === $curTab && ($hq['mod'] ?? '') === $curMod;
+    if (($hq['tab'] ?? '') !== $curTab || ($hq['mod'] ?? '') !== $curMod) return false;
+    // Doctor Pending / Verified / Report share tab=doctors: match view/status too.
+    if (isset($hq['view'])) return ($_GET['view'] ?? '') === $hq['view'];
+    if (isset($hq['status'])) return (($_GET['view'] ?? '') !== 'report')
+      && (($_GET['status'] ?? 'pending') === $hq['status']);
+    return true;
   };
   echo '<aside class="sidebar" id="pdSidebar"><div class="side-brand"><img src="assets/logo.jpg" alt="PriyoDeal"><span>PRIYODEAL ADMIN</span></div>';
   echo '<nav class="side-nav">';
@@ -373,11 +378,14 @@ function pd_not_migrated(string $title, string $table): void {
 /** Unique IDs: Merchant PDM-005 (business), User PD-005 (personal). Migrates old PD-M-000005. */
 function pd_merchant_code(int $id): string { return 'PDM-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
 function pd_user_code(int $id): string { return 'PD-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
+function pd_doctor_code(int $id): string { return 'PDD-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); }
 function pd_person_code(array $r): string {
   if (($r['account_type'] ?? 'business') === 'personal')
     return !empty($r['user_id']) ? (string)$r['user_id'] : pd_user_code((int)($r['id'] ?? 0));
-  return !empty($r['merchant_id']) && !str_starts_with((string)$r['merchant_id'],'PD-M-')
-    ? (string)$r['merchant_id'] : pd_merchant_code((int)($r['id'] ?? 0));
+  if (!empty($r['merchant_id']) && !str_starts_with((string)$r['merchant_id'],'PD-M-'))
+    return (string)$r['merchant_id'];
+  return (($r['account_type'] ?? '') === 'doctor')
+    ? pd_doctor_code((int)($r['id'] ?? 0)) : pd_merchant_code((int)($r['id'] ?? 0));
 }
 /** Display: Name (ID), e.g. Mosarof Hosen (PDM-005) */
 function pd_person_label(array $r): string {
@@ -395,6 +403,8 @@ function pd_ensure_merchant_id(PDO $pdo): void {
     // Migrate old PD-M-000005 -> PDM-005, backfill missing, clear wrong-type code.
     $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PDM-',LPAD(id,3,'0')), user_id=NULL WHERE account_type='business' AND (merchant_id IS NULL OR merchant_id='' OR merchant_id LIKE 'PD-M-%')");
     $pdo->exec("UPDATE agents SET user_id=CONCAT('PD-',LPAD(id,3,'0')), merchant_id=NULL WHERE account_type='personal' AND (user_id IS NULL OR user_id='')");
+    // Doctors: PDD- code in merchant_id (backfilled doctors keep their old PDM- code).
+    $pdo->exec("UPDATE agents SET merchant_id=CONCAT('PDD-',LPAD(id,3,'0')), user_id=NULL WHERE account_type='doctor' AND (merchant_id IS NULL OR merchant_id='')");
   } catch (Throwable $ex) {}
 }
 /** Merchant <select> options for filter forms (value = merchant id, 0 = all). */

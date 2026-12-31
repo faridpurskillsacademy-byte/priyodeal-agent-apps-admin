@@ -22,6 +22,20 @@ function bc_feature_labels(): array {
   ];
 }
 
+/** Doctor specialties (app Doctor Account picker sends the specialty as
+ * shop_name). Shared so admin/API can tell a doctor account apart from a
+ * business account. Keep in sync with DoctorAccountStore.specialties. */
+function pd_doctor_specialties(): array {
+  return ['মেডিসিন বিশেষজ্ঞ','শিশু রোগ বিশেষজ্ঞ','গাইনি ও প্রসূতি বিশেষজ্ঞ',
+    'হৃদরোগ (কার্ডিওলজি) বিশেষজ্ঞ','নাক, কান ও গলা (ENT) বিশেষজ্ঞ',
+    'চর্ম ও যৌন রোগ বিশেষজ্ঞ','অর্থোপেডিক ও হাড়জোড় বিশেষজ্ঞ','চক্ষু বিশেষজ্ঞ',
+    'দন্ত (ডেন্টাল) বিশেষজ্ঞ','সার্জারি বিশেষজ্ঞ','নিউরোমেডিসিন বিশেষজ্ঞ',
+    'ডায়াবেটিস ও হরমোন বিশেষজ্ঞ','জেনারেল ফিজিশিয়ান'];
+}
+function pd_is_doctor_specialty(?string $shopName): bool {
+  return in_array(trim((string)$shopName), pd_doctor_specialties(), true);
+}
+
 /** Base features every business category gets, before its extras. */
 function bc_base_features(): array {
   return ['pos','inventory','purchase','cashbook','staff','online_store',
@@ -78,7 +92,22 @@ function ensure_business_categories(PDO $pdo): void {
       AND COLUMN_NAME = 'account_type'");
   if (!(int)$st->fetchColumn()) {
     $pdo->exec("ALTER TABLE agents ADD COLUMN
-      account_type ENUM('personal','business') NOT NULL DEFAULT 'business'");
+      account_type ENUM('personal','business','doctor') NOT NULL DEFAULT 'business'");
+  } else {
+    // Doctor accounts are their own type (31 Dec 2026): widen the enum on
+    // already-migrated DBs, then backfill doctors that registered as
+    // 'business' with their specialty in shop_name (old app builds).
+    $ct = (string)$pdo->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'agents'
+        AND COLUMN_NAME = 'account_type'")->fetchColumn();
+    if (!str_contains($ct, "'doctor'")) {
+      $pdo->exec("ALTER TABLE agents MODIFY account_type
+        ENUM('personal','business','doctor') NOT NULL DEFAULT 'business'");
+    }
+    $spec = pd_doctor_specialties();
+    $marks = implode(',', array_fill(0, count($spec), '?'));
+    $pdo->prepare("UPDATE agents SET account_type='doctor', business_category_id=NULL
+      WHERE account_type='business' AND shop_name IN ($marks)")->execute($spec);
   }
 
   $ins = $pdo->prepare("INSERT IGNORE INTO business_categories

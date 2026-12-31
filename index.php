@@ -92,6 +92,9 @@ if ($page==='dashboard') {
   $cards=[
     ['মোট মার্চেন্ট',$q("SELECT COUNT(*) FROM agents WHERE account_type='business'")],
     ['Pending মার্চেন্ট',$q("SELECT COUNT(*) FROM agents WHERE account_type='business' AND status='pending'")],
+    ['Pending Doctor',$q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='pending'")],
+    ['Verified Doctor',$q("SELECT COUNT(*) FROM agents WHERE account_type='doctor' AND status='active'")],
+    ['মোট Doctor',$q("SELECT COUNT(*) FROM agents WHERE account_type='doctor'")],
     ['পণ্য',$q("SELECT COUNT(*) FROM products WHERE status='active'")],
     ['মোট অর্ডার',$q("SELECT COUNT(*) FROM orders")],
     ['আজকের Merchant বিক্রি (buyer)',taka($q("SELECT COALESCE(SUM(total),0) FROM orders WHERE DATE(created_at)=CURDATE()"))],

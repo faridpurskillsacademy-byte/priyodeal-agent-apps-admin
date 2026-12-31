@@ -28,7 +28,7 @@ if (pd_table_exists($pdo,'agents')) {
   foreach (pd_gs($pdo,"SELECT id,name,shop_name,mobile,account_type,$mid,$uid FROM agents WHERE $awhere ORDER BY (account_type='business') DESC, id DESC LIMIT 10",
       array_fill(0,count($acond),$like)) as $r) {
     $isM=($r['account_type']==='business');
-    $out[]=['group'=>$isM?'Merchants':'Users','label'=>pd_person_label($r),
+    $out[]=['group'=>$isM?'Merchants':(($r['account_type']==='doctor')?'Doctors':'Users'),'label'=>pd_person_label($r),
       'sub'=>trim(($r['shop_name']?$r['shop_name'].' · ':'').($r['mobile']??'')),
       'url'=>'profile.php?id='.(int)$r['id']];
   }
